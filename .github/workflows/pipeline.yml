@@ -1,0 +1,26 @@
+name: PoC Pipeline
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+    branches:
+      - '**'
+
+jobs:
+  hello-world:
+    name: Hello World Job
+    runs-on: ubuntu-latest
+    steps:
+      - name: Hello World Message
+        run: |
+          echo "Hello World! I'm defined in feature branches only to support different PoCs"
+          echo "Triggered from branch: ${{ github.ref_name }}"
+
+  checkout-code:
+    name: Checkout Code
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
