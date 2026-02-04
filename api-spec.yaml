@@ -1,0 +1,881 @@
+openapi: 3.0.3
+info:
+  title: Authorization Decision API
+  description: |
+    Multi-tenant authorization API that evaluates access decisions based on JWT claims, 
+    tenant configuration, role-based access control (RBAC), and API endpoint permissions.
+    
+    **Authorization Flow:**
+    1. Client sends request with Keycloak JWT token
+    2. API extracts tenant_id, roles, azp, and aud from JWT
+    3. Evaluates request against OPA policies (tenant isolation, RBAC, API access, JWT validation)
+    4. Returns allow/deny decision with detailed reasons
+    
+    **Security Model:**
+    - Deny-by-default: All requests denied unless explicitly allowed
+    - Multi-tenant isolation: Each tenant has isolated configuration
+    - JWT validation: Strict azp (authorized party) and aud (audience) checking per API endpoint
+    - Role inheritance: Tenants automatically inherit central roles, can define custom roles
+  version: 1.0.0
+  contact:
+    name: API Support
+    email: support@example.com
+
+servers:
+  - url: https://authz-api.example.com
+    description: Production server
+  - url: https://authz-api-staging.example.com
+    description: Staging server
+  - url: http://localhost:8080
+    description: Local development server
+
+tags:
+  - name: Authorization
+    description: Authorization decision endpoints
+  - name: Bundle Management
+    description: OPA policy bundle management endpoints
+
+paths:
+  /v1/policies/decide:
+    post:
+      tags:
+        - Authorization
+      summary: Evaluate authorization decision
+      description: |
+        Evaluates whether the authenticated user is authorized to perform the requested 
+        API operation. The decision is based on:
+        - Tenant isolation (valid tenant_id)
+        - Role-based permissions (central or tenant-specific roles)
+        - API endpoint and HTTP method access rules
+        - JWT claim validation (azp and aud per API endpoint)
+        
+        **Response Codes:**
+        - `200 OK`: Access allowed - authorization successful
+        - `403 Forbidden`: Access denied - authorization failed (see reasons for details)
+        - `400 Bad Request`: Invalid request format or missing required fields
+        - `401 Unauthorized`: Missing or invalid JWT token
+        - `500 Internal Server Error`: Server-side error during policy evaluation
+      operationId: evaluateAuthorization
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID for correlating requests across services
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        
+        - name: x-run-id
+          in: header
+          description: Unique identifier for this specific authorization request
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+      
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthorizationRequest'
+            examples:
+              apiOnlyRequest:
+                summary: API-only authorization request
+                value:
+                  data:
+                    api:
+                      uri: "/api/v1/users/12345"
+                      verb: "GET"
+              
+              contextAndResourceRequest:
+                summary: Classification context and resource request
+                value:
+                  data:
+                    classification_context:
+                      data_class: "restricted"
+                    resource:
+                      target_region: "eu-west-1"
+              
+              fullRequest:
+                summary: Complete request with all fields
+                value:
+                  data:
+                    api:
+                      uri: "/api/v1/documents/create"
+                      verb: "POST"
+                    classification_context:
+                      data_class: "confidential"
+                    resource:
+                      target_region: "us-east-1"
+      
+      responses:
+        '200':
+          description: Access allowed - authorization successful
+          headers:
+            x-trace-id:
+              description: Echo of the request trace ID
+              schema:
+                type: string
+                format: uuid
+            x-run-id:
+              description: Echo of the request run ID
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthorizationResponse'
+              example:
+                decision: "allow"
+                reasons: []
+                tenant_id: "tenant_a"
+                policy_version: "v2.0.0"
+                timestamp: 1768905388315571000
+        
+        '403':
+          description: Access denied - authorization failed
+          headers:
+            x-trace-id:
+              description: Echo of the request trace ID
+              schema:
+                type: string
+                format: uuid
+            x-run-id:
+              description: Echo of the request run ID
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthorizationResponse'
+              examples:
+                insufficientPermissions:
+                  summary: Access denied - role lacks permissions
+                  value:
+                    decision: "deny"
+                    reasons:
+                      - code: "API_ACCESS_DENIED"
+                        message: "No role grants access to 'DELETE /api/v1/admin/settings'"
+                        source: "api_access"
+                        api: "/api/v1/admin/settings"
+                        action: "DELETE"
+                    tenant_id: "tenant_a"
+                    policy_version: "v2.0.0"
+                    timestamp: 1768905704562666800
+                
+                invalidJWT:
+                  summary: Access denied - invalid JWT claims
+                  value:
+                    decision: "deny"
+                    reasons:
+                      - code: "JWT_VALIDATION_FAILED"
+                        message: "Unauthorized client 'unknown-client' for audience 'api.tenant-a.example.com' on API '/api/v1/users/12345'"
+                        source: "jwt_validation"
+                        api: "/api/v1/users/12345"
+                        azp: "unknown-client"
+                        aud: "api.tenant-a.example.com"
+                    tenant_id: "tenant_a"
+                    policy_version: "v2.0.0"
+                    timestamp: 1768905800000000000
+                
+                multipleViolations:
+                  summary: Access denied - multiple policy violations
+                  value:
+                    decision: "deny"
+                    reasons:
+                      - code: "API_ACCESS_DENIED"
+                        message: "No role grants access to 'POST /api/v1/admin/users'"
+                        source: "api_access"
+                        api: "/api/v1/admin/users"
+                        action: "POST"
+                      - code: "JWT_VALIDATION_FAILED"
+                        message: "Unauthorized client 'web-app' for audience 'wrong-audience' on API '/api/v1/admin/users'"
+                        source: "jwt_validation"
+                        api: "/api/v1/admin/users"
+                        azp: "web-app"
+                        aud: "wrong-audience"
+                    tenant_id: "tenant_a"
+                    policy_version: "v2.0.0"
+                    timestamp: 1768905900000000000
+        
+        '400':
+          description: Bad request - invalid input format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                missingAPIField:
+                  summary: Missing required API field
+                  value:
+                    error: "BAD_REQUEST"
+                    message: "Missing required field: data.api"
+                    timestamp: 1768905388315571000
+                
+                invalidVerb:
+                  summary: Invalid HTTP verb
+                  value:
+                    error: "BAD_REQUEST"
+                    message: "Invalid HTTP verb. Must be one of: GET, POST, PUT, DELETE, PATCH"
+                    timestamp: 1768905388315571000
+        
+        '401':
+          description: Unauthorized - missing or invalid JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                missingToken:
+                  summary: Missing Authorization header
+                  value:
+                    error: "UNAUTHORIZED"
+                    message: "Missing Authorization header"
+                    timestamp: 1768905388315571000
+                
+                invalidToken:
+                  summary: Invalid JWT token
+                  value:
+                    error: "UNAUTHORIZED"
+                    message: "Invalid or expired JWT token"
+                    timestamp: 1768905388315571000
+                
+                missingClaims:
+                  summary: JWT missing required claims
+                  value:
+                    error: "UNAUTHORIZED"
+                    message: "JWT missing required claims: tenant_id, roles, azp, aud"
+                    timestamp: 1768905388315571000
+        
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "INTERNAL_SERVER_ERROR"
+                message: "Failed to evaluate authorization policy"
+                timestamp: 1768905388315571000
+
+  /v1/policies/health:
+    get:
+      tags:
+        - Health
+      summary: Health check endpoint
+      description: Returns the health status of the authorization API and its dependencies (OPA server, cache)
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [healthy, degraded]
+                  timestamp:
+                    type: integer
+                    format: int64
+                  dependencies:
+                    type: object
+                    properties:
+                      opa:
+                        type: string
+                        enum: [up, down]
+                      cache:
+                        type: string
+                        enum: [up, down]
+              example:
+                status: "healthy"
+                timestamp: 1768905388315571000
+                dependencies:
+                  opa: "up"
+                  cache: "up"
+        
+        '503':
+          description: Service is unhealthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  message:
+                    type: string
+                  timestamp:
+                    type: integer
+                    format: int64
+              example:
+                status: "unhealthy"
+                message: "OPA server unavailable"
+                timestamp: 1768905388315571000
+
+  /v1/policies/bundles/{version}:
+    get:
+      tags:
+        - Bundle Management
+      summary: Get policy bundle information
+      description: |
+        Retrieves information about a specific OPA policy bundle version including:
+        - Bundle version/revision
+        - Load timestamp
+        - Policy files included
+        - Data files included
+        
+        Use 'current' as the version to get the currently active bundle.
+      operationId: getBundleVersion
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: version
+          in: path
+          required: true
+          description: Bundle version identifier or 'current' for the active bundle
+          schema:
+            type: string
+          example: "v2.0.0"
+      responses:
+        '200':
+          description: Bundle version information retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BundleVersionResponse'
+              example:
+                version: "v2.0.0"
+                revision: "abc123def456"
+                loaded_at: 1768905388315571000
+                policies:
+                  - "authz/decision.rego"
+                  - "authz/central/tenant.rego"
+                  - "authz/central/rbac.rego"
+                  - "authz/central/api_access.rego"
+                  - "authz/central/jwt_validation.rego"
+                data_files:
+                  - "central/roles.json"
+                  - "tenants/tenant_a.json"
+                  - "tenants/tenant_b.json"
+        
+        '401':
+          description: Unauthorized - missing or invalid JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        
+        '404':
+          description: Bundle version not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "NOT_FOUND"
+                message: "Bundle version 'v1.0.0' not found"
+                timestamp: 1768905388315571000
+        
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/policies/bundles:publish:
+    post:
+      tags:
+        - Bundle Management
+      summary: Publish new policy bundle
+      description: |
+        Publishes a new OPA policy bundle containing Rego policies and JSON data files.
+        The bundle will be validated before deployment. If validation fails, the current
+        bundle remains active.
+        
+        **Bundle Structure:**
+        - `policies/`: Directory containing .rego policy files
+        - `data/`: Directory containing .json data files
+        
+        **Validation:**
+        - Rego syntax validation
+        - JSON schema validation
+        - Policy compilation check
+        - Required policy modules check
+      operationId: publishBundle
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID
+          required: true
+          schema:
+            type: string
+            format: uuid
+      
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - bundle
+              properties:
+                bundle:
+                  type: string
+                  format: binary
+                  description: Gzip-compressed tarball (.tar.gz) containing policies and data
+                version:
+                  type: string
+                  description: Version identifier for this bundle
+                  example: "v2.1.0"
+                description:
+                  type: string
+                  description: Optional description of changes in this bundle
+                  example: "Added new tenant roles and updated JWT validation"
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BundlePublishRequest'
+            example:
+              version: "v2.1.0"
+              description: "Updated API access rules"
+              policies:
+                "authz/decision.rego": "package authz.decision\n\nimport rego.v1\n..."
+                "authz/central/api_access.rego": "package authz.central.api_access\n..."
+              data:
+                "central/roles.json": "{\"admin\": {\"apis\": {...}}}"
+                "tenants/tenant_a.json": "{\"tenant_a\": {...}}"
+      
+      responses:
+        '200':
+          description: Bundle published successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BundlePublishResponse'
+              example:
+                status: "success"
+                version: "v2.1.0"
+                revision: "xyz789abc012"
+                published_at: 1768905388315571000
+                validation:
+                  passed: true
+                  policies_validated: 5
+                  data_files_validated: 3
+        
+        '400':
+          description: Bad request - validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BundlePublishResponse'
+              example:
+                status: "failed"
+                version: "v2.1.0"
+                published_at: 1768905388315571000
+                validation:
+                  passed: false
+                  policies_validated: 3
+                  data_files_validated: 3
+                  errors:
+                    - file: "authz/central/api_access.rego"
+                      line: 42
+                      message: "rego_parse_error: unexpected identifier token"
+                    - file: "central/roles.json"
+                      message: "invalid JSON: unexpected token at line 10"
+        
+        '401':
+          description: Unauthorized - missing or invalid JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        
+        '403':
+          description: Forbidden - insufficient permissions to publish bundles
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Keycloak JWT token containing the following claims:
+        - `tenant_id`: Tenant identifier
+        - `roles`: Array of role names assigned to the user
+        - `azp`: Authorized party (client ID)
+        - `aud`: Audience (target API identifier)
+
+  schemas:
+    AuthorizationRequest:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          anyOf:
+            - required: [api]
+              properties:
+                api:
+                  type: object
+                  required:
+                    - uri
+                    - verb
+                  properties:
+                    uri:
+                      type: string
+                      description: The API endpoint URI being accessed
+                      example: "/api/v1/users/12345"
+                      pattern: '^/.*'
+                    verb:
+                      type: string
+                      description: HTTP method/verb
+                      enum: [GET, POST, PUT, DELETE, PATCH]
+                      example: "GET"
+            - required: [classification_context, resource]
+              properties:
+                api:
+                  type: object
+                  properties:
+                    uri:
+                      type: string
+                      description: The API endpoint URI being accessed
+                      example: "/api/v1/users/12345"
+                      pattern: '^/.*'
+                    verb:
+                      type: string
+                      description: HTTP method/verb
+                      enum: [GET, POST, PUT, DELETE, PATCH]
+                      example: "GET"
+                classification_context:
+                  type: object
+                  required: [data_class]
+                  properties:
+                    data_class:
+                      type: string
+                      description: Data classification level
+                      example: "restricted"
+                resource:
+                  type: object
+                  required: [target_region]
+                  properties:
+                    target_region:
+                      type: string
+                      description: Target AWS region for the resource
+                      example: "eu-west-1"
+      example:
+        data:
+          api:
+            uri: "/api/v1/users/12345"
+            verb: "GET"
+          classification_context:
+            data_class: "restricted"
+          resource:
+            target_region: "eu-west-1"
+    
+    AuthorizationResponse:
+      type: object
+      required:
+        - decision
+        - reasons
+        - tenant_id
+        - policy_version
+        - timestamp
+      properties:
+        decision:
+          type: string
+          enum: [allow, deny]
+          description: Final authorization decision
+          example: "allow"
+        
+        reasons:
+          type: array
+          description: List of reasons for denial (empty if allowed)
+          items:
+            $ref: '#/components/schemas/DenialReason'
+        
+        tenant_id:
+          type: string
+          description: Tenant identifier from JWT
+          example: "tenant_a"
+        
+        policy_version:
+          type: string
+          description: Version of the policy engine used for evaluation
+          example: "v2.0.0"
+        
+        timestamp:
+          type: integer
+          format: int64
+          description: Unix timestamp in nanoseconds when decision was made
+          example: 1768905388315571000
+    
+    DenialReason:
+      type: object
+      required:
+        - code
+        - message
+        - source
+      properties:
+        code:
+          type: string
+          description: Machine-readable error code
+          enum:
+            - TENANT_ISOLATION_FAILED
+            - API_ACCESS_DENIED
+            - JWT_VALIDATION_FAILED
+            - MISSING_API
+            - MISSING_ACTION
+          example: "API_ACCESS_DENIED"
+        
+        message:
+          type: string
+          description: Human-readable explanation of the denial
+          example: "No role grants access to 'DELETE /api/v1/admin/settings'"
+        
+        source:
+          type: string
+          description: Policy module that generated the denial
+          enum:
+            - tenant_isolation
+            - rbac
+            - api_access
+            - jwt_validation
+          example: "api_access"
+        
+        api:
+          type: string
+          description: API endpoint that was evaluated (when applicable)
+          example: "/api/v1/users/12345"
+        
+        action:
+          type: string
+          description: HTTP method that was evaluated (when applicable)
+          example: "GET"
+        
+        azp:
+          type: string
+          description: Authorized party from JWT (when applicable)
+          example: "web-app"
+        
+        aud:
+          type: string
+          description: Audience from JWT (when applicable)
+          example: "api.tenant-a.example.com"
+    
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+        - timestamp
+      properties:
+        error:
+          type: string
+          description: Error code
+          enum:
+            - BAD_REQUEST
+            - UNAUTHORIZED
+            - NOT_FOUND
+            - INTERNAL_SERVER_ERROR
+          example: "BAD_REQUEST"
+        
+        message:
+          type: string
+          description: Human-readable error message
+          example: "Missing required field: data.api"
+        
+        timestamp:
+          type: integer
+          format: int64
+          description: Unix timestamp in nanoseconds when error occurred
+          example: 1768905388315571000
+    
+    BundleVersionResponse:
+      type: object
+      required:
+        - version
+        - revision
+        - loaded_at
+        - policies
+        - data_files
+      properties:
+        version:
+          type: string
+          description: Bundle version identifier
+          example: "v2.0.0"
+        
+        revision:
+          type: string
+          description: Git commit hash or unique bundle identifier
+          example: "abc123def456"
+        
+        loaded_at:
+          type: integer
+          format: int64
+          description: Unix timestamp in nanoseconds when bundle was loaded
+          example: 1768905388315571000
+        
+        policies:
+          type: array
+          description: List of Rego policy files in the bundle
+          items:
+            type: string
+          example:
+            - "authz/decision.rego"
+            - "authz/central/tenant.rego"
+            - "authz/central/api_access.rego"
+        
+        data_files:
+          type: array
+          description: List of JSON data files in the bundle
+          items:
+            type: string
+          example:
+            - "central/roles.json"
+            - "tenants/tenant_a.json"
+    
+    BundlePublishRequest:
+      type: object
+      required:
+        - version
+        - policies
+        - data
+      properties:
+        version:
+          type: string
+          description: Version identifier for this bundle
+          example: "v2.1.0"
+        
+        description:
+          type: string
+          description: Optional description of changes
+          example: "Updated API access rules and added new tenant"
+        
+        policies:
+          type: object
+          description: Map of policy file paths to Rego content
+          additionalProperties:
+            type: string
+          example:
+            "authz/decision.rego": "package authz.decision\n\nimport rego.v1\n..."
+            "authz/central/api_access.rego": "package authz.central.api_access\n..."
+        
+        data:
+          type: object
+          description: Map of data file paths to JSON content (as string)
+          additionalProperties:
+            type: string
+          example:
+            "central/roles.json": "{\"admin\": {\"apis\": {...}}}"
+            "tenants/tenant_a.json": "{\"tenant_a\": {...}}"
+    
+    BundlePublishResponse:
+      type: object
+      required:
+        - status
+        - version
+        - published_at
+        - validation
+      properties:
+        status:
+          type: string
+          enum: [success, failed]
+          description: Result of bundle publication
+          example: "success"
+        
+        version:
+          type: string
+          description: Version of the bundle that was published
+          example: "v2.1.0"
+        
+        revision:
+          type: string
+          description: Unique identifier for this bundle revision
+          example: "xyz789abc012"
+        
+        published_at:
+          type: integer
+          format: int64
+          description: Unix timestamp in nanoseconds when bundle was published
+          example: 1768905388315571000
+        
+        validation:
+          type: object
+          required:
+            - passed
+          properties:
+            passed:
+              type: boolean
+              description: Whether validation passed
+              example: true
+            
+            policies_validated:
+              type: integer
+              description: Number of policy files validated
+              example: 5
+            
+            data_files_validated:
+              type: integer
+              description: Number of data files validated
+              example: 3
+            
+            errors:
+              type: array
+              description: Validation errors (if any)
+              items:
+                type: object
+                properties:
+                  file:
+                    type: string
+                    description: File path where error occurred
+                  line:
+                    type: integer
+                    description: Line number (for policy files)
+                  message:
+                    type: string
+                    description: Error message
+              example:
+                - file: "authz/central/api_access.rego"
+                  line: 42
+                  message: "rego_parse_error: unexpected identifier token"
+
+  examples:
+    JWTTokenExample:
+      summary: Example Keycloak JWT Token Structure
+      description: |
+        Decoded JWT payload structure expected by the authorization API.
+        The actual token should be passed as: `Authorization: Bearer <encoded_jwt>`
+      value:
+        tenant_id: "tenant_a"
+        roles: ["admin", "user"]
+        azp: "web-app"
+        aud: "api.tenant-a.example.com"
+        sub: "user@tenant-a.com"
+        iat: 1768905388
+        exp: 1768908988
+        iss: "https://keycloak.example.com/realms/multi-tenant"

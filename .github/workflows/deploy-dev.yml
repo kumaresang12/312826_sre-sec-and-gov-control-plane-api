@@ -1,0 +1,83 @@
+name: Deploy to Dev
+
+on:
+  push:
+    branches:
+      - dev
+  workflow_dispatch:
+
+env:
+  AWS_REGION: us-east-1
+  ECR_REPOSITORY: 787673060237.dkr.ecr.us-east-1.amazonaws.com/poc/security
+  EKS_CLUSTER_NAME: eks-devops03-sb-01
+  ENVIRONMENT: dev
+  IMAGE_TAG: v0.0.0-alpha-${{ github.sha }}
+
+jobs:
+  build-and-deploy:
+    name: Build and Deploy to Dev
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: "arn:aws:iam::787673060237:role/github-actions-deploy"
+          role-session-name: "github-actions-deploy-session"
+          role-duraion-seconds: 900
+          aws-region: ${{ env.AWS_REGION }}
+      
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      
+      - name: Build Docker image
+        run: |
+          echo "Building Docker image with tag: ${{ env.IMAGE_TAG }}"
+          docker build --no-cache -t ${{ env.ECR_REPOSITORY }}:${{ env.IMAGE_TAG }} .
+          docker tag ${{ env.ECR_REPOSITORY }}:${{ env.IMAGE_TAG }} ${{ env.ECR_REPOSITORY }}:dev-latest
+      
+      - name: Push Docker image to ECR
+        run: |
+          echo "Pushing image to ECR..."
+          docker push ${{ env.ECR_REPOSITORY }}:${{ env.IMAGE_TAG }}
+          docker push ${{ env.ECR_REPOSITORY }}:dev-latest
+      
+      - name: Update kubeconfig for EKS
+        run: |
+          aws eks update-kubeconfig --region ${{ env.AWS_REGION }} --name ${{ env.EKS_CLUSTER_NAME }}
+      
+      - name: Deploy to Kubernetes (Dev)
+        run: |
+          echo "Deploying to dev namespace..."
+          # Update image tag in kustomization
+          cd k8s/overlays/dev
+          kustomize edit set image ${{ env.ECR_REPOSITORY }}:${{ env.IMAGE_TAG }}
+          cd ../../..
+          
+          # Apply kustomization
+          kubectl apply -k k8s/overlays/dev
+          
+          # Wait for rollout
+          kubectl rollout status deployment/dev-decision-api -n dev --timeout=300s
+      
+      - name: Verify deployment
+        run: |
+          echo "Deployment status:"
+          kubectl get deployment dev-decision-api -n dev
+          kubectl get pods -l app=decision-api,environment=dev -n dev
+          kubectl get svc dev-decision-api -n dev
+      
+      - name: Deployment Summary
+        run: |
+          echo "========================================="
+          echo "Deployment to Dev Environment Complete!"
+          echo "========================================="
+          echo "Environment: dev"
+          echo "Image Tag: ${{ env.IMAGE_TAG }}"
+          echo "Namespace: dev"
+          echo "Cluster: ${{ env.EKS_CLUSTER_NAME }}"
+          echo "========================================="
