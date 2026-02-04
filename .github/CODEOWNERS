@@ -1,0 +1,10 @@
+# CODEOWNERS - Pull Request Approvers
+# This file defines who must approve changes to specific parts of the codebase
+# Learn more: https://docshub.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+
+# Default owners for everything in the repo
+# These owners will be requested for review when someone opens a pull request
+* @Accenture-NEU/312826_sre_Write
+
+# CI/CD and workflows
+/hub/workflows/ @Accenture-NEU/312826_devops_write
