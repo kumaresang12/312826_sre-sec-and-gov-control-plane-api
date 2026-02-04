@@ -50,6 +50,14 @@ jobs:
           docker push ${{ env.ECR_REPOSITORY }}:${{ env.IMAGE_TAG }}
           docker push ${{ env.ECR_REPOSITORY }}:staging-latest
       
+      - name: Add Runner IP to EKS Whitelist
+        id: whitelist-add
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: add
+          eks_cluster_name: ${{ env.EKS_CLUSTER_NAME }}
+          aws_region: ${{ env.AWS_REGION }}
+      
       - name: Update kubeconfig for EKS
         run: |
           aws eks update-kubeconfig --region ${{ env.AWS_REGION }} --name ${{ env.EKS_CLUSTER_NAME }}
@@ -85,3 +93,11 @@ jobs:
           echo "Namespace: staging"
           echo "Cluster: ${{ env.EKS_CLUSTER_NAME }}"
           echo "========================================="
+      
+      - name: Remove Runner IP from EKS Whitelist
+        if: always()
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: remove
+          eks_cluster_name: ${{ env.EKS_CLUSTER_NAME }}
+          aws_region: ${{ env.AWS_REGION }}

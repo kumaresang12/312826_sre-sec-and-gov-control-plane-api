@@ -97,6 +97,14 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
       
+      - name: Add Runner IP to EKS Whitelist
+        id: whitelist-add
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: add
+          eks_cluster_name: ${{ env.EKS_CLUSTER_NAME }}
+          aws_region: ${{ env.AWS_REGION }}
+      
       - name: Update kubeconfig for EKS
         run: |
           aws eks update-kubeconfig --region ${{ env.AWS_REGION }} --name ${{ env.EKS_CLUSTER_NAME }}
@@ -140,3 +148,11 @@ jobs:
         run: |
           echo "Production deployment failed!"
           echo "Please check the logs and rollback if necessary."
+      
+      - name: Remove Runner IP from EKS Whitelist
+        if: always()
+        uses: ./.github/actions/eks-ip-whitelist
+        with:
+          action: remove
+          eks_cluster_name: ${{ env.EKS_CLUSTER_NAME }}
+          aws_region: ${{ env.AWS_REGION }}
