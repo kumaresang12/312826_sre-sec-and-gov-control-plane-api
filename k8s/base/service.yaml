@@ -5,7 +5,7 @@ metadata:
   labels:
     app: decision-api
 spec:
-  type: ClusterIP
+  type: NodePort
   ports:
   - port: 8003
     targetPort: 8003
