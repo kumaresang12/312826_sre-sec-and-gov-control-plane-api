@@ -92,6 +92,32 @@ runs:
         
         echo "New CIDR list: $NEW_CIDRS"
         
+        # Wait for any in-progress cluster updates before making changes
+        echo "=> Checking for in-progress updates..."
+        MAX_WAIT=300  # 5 minutes max wait
+        WAIT_COUNT=0
+        while true; do
+          UPDATE_STATUS=$(aws eks describe-update \
+            --name "$EKS_CLUSTER_NAME" \
+            --region "$AWS_REGION" \
+            --update-id "$(aws eks list-updates --name "$EKS_CLUSTER_NAME" --region "$AWS_REGION" --query 'updateIds[0]' --output text 2>/dev/null || echo 'none')" \
+            --query 'update.status' \
+            --output text 2>/dev/null || echo "NoUpdate")
+          
+          if [ "$UPDATE_STATUS" == "InProgress" ]; then
+            echo "⏳ Cluster update in progress, waiting... ($WAIT_COUNT seconds)"
+            sleep 10
+            WAIT_COUNT=$((WAIT_COUNT + 10))
+            if [ $WAIT_COUNT -ge $MAX_WAIT ]; then
+              echo "⚠️ Timeout waiting for update to complete, proceeding anyway..."
+              break
+            fi
+          else
+            echo "✅ No updates in progress, proceeding..."
+            break
+          fi
+        done
+        
         aws eks update-cluster-config \
           --name "$EKS_CLUSTER_NAME" \
           --region "$AWS_REGION" \
