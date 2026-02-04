@@ -1,0 +1,344 @@
+# =============================================================================
+# GitHub Actions Workflow for Golden FastAPI Template
+# =============================================================================
+# This workflow builds, tests, and deploys the FastAPI application to ECR and EKS.
+#
+# It uses reusable actions from the 312826_Infrastructure repository for:
+# - AWS OIDC authentication
+# - Docker build and ECR push
+# - Kubernetes deployment
+#
+# Prerequisites:
+# 1. GitHub Environments must be configured (devops03, prod01, etc.)
+# 2. Environment variables: AWS_ACCOUNT_ID, AWS_REGION, AWS_ACCOUNT_NAME
+# 3. IAM role must allow this repository (312826_architecture-security-poc)
+#
+# Deployment Flow:
+# 1. Run tests with coverage gate
+# 2. Build Docker image
+# 3. Push to ECR
+# 4. Deploy to EKS (on main branch or manual trigger)
+# =============================================================================
+
+name: Build, Test, and Deploy
+
+on:
+#   push:
+#     branches:
+#       - main
+#       - develop
+#     paths-ignore:
+#       - '**.md'
+#       - 'docs/**'
+#       - '.vscode/**'
+  
+#   pull_request:
+#     branches:
+#       - main
+#       - develop
+#     paths-ignore:
+#       - '**.md'
+#       - 'docs/**'
+
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment for deployment'
+        required: true
+        type: choice
+        options:
+          - devops11
+          - devops14
+          - dev01
+        default: 'devops11'
+      
+      deploy:
+        description: 'Deploy to Kubernetes after build'
+        required: false
+        type: boolean
+        default: false
+      
+      dry-run:
+        description: 'Dry-run deployment (preview only)'
+        required: false
+        type: boolean
+        default: false
+
+env:
+  PYTHON_VERSION: '3.11'
+  ECR_REPOSITORY: 'golden-fastapi-template'
+  # Infrastructure repository containing reusable actions
+  INFRA_REPO: '312826_Infrastructure'
+
+jobs:
+  # ============================================
+  # JOB 1: TEST
+  # ============================================
+  test:
+    name: Test & Lint
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run Linting
+        run: |
+          echo "🔍 Running ruff..."
+          ruff check src tests
+
+      - name: Run Type Checking
+        run: |
+          echo "🔍 Running mypy..."
+          mypy src --ignore-missing-imports || echo "Type checking completed with warnings"
+
+      - name: Run Tests with Coverage
+        run: |
+          echo "🧪 Running pytest with coverage..."
+          pytest --cov=src --cov-report=xml --cov-report=term-missing --cov-fail-under=80
+
+      - name: Upload Coverage Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage.xml
+          retention-days: 7
+
+  # ============================================
+  # JOB 2: DETERMINE ENVIRONMENT
+  # ============================================
+  determine-environment:
+    name: Determine Environment
+    runs-on: ubuntu-latest
+    outputs:
+      environment: ${{ steps.env.outputs.environment }}
+      should-deploy: ${{ steps.env.outputs.should_deploy }}
+    
+    steps:
+      - name: Determine Target Environment
+        id: env
+        run: |
+          # Manual trigger with explicit environment
+          if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
+            ENV="${{ inputs.environment }}"
+            DEPLOY="${{ inputs.deploy }}"
+          # Push to main -> devops03 (staging), with deployment
+          elif [ "${{ github.ref }}" == "refs/heads/main" ]; then
+            ENV="devops03"
+            DEPLOY="true"
+          # Push to develop -> devops11 (dev), no auto-deploy
+          elif [ "${{ github.ref }}" == "refs/heads/develop" ]; then
+            ENV="devops11"
+            DEPLOY="false"
+          # PR -> devops11, no deploy
+          else
+            ENV="devops11"
+            DEPLOY="false"
+          fi
+          
+          echo "environment=${ENV}" >> $GITHUB_OUTPUT
+          echo "should_deploy=${DEPLOY}" >> $GITHUB_OUTPUT
+          
+          echo "📋 Target Environment: ${ENV}"
+          echo "🚀 Will Deploy: ${DEPLOY}"
+
+  # ============================================
+  # JOB 3: BUILD AND PUSH TO ECR
+  # ============================================
+  build:
+    name: Build & Push - ${{ needs.determine-environment.outputs.environment }}
+    needs: [test, determine-environment]
+    runs-on: ubuntu-latest
+    environment: ${{ needs.determine-environment.outputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      image-uri: ${{ steps.build-push.outputs.image-uri }}
+      image-digest: ${{ steps.build-push.outputs.image-digest }}
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Derive AWS Account Variables
+        id: aws-vars
+        run: |
+          # Get account name from environment, uppercase it
+          ACCOUNT_NAME="${{ vars.AWS_ACCOUNT_NAME }}"
+          if [ -z "$ACCOUNT_NAME" ]; then
+            ACCOUNT_NAME="ENGINEERING"
+          fi
+          ACCOUNT_NAME_UPPER=$(echo "$ACCOUNT_NAME" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "📋 AWS Account: ${ACCOUNT_NAME_UPPER}"
+
+      - name: Checkout Infrastructure Repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/${{ env.INFRA_REPO }}
+          path: .infrastructure
+          # Use GITHUB_TOKEN for same-org access, or PAT for cross-org
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: ./.infrastructure/.github/actions/aws-oidc-auth
+        with:
+          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ needs.determine-environment.outputs.environment }}
+
+      - name: Build and Push to ECR
+        id: build-push
+        uses: ./.infrastructure/.github/actions/docker-build-push-ecr
+        with:
+          ecr-repository: ${{ env.ECR_REPOSITORY }}
+          aws-region: ${{ vars.AWS_REGION }}
+          dockerfile: Dockerfile
+          context: .
+          image-tag: ${{ github.sha }}
+          additional-tags: |
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+
+      - name: Build Summary
+        run: |
+          echo "## 📦 Build Complete" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Property | Value |" >> $GITHUB_STEP_SUMMARY
+          echo "|----------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Image URI | \`${{ steps.build-push.outputs.image-uri }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| Digest | \`${{ steps.build-push.outputs.image-digest }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| Environment | ${{ needs.determine-environment.outputs.environment }} |" >> $GITHUB_STEP_SUMMARY
+
+  # ============================================
+  # JOB 4: DEPLOY TO KUBERNETES
+  # ============================================
+  deploy:
+    name: Deploy - ${{ needs.determine-environment.outputs.environment }}
+    needs: [build, determine-environment]
+    if: needs.determine-environment.outputs.should-deploy == 'true'
+    runs-on: ubuntu-latest
+    environment: ${{ needs.determine-environment.outputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Derive AWS Account Variables
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME="${{ vars.AWS_ACCOUNT_NAME }}"
+          if [ -z "$ACCOUNT_NAME" ]; then
+            ACCOUNT_NAME="ENGINEERING"
+          fi
+          ACCOUNT_NAME_UPPER=$(echo "$ACCOUNT_NAME" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
+      - name: Checkout Infrastructure Repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/${{ env.INFRA_REPO }}
+          path: .infrastructure
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: ./.infrastructure/.github/actions/aws-oidc-auth
+        with:
+          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ needs.determine-environment.outputs.environment }}
+
+      - name: Setup EKS Access
+        id: eks-access
+        uses: ./.infrastructure/.github/actions/setup-eks-access
+        with:
+          environment: ${{ needs.determine-environment.outputs.environment }}
+          aws-region: ${{ vars.AWS_REGION }}
+          whitelist-runner-ip: 'true'
+
+      - name: Update Kubernetes Manifests with Image
+        run: |
+          # Replace image placeholder in kustomization
+          cd k8s
+          
+          # Update kustomization.yaml with the new image
+          if [ -f kustomization.yaml ]; then
+            # Use kustomize edit to set the image
+            kubectl kustomize edit set image \
+              golden-fastapi-template=${{ needs.build.outputs.image-uri }}
+          fi
+          
+          echo "📋 Manifest updated with image: ${{ needs.build.outputs.image-uri }}"
+
+      - name: Deploy to Kubernetes
+        id: deploy
+        uses: ./.infrastructure/.github/actions/k8s-deploy
+        with:
+          manifests-path: k8s/
+          namespace: golden-fastapi
+          image: ${{ needs.build.outputs.image-uri }}
+          deployment-name: golden-fastapi-template
+          use-kustomize: 'true'
+          dry-run: ${{ inputs.dry-run || 'false' }}
+
+      - name: Remove Runner IP from EKS whitelist
+        if: always()
+        uses: ./.infrastructure/.github/actions/eks-ip-whitelist
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Deployment Summary
+        run: |
+          echo "## 🚀 Deployment Complete" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Property | Value |" >> $GITHUB_STEP_SUMMARY
+          echo "|----------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Environment | ${{ needs.determine-environment.outputs.environment }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Namespace | golden-fastapi |" >> $GITHUB_STEP_SUMMARY
+          echo "| Image | \`${{ needs.build.outputs.image-uri }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| Cluster | ${{ steps.eks-access.outputs.eks-cluster-name }} |" >> $GITHUB_STEP_SUMMARY
+
+  # ============================================
+  # JOB 5: SECURITY SCAN (Optional)
+  # ============================================
+  security-scan:
+    name: Security Scan
+    needs: build
+    runs-on: ubuntu-latest
+    # Only run on PRs or main branch
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+          severity: 'CRITICAL,HIGH'
+
+      - name: Upload Trivy scan results
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: 'trivy-results.sarif'
