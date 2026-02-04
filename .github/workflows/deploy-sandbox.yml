@@ -15,6 +15,10 @@ env:
   EKS_CLUSTER_NAME: eks-devops03-sb-01
   ENVIRONMENT: sandbox
 
+permissions:
+  id-token: write
+  contents: read
+
 jobs:
   build-and-deploy:
     name: Build and Deploy to Sandbox

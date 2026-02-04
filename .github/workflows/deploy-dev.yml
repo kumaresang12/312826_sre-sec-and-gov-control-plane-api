@@ -13,6 +13,10 @@ env:
   ENVIRONMENT: dev
   IMAGE_TAG: v0.0.0-alpha-${{ github.sha }}
 
+permissions:
+  id-token: write
+  contents: read
+
 jobs:
   build-and-deploy:
     name: Build and Deploy to Dev
