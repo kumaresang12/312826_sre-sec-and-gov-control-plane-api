@@ -27,9 +27,8 @@ COPY app/ ./app/
 COPY data/ ./data/
 COPY middleware/ ./middleware/
 COPY service/ ./service/
-COPY policies/ ./policies/
 
-# Create policies directory if it doesn't exist
+# Create policies directory
 RUN mkdir -p policies
 
 # Create non-root user for security
