@@ -1,0 +1,113 @@
+# =============================================================================
+# GitHub Actions Workflow using Reusable Workflow
+# =============================================================================
+# This workflow uses the reusable app-build-deploy workflow from 
+# 312826_Infrastructure for building and deploying the application.
+#
+# This is a simpler alternative to build-deploy.yml that delegates
+# the build and deploy logic to the centralized reusable workflow.
+#
+# Prerequisites:
+# 1. GitHub Environments must be configured (devops11, dev01, etc.)
+# 2. Environment variables: AWS_ACCOUNT_ID, AWS_REGION
+# 3. IAM role must allow this repository (312826_architecture-security-poc)
+# =============================================================================
+
+name: Build and Deploy (Reusable)
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment for deployment'
+        required: true
+        type: choice
+        options:
+          - devops11
+          - devops15
+          - dev01
+        default: 'devops11'
+      
+      deploy:
+        description: 'Deploy to Kubernetes after build'
+        required: false
+        type: boolean
+        default: false
+      
+      dry-run:
+        description: 'Dry-run deployment (preview only)'
+        required: false
+        type: boolean
+        default: false
+
+env:
+  PYTHON_VERSION: '3.11'
+
+jobs:
+  # ============================================
+  # JOB 1: TEST
+  # ============================================
+  test:
+    name: Test & Lint
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run Linting
+        run: |
+          echo "🔍 Running ruff..."
+          ruff check src tests
+
+      - name: Run Type Checking
+        run: |
+          echo "🔍 Running mypy..."
+          mypy src --ignore-missing-imports || echo "Type checking completed with warnings"
+
+      - name: Run Tests with Coverage
+        run: |
+          echo "🧪 Running pytest with coverage..."
+          pytest --cov=src --cov-report=xml --cov-report=term-missing --cov-fail-under=80
+
+      - name: Upload Coverage Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage.xml
+          retention-days: 7
+
+  # ============================================
+  # JOB 2: BUILD AND DEPLOY (Reusable Workflow)
+  # ============================================
+  build-and-deploy:
+    name: Build & Deploy
+    needs: test
+    uses: Accenture-NEU/312826_Infrastructure/.github/workflows/app-build-deploy.yml@dev
+    with:
+      environment: ${{ inputs.environment }}
+      ecr-repository: golden-fastapi-template
+      dockerfile: Dockerfile
+      docker-context: '.'
+      image-tag: ${{ github.sha }}
+      additional-tags: |
+        type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+      deploy: ${{ inputs.deploy }}
+      k8s-namespace: golden-fastapi
+      k8s-manifests-path: k8s/
+      k8s-deployment-name: golden-fastapi-template
+      image-placeholder: golden-fastapi-template
+      use-kustomize: true
+      dry-run: ${{ inputs.dry-run }}
+    secrets: inherit
