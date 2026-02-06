@@ -80,7 +80,7 @@ jobs:
       - name: Run Tests with Coverage
         run: |
           echo "🧪 Running pytest with coverage..."
-          pytest --cov=src --cov-report=xml --cov-report=term-missing --cov-fail-under=80
+          pytest --cov=app --cov=service --cov=middleware --cov=data --cov-report=xml --cov-report=term-missing --cov-fail-under=80
 
       - name: Upload Coverage Report
         uses: actions/upload-artifact@v4
@@ -105,10 +105,10 @@ jobs:
       additional-tags: |
         type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
       deploy: ${{ inputs.deploy }}
-      k8s-namespace: golden-fastapi
+      k8s-namespace: ${{vars.EKS_NAMESPACE_TARGET}}
       k8s-manifests-path: k8s/
-      k8s-deployment-name: golden-fastapi-template
-      image-placeholder: golden-fastapi-template
+      k8s-deployment-name: ${{vars.K8S_OVERLAY}}
+      image-placeholder: ${{vars.DEPLOYMENT_NAME}}
       use-kustomize: true
       dry-run: ${{ inputs.dry-run }}
     secrets: inherit

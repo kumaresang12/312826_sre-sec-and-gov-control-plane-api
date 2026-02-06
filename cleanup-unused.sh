@@ -1,37 +1,43 @@
 #!/bin/bash
 
-# Cleanup unused files and folders
-# This removes test files, old config, and build artifacts
+# Cleanup build artifacts and temporary files
+# This removes coverage reports, cache files, and build artifacts
+# PRESERVES: tests/, pytest.ini, and all test-related configuration
 
 echo "========================================="
-echo "Cleaning Up Unused Files"
+echo "Cleaning Up Build Artifacts & Cache"
 echo "========================================="
 
-# Test coverage files
-echo "Removing test coverage files..."
+# Test coverage reports (NOT test files themselves)
+echo "Removing coverage reports..."
 rm -rf htmlcov/
 rm -f .coverage
-rm -f .coveragerc
+rm -f coverage.xml
 
 # Old config system (replaced by app/config.py)
 echo "Removing old config folder..."
 rm -rf config/
 
-# Test files and folders
-echo "Removing test files..."
-rm -rf tests/
+# Only remove old standalone test file (NOT the tests/ folder)
+echo "Removing obsolete test files..."
 rm -f test_authorization_api.py
-rm -f pytest.ini
 rm -f run_tests.bat
-rm -f TESTING.md
 
 # Static policy files (recreated dynamically)
 echo "Removing static policy files..."
 rm -f policies/*.rego
 
-# Python cache
+# Python cache directories
 echo "Removing Python cache..."
-rm -rf __pycache__/
+find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
+find . -type f -name "*.pyc" -delete 2>/dev/null || true
+rm -rf .pytest_cache/
+
+# Build artifacts
+echo "Removing build artifacts..."
+rm -rf dist/
+rm -rf build/
+rm -rf *.egg-info
 
 echo ""
 echo "========================================="
@@ -39,16 +45,19 @@ echo "Cleanup Complete!"
 echo "========================================="
 echo ""
 echo "Removed:"
-echo "  • htmlcov/ (coverage reports)"
-echo "  • .coverage, .coveragerc (coverage config)"
+echo "  • htmlcov/, coverage.xml (coverage reports)"
+echo "  • .coverage (coverage data)"
 echo "  • config/ (old config system)"
-echo "  • tests/, test_authorization_api.py (test files)"
-echo "  • pytest.ini, run_tests.bat, TESTING.md (test config)"
+echo "  • test_authorization_api.py (obsolete test file)"
 echo "  • policies/*.rego (static policy files)"
-echo "  • __pycache__/ (Python cache)"
+echo "  • __pycache__/, *.pyc (Python cache)"
+echo "  • .pytest_cache/ (pytest cache)"
+echo "  • dist/, build/, *.egg-info (build artifacts)"
 echo ""
-echo "Kept:"
-echo "  • app/config.py (new config system)"
+echo "Preserved:"
+echo "  • tests/ (unit tests - DO NOT DELETE)"
+echo "  • pytest.ini (pytest configuration)"
+echo "  • app/config.py (configuration system)"
 echo "  • policies/ folder (for dynamic policies)"
 echo "  • All deployment files"
 echo "========================================="
