@@ -12,8 +12,9 @@ commonLabels:
   environment: prod
 
 images:
-  - name: 787673060237.dkr.ecr.us-east-1.amazonaws.com/poc/security
-    newTag: v1.0.0
+  - name:  prod-decision-api
+    newName: 787673060237.dkr.ecr.us-east-1.amazonaws.com/golden-fastapi-template
+    newTag: v0.0.0-prod
 
 replicas:
   - name: decision-api

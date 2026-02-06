@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
       - name: decision-api
-        image: 787673060237.dkr.ecr.us-east-1.amazonaws.com/poc/security:latest
+        image: sandbox-decision-api
         imagePullPolicy: Always
         ports:
         - containerPort: 8003
