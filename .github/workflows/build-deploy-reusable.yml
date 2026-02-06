@@ -102,6 +102,7 @@ jobs:
       k8s-namespace: ${{ steps.set-vars.outputs.k8s-namespace }}
       k8s-deployment-name: ${{ steps.set-vars.outputs.k8s-deployment-name }}
       image-placeholder: ${{ steps.set-vars.outputs.image-placeholder }}
+      k8s-overlay-path: ${{ steps.set-vars.outputs.k8s-overlay-path }}
     steps:
       - name: Set environment variables as outputs
         id: set-vars
@@ -109,11 +110,13 @@ jobs:
           echo "k8s-namespace=${{ vars.EKS_NAMESPACE_TARGET }}" >> $GITHUB_OUTPUT
           echo "k8s-deployment-name=${{ vars.K8S_OVERLAY }}" >> $GITHUB_OUTPUT
           echo "image-placeholder=${{ vars.DEPLOYMENT_NAME }}" >> $GITHUB_OUTPUT
+          echo "k8s-overlay-path=${{ vars.K8S_OVERLAY_PATH }}" >> $GITHUB_OUTPUT
           
           echo "📋 Environment Variables:"
           echo "  Namespace: ${{ vars.EKS_NAMESPACE_TARGET }}"
           echo "  Deployment: ${{ vars.K8S_OVERLAY }}"
           echo "  Image Placeholder: ${{ vars.DEPLOYMENT_NAME }}"
+          echo "  Overlay Path: ${{ vars.K8S_OVERLAY_PATH }}"
 
   # ============================================
   # JOB 3: BUILD AND DEPLOY (Reusable Workflow)
@@ -132,7 +135,7 @@ jobs:
         type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
       deploy: ${{ inputs.deploy }}
       k8s-namespace: ${{ needs.read-env-vars.outputs.k8s-namespace }}
-      k8s-manifests-path: k8s/
+      k8s-manifests-path: ${{ needs.read-env-vars.outputs.k8s-overlay-path }}
       k8s-deployment-name: ${{ needs.read-env-vars.outputs.k8s-deployment-name }}
       image-placeholder: ${{ needs.read-env-vars.outputs.image-placeholder }}
       use-kustomize: true
