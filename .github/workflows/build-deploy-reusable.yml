@@ -26,7 +26,8 @@ on:
           - devops11
           - devops15
           - dev01
-        default: 'devops11'
+          - devops03
+        default: 'devops03'
       
       deploy:
         description: 'Deploy to Kubernetes after build'
