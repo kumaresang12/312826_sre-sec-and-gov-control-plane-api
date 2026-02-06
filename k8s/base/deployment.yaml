@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
       - name: decision-api
-        image: sandbox-decision-api
+        image: decision-api
         imagePullPolicy: Always
         ports:
         - containerPort: 8003

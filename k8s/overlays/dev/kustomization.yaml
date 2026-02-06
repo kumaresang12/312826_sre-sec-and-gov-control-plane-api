@@ -11,11 +11,6 @@ namePrefix: dev-
 commonLabels:
   environment: dev
 
-images:
-  - name:  dev-decision-api
-    newName: 787673060237.dkr.ecr.us-east-1.amazonaws.com/golden-fastapi-template
-    newTag: v0.0.0-alpha
-
 replicas:
   - name: decision-api
     count: 1
