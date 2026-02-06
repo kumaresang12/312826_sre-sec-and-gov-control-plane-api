@@ -108,13 +108,13 @@ jobs:
         id: set-vars
         run: |
           echo "k8s-namespace=${{ vars.EKS_NAMESPACE_TARGET }}" >> $GITHUB_OUTPUT
-          echo "k8s-deployment-name=${{ vars.K8S_OVERLAY }}" >> $GITHUB_OUTPUT
+          echo "k8s-deployment-name=${{ vars.K8S_DEPLOYMENT_NAME }}" >> $GITHUB_OUTPUT
           echo "image-placeholder=${{ vars.DEPLOYMENT_NAME }}" >> $GITHUB_OUTPUT
           echo "k8s-overlay-path=${{ vars.K8S_OVERLAY_PATH }}" >> $GITHUB_OUTPUT
           
           echo "📋 Environment Variables:"
           echo "  Namespace: ${{ vars.EKS_NAMESPACE_TARGET }}"
-          echo "  Deployment: ${{ vars.K8S_OVERLAY }}"
+          echo "  Deployment: ${{ vars.K8S_DEPLOYMENT_NAME }}"
           echo "  Image Placeholder: ${{ vars.DEPLOYMENT_NAME }}"
           echo "  Overlay Path: ${{ vars.K8S_OVERLAY_PATH }}"
 
