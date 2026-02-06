@@ -25,25 +25,9 @@ spec:
         - containerPort: 8003
           name: http
           protocol: TCP
-        env:
-        - name: PYTHONUNBUFFERED
-          value: "1"
-        - name: LOG_LEVEL
-          value: "DEBUG"
-        - name: KEYCLOAK_URL
-          value: "https://reinventionai-sandbox.accenture.com/keycloak"
-        - name: KEYCLOAK_REALM
-          value: "riai-poc"
-        - name: OPA_URL
-          value: "http://opa.opa.svc.cluster.local:8181"
-        - name: OPA_AUTHZ_POLICY
-          value: "/v1/data/authz/v1/decision/decision"
-        - name: OPA_POLICY_VERSION
-          value: "v1.0.0"
-        - name: CORS_ORIGINS
-          value: '["http://localhost:3000", "http://127.0.0.1:3000"]'
-        - name: ENABLE_SECURITY_HEADERS
-          value: "true"
+        envFrom:
+        - configMapRef:
+            name: app-config
         resources:
           requests:
             memory: "256Mi"
