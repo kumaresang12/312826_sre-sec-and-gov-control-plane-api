@@ -91,11 +91,36 @@ jobs:
           retention-days: 7
 
   # ============================================
-  # JOB 2: BUILD AND DEPLOY (Reusable Workflow)
+  # JOB 2: READ ENVIRONMENT VARIABLES
+  # ============================================
+  read-env-vars:
+    name: Read Environment Variables
+    needs: test
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    outputs:
+      k8s-namespace: ${{ steps.set-vars.outputs.k8s-namespace }}
+      k8s-deployment-name: ${{ steps.set-vars.outputs.k8s-deployment-name }}
+      image-placeholder: ${{ steps.set-vars.outputs.image-placeholder }}
+    steps:
+      - name: Set environment variables as outputs
+        id: set-vars
+        run: |
+          echo "k8s-namespace=${{ vars.EKS_NAMESPACE_TARGET }}" >> $GITHUB_OUTPUT
+          echo "k8s-deployment-name=${{ vars.K8S_OVERLAY }}" >> $GITHUB_OUTPUT
+          echo "image-placeholder=${{ vars.DEPLOYMENT_NAME }}" >> $GITHUB_OUTPUT
+          
+          echo "📋 Environment Variables:"
+          echo "  Namespace: ${{ vars.EKS_NAMESPACE_TARGET }}"
+          echo "  Deployment: ${{ vars.K8S_OVERLAY }}"
+          echo "  Image Placeholder: ${{ vars.DEPLOYMENT_NAME }}"
+
+  # ============================================
+  # JOB 3: BUILD AND DEPLOY (Reusable Workflow)
   # ============================================
   build-and-deploy:
     name: Build & Deploy
-    needs: test
+    needs: read-env-vars
     uses: Accenture-NEU/312826_Infrastructure/.github/workflows/app-build-deploy.yml@dev
     with:
       environment: ${{ inputs.environment }}
@@ -106,10 +131,10 @@ jobs:
       additional-tags: |
         type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
       deploy: ${{ inputs.deploy }}
-      k8s-namespace: ${{vars.EKS_NAMESPACE_TARGET}}
+      k8s-namespace: ${{ needs.read-env-vars.outputs.k8s-namespace }}
       k8s-manifests-path: k8s/
-      k8s-deployment-name: ${{vars.K8S_OVERLAY}}
-      image-placeholder: ${{vars.DEPLOYMENT_NAME}}
+      k8s-deployment-name: ${{ needs.read-env-vars.outputs.k8s-deployment-name }}
+      image-placeholder: ${{ needs.read-env-vars.outputs.image-placeholder }}
       use-kustomize: true
       dry-run: ${{ inputs.dry-run }}
     secrets: inherit
