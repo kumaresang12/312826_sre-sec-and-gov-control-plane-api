@@ -103,6 +103,7 @@ jobs:
       k8s-deployment-name: ${{ steps.set-vars.outputs.k8s-deployment-name }}
       image-placeholder: ${{ steps.set-vars.outputs.image-placeholder }}
       k8s-overlay-path: ${{ steps.set-vars.outputs.k8s-overlay-path }}
+      ecr-repository: ${{ steps.set-vars.outputs.ecr-repository }}
     steps:
       - name: Set environment variables as outputs
         id: set-vars
@@ -111,12 +112,14 @@ jobs:
           echo "k8s-deployment-name=${{ vars.K8S_DEPLOYMENT_NAME }}" >> $GITHUB_OUTPUT
           echo "image-placeholder=${{ vars.DEPLOYMENT_NAME }}" >> $GITHUB_OUTPUT
           echo "k8s-overlay-path=${{ vars.K8S_OVERLAY_PATH }}" >> $GITHUB_OUTPUT
+          echo "ecr-repository=${{ vars.ECR_REPOSITORY }}" >> $GITHUB_OUTPUT
           
           echo "📋 Environment Variables:"
           echo "  Namespace: ${{ vars.EKS_NAMESPACE_TARGET }}"
           echo "  Deployment: ${{ vars.K8S_DEPLOYMENT_NAME }}"
           echo "  Image Placeholder: ${{ vars.DEPLOYMENT_NAME }}"
           echo "  Overlay Path: ${{ vars.K8S_OVERLAY_PATH }}"
+          echo "  ECR Repository: ${{ vars.ECR_REPOSITORY }}"
 
   # ============================================
   # JOB 3: BUILD AND DEPLOY (Reusable Workflow)
@@ -127,7 +130,7 @@ jobs:
     uses: Accenture-NEU/312826_Infrastructure/.github/workflows/app-build-deploy.yml@dev
     with:
       environment: ${{ inputs.environment }}
-      ecr-repository: golden-fastapi-template
+      ecr-repository: ${{ needs.read-env-vars.outputs.ecr-repository }}
       dockerfile: Dockerfile
       docker-context: '.'
       image-tag: ${{ github.sha }}
