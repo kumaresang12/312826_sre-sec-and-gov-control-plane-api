@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: security-api
-  namespace: default
+  namespace: security-api
   labels:
     app: security-api
     version: v1
