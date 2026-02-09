@@ -81,6 +81,9 @@ jobs:
   test:
     name: Test & Lint
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
     
     steps:
       - name: Checkout Repository
@@ -126,6 +129,9 @@ jobs:
   determine-environment:
     name: Determine Environment
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
     outputs:
       environment: ${{ steps.env.outputs.environment }}
       should_deploy: ${{ steps.env.outputs.should_deploy }}
@@ -313,6 +319,9 @@ jobs:
     runs-on: ubuntu-latest
     # Only run on PRs or main branch
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    permissions:
+      id-token: write
+      contents: read
     
     steps:
       - name: Checkout Repository
