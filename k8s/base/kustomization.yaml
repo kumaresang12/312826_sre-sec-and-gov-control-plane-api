@@ -17,7 +17,7 @@ images:
 
 patches:
   - patch: |-
-      - op: replace
+      - op: add
         path: /spec/template/spec/containers/0/env
         value:
           - name: PYTHONUNBUFFERED
