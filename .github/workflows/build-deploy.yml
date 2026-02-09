@@ -144,7 +144,7 @@ jobs:
           # Push to sandbox -> devops11 (sandbox), no auto-deploy
           elif [ "${{ github.ref }}" == "refs/heads/develop" ]; then
             ENV="devops11"
-            DEPLOY="true"
+            DEPLOY="false"
           # PR -> devops03, no deploy
           else
             ENV="devops03"
