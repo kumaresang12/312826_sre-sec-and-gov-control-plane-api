@@ -1,0 +1,61 @@
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Virtual environments
+venv/
+env/
+ENV/
+.venv
+
+# Testing
+.pytest_cache/
+htmlcov/
+.coverage
+.coverage.*
+*.cover
+.hypothesis/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Git
+.git/
+.gitignore
+
+# Documentation
+README.md
+TESTING.md
+*.md
+
+# Test files
+test_*.py
+*_test.py
+tests/
+run_tests.bat
+pytest.ini
+
+# Build artifacts
+build/
+dist/
+*.egg-info/
+
+# WSL scripts (already in image, don't need to copy)
+build.sh
+deploy.sh
+
+# Kubernetes files
+k8s-*.yaml
+*.yaml
+!api-spec.yaml

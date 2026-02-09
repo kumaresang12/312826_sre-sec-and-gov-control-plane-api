@@ -1,0 +1,290 @@
+import json
+import time
+import logging
+from typing import Dict, Any, List, Optional
+
+from app.config import get_config, get_jwt_mapper
+from data.opaAdapter import evaluate_policy
+
+logger = logging.getLogger(__name__)
+
+def extract_realm_from_issuer(issuer_url: str) -> str:
+    """
+    Extract realm name from Keycloak issuer URL.
+    
+    Example: "https://keycloak.com/realms/my-realm" -> "my-realm"
+    
+    Args:
+        issuer_url: The issuer URL from JWT token
+        
+    Returns:
+        Extracted realm name or "unknown" if extraction fails
+    """
+    try:
+        if '/realms/' in issuer_url:
+            return issuer_url.split('/realms/')[-1].strip('/')
+        return "unknown"
+    except Exception as e:
+        logger.warning(f"Failed to extract realm from issuer {issuer_url}: {str(e)}")
+        return "unknown"
+
+def load_jwt_mapper():
+    """Load JWT claims mapper configuration."""
+    try:
+        return get_jwt_mapper()
+    except Exception as e:
+        logger.error(f"Failed to load JWT mapper: {str(e)}")
+        return None
+
+def extract_claim_value(jwt_payload: Dict[str, Any], claim_path: str) -> Any:
+    """Extract claim value using dot notation path."""
+    try:
+        keys = claim_path.split('.')
+        value = jwt_payload
+        for key in keys:
+            if isinstance(value, dict) and key in value:
+                value = value[key]
+            else:
+                return None
+        return value
+    except Exception:
+        return None
+
+def map_jwt_claims(jwt_payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Map JWT claims according to configuration."""
+    mapper = load_jwt_mapper()
+    if not mapper:
+        return {}
+    
+    mapped_claims = {}
+    for target_claim, source_path in mapper['claimMappings'].items():
+        value = extract_claim_value(jwt_payload, source_path)
+        if value is not None:
+            mapped_claims[target_claim] = value
+    
+    # Apply default values for missing claims
+    if 'defaultValues' in mapper:
+        for claim, default_value in mapper['defaultValues'].items():
+            if claim not in mapped_claims or mapped_claims[claim] is None:
+                mapped_claims[claim] = default_value
+    
+    # Extract realm name from issuer URL for tenant_id
+    if 'tenant_id' in mapped_claims and isinstance(mapped_claims['tenant_id'], str):
+        if '/realms/' in mapped_claims['tenant_id']:
+            mapped_claims['tenant_id'] = extract_realm_from_issuer(mapped_claims['tenant_id'])
+            logger.debug(f"Extracted tenant_id from issuer: {mapped_claims['tenant_id']}")
+    
+    return mapped_claims
+
+def validate_required_claims(mapped_claims: Dict[str, Any]) -> List[str]:
+    """Validate that all required claims are present."""
+    mapper = load_jwt_mapper()
+    if not mapper:
+        return ["JWT mapper configuration not found"]
+    
+    missing_claims = []
+    for required_claim in mapper['requiredClaims']:
+        if required_claim not in mapped_claims or mapped_claims[required_claim] is None:
+            missing_claims.append(required_claim)
+    
+    return missing_claims
+
+def build_opa_input(mapped_claims: Dict[str, Any], request_data: Dict[str, Any]) -> Dict[str, Any]:
+    """Build OPA input from mapped claims and request data using template."""
+    mapper = load_jwt_mapper()
+    if not mapper or 'opaRequestMapping' not in mapper:
+        # Fallback to default structure
+        return {
+            "jwt": {
+                "tenant_id": mapped_claims.get("tenant_id"),
+                "roles": mapped_claims.get("roles", []),
+                "azp": mapped_claims.get("azp"),
+                "aud": mapped_claims.get("aud"),
+                "sub": mapped_claims.get("sub")
+            },
+            "api": {
+                "uri": request_data.get("data", {}).get("api", {}).get("uri"),
+                "verb": request_data.get("data", {}).get("api", {}).get("verb")
+            }
+        }
+    
+    # Use template mapping
+    template = mapper['opaRequestMapping']['input']
+    
+    def replace_placeholders(obj, claims, req_data):
+        if isinstance(obj, dict):
+            result = {}
+            for key, value in obj.items():
+                result[key] = replace_placeholders(value, claims, req_data)
+            return result
+        elif isinstance(obj, list):
+            return [replace_placeholders(item, claims, req_data) for item in obj]
+        elif isinstance(obj, str) and obj.startswith('{{') and obj.endswith('}}'):
+            placeholder = obj[2:-2].strip()
+            if placeholder.startswith('request.'):
+                # Handle request data placeholders
+                path = placeholder[8:]  # Remove 'request.'
+                keys = path.split('.')
+                value = req_data
+                for k in keys:
+                    value = value.get(k) if isinstance(value, dict) else None
+                return value
+            else:
+                # Handle claim placeholders
+                return claims.get(placeholder)
+        else:
+            return obj
+    
+    opa_input = replace_placeholders(template, mapped_claims, request_data)
+    
+    # Remove None values to keep OPA input clean
+    def clean_none_values(obj):
+        if isinstance(obj, dict):
+            return {k: clean_none_values(v) for k, v in obj.items() if v is not None}
+        elif isinstance(obj, list):
+            return [clean_none_values(item) for item in obj if item is not None]
+        else:
+            return obj
+    
+    return clean_none_values(opa_input)
+
+def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Evaluate authorization decision using OPA.
+    
+    Args:
+        jwt_payload: Decoded JWT token payload
+        request_data: Authorization request data
+    
+    Returns:
+        Authorization response dictionary
+    """
+    timestamp = int(time.time_ns())
+    
+    try:
+        # Map JWT claims
+        mapped_claims = map_jwt_claims(jwt_payload)
+        logger.info(f"Mapped JWT claims: {json.dumps(mapped_claims, indent=2)}")
+        
+        # Validate required claims
+        missing_claims = validate_required_claims(mapped_claims)
+        if missing_claims:
+            return {
+                "decision": "deny",
+                "reasons": [{
+                    "code": "JWT_VALIDATION_FAILED",
+                    "message": f"JWT missing required claims: {', '.join(missing_claims)}",
+                    "source": "jwt_validation"
+                }],
+                "tenant_id": mapped_claims.get("tenant_id", "unknown"),
+                "policy_version": "v1.0.0",
+                "timestamp": timestamp
+            }
+        
+        # Build OPA input
+        opa_input = build_opa_input(mapped_claims, request_data)
+        logger.info(f"Built OPA input: {json.dumps(opa_input, indent=2)}")
+        
+        # Evaluate policy
+        config = get_config()
+        policy_path = config.get('opa', {}).get('authzPolicy', 'authz/decision')
+        result = evaluate_policy(policy_path, opa_input)
+        logger.info(f"OPA evaluation result: {json.dumps(result, indent=2) if result else 'None'}")
+        if result is None:
+            return {
+                "decision": "deny",
+                "reasons": [{
+                    "code": "INTERNAL_SERVER_ERROR",
+                    "message": "Failed to evaluate authorization policy",
+                    "source": "opa"
+                }],
+                "tenant_id": mapped_claims.get("tenant_id", "unknown"),
+                "policy_version": "v1.0.0",
+                "timestamp": timestamp
+            }
+        
+        # Format response
+        decision = "allow" if result.get("decision") == "allow" else "deny"
+        reasons = result.get("reasons", [])
+        
+        if decision == "deny":
+            # Use reasons from OPA result if available
+            if not reasons and "reasons" not in result:
+                reasons.append({
+                    "code": "ACCESS_DENIED",
+                    "message": "Access denied by policy",
+                    "source": "policy"
+                })
+        
+        return {
+            "decision": decision,
+            "reasons": reasons,
+            "tenant_id": mapped_claims.get("tenant_id", "unknown"),
+            "policy_version": result.get("policy_version", "v1.0.0"),
+            "timestamp": result.get("timestamp", timestamp)
+        }
+        
+    except Exception as e:
+        logger.error(f"Authorization evaluation failed: {str(e)}")
+        return {
+            "decision": "deny",
+            "reasons": [{
+                "code": "INTERNAL_SERVER_ERROR",
+                "message": "Internal server error during authorization",
+                "source": "system"
+            }],
+            "tenant_id": "unknown",
+            "policy_version": "v1.0.0",
+            "timestamp": timestamp
+        }
+
+def health_check_service() -> Dict[str, Any]:
+    """
+    Check health of authorization service and dependencies.
+    
+    Returns:
+        Health status dictionary
+    """
+    timestamp = int(time.time_ns())
+    
+    try:
+        # Check OPA connectivity using direct HTTP request
+        opa_status = "up"
+        try:
+            import requests
+            config = get_config()
+            opa_health_url = f"{config['opa']['url']}/health"
+            response = requests.get(opa_health_url, timeout=5)
+            if response.status_code != 200:
+                opa_status = "down"
+        except Exception as e:
+            logger.error(f"OPA health check failed: {str(e)}")
+            opa_status = "down"
+        
+        # Check JWT mapper
+        mapper_status = "up"
+        try:
+            mapper = load_jwt_mapper()
+            if not mapper:
+                mapper_status = "down"
+        except Exception:
+            mapper_status = "down"
+        
+        overall_status = "healthy" if opa_status == "up" and mapper_status == "up" else "degraded"
+        
+        return {
+            "status": overall_status,
+            "timestamp": timestamp,
+            "dependencies": {
+                "opa": opa_status,
+                "jwt_mapper": mapper_status
+            }
+        }
+        
+    except Exception as e:
+        logger.error(f"Health check failed: {str(e)}")
+        return {
+            "status": "unhealthy",
+            "message": "Health check failed",
+            "timestamp": timestamp
+        }

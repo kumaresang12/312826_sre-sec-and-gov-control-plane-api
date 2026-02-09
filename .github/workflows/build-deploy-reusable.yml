@@ -1,0 +1,146 @@
+# =============================================================================
+# GitHub Actions Workflow using Reusable Workflow
+# =============================================================================
+# This workflow uses the reusable app-build-deploy workflow from 
+# 312826_Infrastructure for building and deploying the application.
+#
+# This is a simpler alternative to build-deploy.yml that delegates
+# the build and deploy logic to the centralized reusable workflow.
+#
+# Prerequisites:
+# 1. GitHub Environments must be configured (devops11, dev01, etc.)
+# 2. Environment variables: AWS_ACCOUNT_ID, AWS_REGION
+# 3. IAM role must allow this repository (312826_architecture-security-poc)
+# =============================================================================
+
+name: Build and Deploy (Reusable)
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment for deployment'
+        required: true
+        type: choice
+        options:
+          - devops11
+          - devops15
+          - dev01
+          - devops03
+        default: 'devops03'
+      
+      deploy:
+        description: 'Deploy to Kubernetes after build'
+        required: false
+        type: boolean
+        default: false
+      
+      dry-run:
+        description: 'Dry-run deployment (preview only)'
+        required: false
+        type: boolean
+        default: false
+
+env:
+  PYTHON_VERSION: '3.11'
+
+jobs:
+  # ============================================
+  # JOB 1: TEST
+  # ============================================
+  test:
+    name: Test & Lint
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install ruff mypy pytest pytest-cov
+
+      - name: Run Linting
+        run: |
+          echo "🔍 Running ruff..."
+          ruff check app service middleware data tests || echo "Linting completed with warnings"
+
+      - name: Run Type Checking
+        run: |
+          echo "🔍 Running mypy..."
+          mypy app service middleware data --ignore-missing-imports || echo "Type checking completed with warnings"
+
+      - name: Run Tests with Coverage
+        run: |
+          echo "🧪 Running pytest with coverage..."
+          pytest --cov=app --cov=service --cov=middleware --cov=data --cov-report=xml --cov-report=term-missing --cov-fail-under=80
+
+      - name: Upload Coverage Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage.xml
+          retention-days: 7
+
+  # ============================================
+  # JOB 2: READ ENVIRONMENT VARIABLES
+  # ============================================
+  read-env-vars:
+    name: Read Environment Variables
+    needs: test
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    outputs:
+      k8s-namespace: ${{ steps.set-vars.outputs.k8s-namespace }}
+      k8s-deployment-name: ${{ steps.set-vars.outputs.k8s-deployment-name }}
+      image-placeholder: ${{ steps.set-vars.outputs.image-placeholder }}
+      k8s-overlay-path: ${{ steps.set-vars.outputs.k8s-overlay-path }}
+      ecr-repository: ${{ steps.set-vars.outputs.ecr-repository }}
+    steps:
+      - name: Set environment variables as outputs
+        id: set-vars
+        run: |
+          echo "k8s-namespace=${{ vars.EKS_NAMESPACE_TARGET }}" >> $GITHUB_OUTPUT
+          echo "k8s-deployment-name=${{ vars.K8S_DEPLOYMENT_NAME }}" >> $GITHUB_OUTPUT
+          echo "image-placeholder=${{ vars.DEPLOYMENT_NAME }}" >> $GITHUB_OUTPUT
+          echo "k8s-overlay-path=${{ vars.K8S_OVERLAY_PATH }}" >> $GITHUB_OUTPUT
+          echo "ecr-repository=${{ vars.ECR_REPOSITORY }}" >> $GITHUB_OUTPUT
+          
+          echo "📋 Environment Variables:"
+          echo "  Namespace: ${{ vars.EKS_NAMESPACE_TARGET }}"
+          echo "  Deployment: ${{ vars.K8S_DEPLOYMENT_NAME }}"
+          echo "  Image Placeholder: ${{ vars.DEPLOYMENT_NAME }}"
+          echo "  Overlay Path: ${{ vars.K8S_OVERLAY_PATH }}"
+          echo "  ECR Repository: ${{ vars.ECR_REPOSITORY }}"
+
+  # ============================================
+  # JOB 3: BUILD AND DEPLOY (Reusable Workflow)
+  # ============================================
+  build-and-deploy:
+    name: Build & Deploy
+    needs: read-env-vars
+    uses: Accenture-NEU/312826_Infrastructure/.github/workflows/app-build-deploy.yml@dev
+    with:
+      environment: ${{ inputs.environment }}
+      ecr-repository: ${{ needs.read-env-vars.outputs.ecr-repository }}
+      dockerfile: Dockerfile
+      docker-context: '.'
+      image-tag: ${{ github.sha }}
+      additional-tags: |
+        type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+      deploy: ${{ inputs.deploy }}
+      k8s-namespace: ${{ needs.read-env-vars.outputs.k8s-namespace }}
+      k8s-manifests-path: ${{ needs.read-env-vars.outputs.k8s-overlay-path }}
+      k8s-deployment-name: ${{ needs.read-env-vars.outputs.k8s-deployment-name }}
+      image-placeholder: ${{ needs.read-env-vars.outputs.image-placeholder }}
+      use-kustomize: true
+      dry-run: ${{ inputs.dry-run }}
+    secrets: inherit
