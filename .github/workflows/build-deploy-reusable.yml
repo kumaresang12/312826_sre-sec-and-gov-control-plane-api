@@ -43,6 +43,8 @@ on:
 
 env:
   PYTHON_VERSION: '3.11'
+  ECR_REPOSITORY: 'golden-fastapi-template'
+  KBS_NAMESPACE_TARGET: 'security-api'
 
 jobs:
   # ============================================
@@ -70,17 +72,17 @@ jobs:
 
       - name: Run Linting
         run: |
-          echo "🔍 Running ruff..."
+          echo "Running ruff..."
           ruff check app service middleware data tests || echo "Linting completed with warnings"
 
       - name: Run Type Checking
         run: |
-          echo "🔍 Running mypy..."
+          echo "Running mypy..."
           mypy app service middleware data --ignore-missing-imports || echo "Type checking completed with warnings"
 
       - name: Run Tests with Coverage
         run: |
-          echo "🧪 Running pytest with coverage..."
+          echo "Running pytest with coverage..."
           pytest --cov=app --cov=service --cov=middleware --cov=data --cov-report=xml --cov-report=term-missing --cov-fail-under=80
 
       - name: Upload Coverage Report
@@ -93,54 +95,53 @@ jobs:
   # ============================================
   # JOB 2: READ ENVIRONMENT VARIABLES
   # ============================================
-  read-env-vars:
-    name: Read Environment Variables
-    needs: test
-    runs-on: ubuntu-latest
-    environment: ${{ inputs.environment }}
-    outputs:
-      k8s-namespace: ${{ steps.set-vars.outputs.k8s-namespace }}
-      k8s-deployment-name: ${{ steps.set-vars.outputs.k8s-deployment-name }}
-      image-placeholder: ${{ steps.set-vars.outputs.image-placeholder }}
-      k8s-overlay-path: ${{ steps.set-vars.outputs.k8s-overlay-path }}
-      ecr-repository: ${{ steps.set-vars.outputs.ecr-repository }}
-    steps:
-      - name: Set environment variables as outputs
-        id: set-vars
-        run: |
-          echo "k8s-namespace=${{ vars.EKS_NAMESPACE_TARGET }}" >> $GITHUB_OUTPUT
-          echo "k8s-deployment-name=${{ vars.K8S_DEPLOYMENT_NAME }}" >> $GITHUB_OUTPUT
-          echo "image-placeholder=${{ vars.DEPLOYMENT_NAME }}" >> $GITHUB_OUTPUT
-          echo "k8s-overlay-path=${{ vars.K8S_OVERLAY_PATH }}" >> $GITHUB_OUTPUT
-          echo "ecr-repository=${{ vars.ECR_REPOSITORY }}" >> $GITHUB_OUTPUT
+  # read-env-vars:
+  #   name: Read Environment Variables
+  #   needs: test
+  #   runs-on: ubuntu-latest
+  #   environment: ${{ inputs.environment }}
+  #   outputs:
+  #     k8s-namespace: ${{ steps.set-vars.outputs.k8s-namespace }}
+  #     k8s-deployment-name: ${{ steps.set-vars.outputs.k8s-deployment-name }}
+  #     image-placeholder: ${{ steps.set-vars.outputs.image-placeholder }}
+  #     k8s-overlay-path: ${{ steps.set-vars.outputs.k8s-overlay-path }}
+  #     ecr-repository: ${{ steps.set-vars.outputs.ecr-repository }}
+  #   steps:
+  #     - name: Set environment variables as outputs
+  #       id: set-vars
+  #       run: |
+  #         echo "k8s-namespace=${{ vars.EKS_NAMESPACE_TARGET }}" >> $GITHUB_OUTPUT
+  #         echo "k8s-deployment-name=${{ vars.K8S_DEPLOYMENT_NAME }}" >> $GITHUB_OUTPUT
+  #         echo "image-placeholder=${{ vars.DEPLOYMENT_NAME }}" >> $GITHUB_OUTPUT
+  #         echo "k8s-overlay-path=${{ vars.K8S_OVERLAY_PATH }}" >> $GITHUB_OUTPUT
+  #         echo "ecr-repository=${{ vars.ECR_REPOSITORY }}" >> $GITHUB_OUTPUT
           
-          echo "📋 Environment Variables:"
-          echo "  Namespace: ${{ vars.EKS_NAMESPACE_TARGET }}"
-          echo "  Deployment: ${{ vars.K8S_DEPLOYMENT_NAME }}"
-          echo "  Image Placeholder: ${{ vars.DEPLOYMENT_NAME }}"
-          echo "  Overlay Path: ${{ vars.K8S_OVERLAY_PATH }}"
-          echo "  ECR Repository: ${{ vars.ECR_REPOSITORY }}"
+  #         echo "Environment Variables:"
+  #         echo "  Namespace: ${{ vars.EKS_NAMESPACE_TARGET }}"
+  #         echo "  Deployment: ${{ vars.K8S_DEPLOYMENT_NAME }}"
+  #         echo "  Image Placeholder: ${{ vars.DEPLOYMENT_NAME }}"
+  #         echo "  Overlay Path: ${{ vars.K8S_OVERLAY_PATH }}"
+  #         echo "  ECR Repository: ${{ vars.ECR_REPOSITORY }}"
 
   # ============================================
   # JOB 3: BUILD AND DEPLOY (Reusable Workflow)
   # ============================================
   build-and-deploy:
     name: Build & Deploy
-    needs: read-env-vars
     uses: Accenture-NEU/312826_Infrastructure/.github/workflows/app-build-deploy.yml@dev
     with:
       environment: ${{ inputs.environment }}
-      ecr-repository: ${{ needs.read-env-vars.outputs.ecr-repository }}
+      ecr-repository: ${{ env.ECR_REPOSITORY }}
       dockerfile: Dockerfile
       docker-context: '.'
       image-tag: ${{ github.sha }}
       additional-tags: |
         type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
       deploy: ${{ inputs.deploy }}
-      k8s-namespace: ${{ needs.read-env-vars.outputs.k8s-namespace }}
-      k8s-manifests-path: ${{ needs.read-env-vars.outputs.k8s-overlay-path }}
-      k8s-deployment-name: ${{ needs.read-env-vars.outputs.k8s-deployment-name }}
-      image-placeholder: ${{ needs.read-env-vars.outputs.image-placeholder }}
+      k8s-namespace: ${{ env.K8S_NAMESPACE_TARGET }}
+      k8s-manifests-path: './k8s/base'
+      k8s-deployment-name: 'decision-api'
+      image-placeholder: 'decision-api'
       use-kustomize: true
       dry-run: ${{ inputs.dry-run }}
     secrets: inherit
