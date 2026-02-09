@@ -6,7 +6,14 @@ resources:
   - service.yaml
 
 commonLabels:
-  app: decision-api
+  app: security-api
+
+# Image configuration - will be updated by CI/CD pipeline
+# The 'name' field must match the image reference in deployment.yaml
+images:
+  - name: security-api
+    newName: security-api
+    newTag: latest
 
 patches:
   - patch: |-
@@ -33,4 +40,4 @@ patches:
             value: "true"
     target:
       kind: Deployment
-      name: decision-api
+      name: security-api

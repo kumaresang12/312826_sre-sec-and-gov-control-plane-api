@@ -66,7 +66,7 @@ on:
 
 env:
   PYTHON_VERSION: '3.11'
-  ECR_REPOSITORY: 'decision-api'
+  ECR_REPOSITORY: 'security-api'
   KBS_NAMESPACE_TARGET: 'security-api'
 
 jobs:
@@ -273,10 +273,10 @@ jobs:
         uses: Accenture-NEU/312826_Infrastructure/.github/actions/k8s-deploy@dev
         with:
           manifests-path: k8s/base
-          namespace: decision-api
+          namespace: security-api
           image: ${{ needs.build.outputs.image-uri }}
-          image-placeholder: decision-api
-          deployment-name: decision-api
+          image-placeholder: security-api
+          deployment-name: security-api
           use-kustomize: 'true'
           dry-run: ${{ inputs.dry-run || 'false' }}
 

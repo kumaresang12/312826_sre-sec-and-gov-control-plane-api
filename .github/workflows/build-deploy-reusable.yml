@@ -43,7 +43,7 @@ on:
 
 env:
   PYTHON_VERSION: '3.11'
-  ECR_REPOSITORY: 'decision-api'
+  ECR_REPOSITORY: 'security-api'
   KBS_NAMESPACE_TARGET: 'security-api'
 
 jobs:
@@ -140,8 +140,8 @@ jobs:
       deploy: ${{ inputs.deploy }}
       k8s-namespace: ${{ env.K8S_NAMESPACE_TARGET }}
       k8s-manifests-path: './k8s/base'
-      k8s-deployment-name: 'decision-api'
-      image-placeholder: 'decision-api'
+      k8s-deployment-name: 'security-api'
+      image-placeholder: 'security-api'
       use-kustomize: true
       dry-run: ${{ inputs.dry-run }}
     secrets: inherit
