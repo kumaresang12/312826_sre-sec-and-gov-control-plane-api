@@ -300,7 +300,7 @@ jobs:
           echo "| Property | Value |" >> $GITHUB_STEP_SUMMARY
           echo "|----------|-------|" >> $GITHUB_STEP_SUMMARY
           echo "| Environment | ${{ needs.determine-environment.outputs.environment }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| Namespace | decision-api |" >> $GITHUB_STEP_SUMMARY
+          echo "| Namespace | ${{ env.K8S_NAMESPACE_TARGET }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Image | \`${{ needs.build.outputs.image-uri }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| Cluster | ${{ steps.eks-access.outputs.eks-cluster-name }} |" >> $GITHUB_STEP_SUMMARY
 
