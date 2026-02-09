@@ -13,7 +13,6 @@ commonLabels:
 images:
   - name: security-api
     newName: security-api
-    newTag: latest
 
 patches:
   - patch: |-
