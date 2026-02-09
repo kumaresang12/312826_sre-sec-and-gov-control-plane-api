@@ -67,12 +67,12 @@ on:
 env:
   PYTHON_VERSION: '3.11'
   ECR_REPOSITORY: 'security-api'
-  KBS_NAMESPACE_TARGET: 'security-api'
+  K8S_NAMESPACE_TARGET: 'security-api'
 
 permissions:
   contents: read
   actions: read
-  
+
 jobs:
   # ============================================
   # JOB 1: TEST
@@ -277,7 +277,7 @@ jobs:
         uses: Accenture-NEU/312826_Infrastructure/.github/actions/k8s-deploy@dev
         with:
           manifests-path: k8s/base
-          namespace: security-api
+          namespace: ${{ env.K8S_NAMESPACE_TARGET }}
           image: ${{ needs.build.outputs.image-uri }}
           image-placeholder: security-api
           deployment-name: security-api

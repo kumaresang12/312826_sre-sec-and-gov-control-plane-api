@@ -44,7 +44,7 @@ on:
 env:
   PYTHON_VERSION: '3.11'
   ECR_REPOSITORY: 'security-api'
-  KBS_NAMESPACE_TARGET: 'security-api'
+  K8S_NAMESPACE_TARGET: 'security-api'
 
 permissions:
   contents: read
