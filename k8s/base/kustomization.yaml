@@ -18,26 +18,50 @@ images:
 patches:
   - patch: |-
       - op: add
-        path: /spec/template/spec/containers/0/env
+        path: /spec/template/spec/containers/0/env/-
         value:
-          - name: PYTHONUNBUFFERED
-            value: "1"
-          - name: LOG_LEVEL
-            value: "DEBUG"
-          - name: KEYCLOAK_URL
-            value: "${KEYCLOAK_URL}"
-          - name: KEYCLOAK_REALM
-            value: "${KEYCLOAK_REALM}"
-          - name: OPA_URL
-            value: "${OPA_URL}"
-          - name: OPA_AUTHZ_POLICY
-            value: "/v1/data/authz/v1/decision/decision"
-          - name: OPA_POLICY_VERSION
-            value: "v1.0.0"
-          - name: CORS_ORIGINS
-            value: '["http://localhost:3000", "http://127.0.0.1:3000"]'
-          - name: ENABLE_SECURITY_HEADERS
-            value: "true"
+          name: PYTHONUNBUFFERED
+          value: "1"
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: LOG_LEVEL
+          value: "DEBUG"
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: KEYCLOAK_URL
+          value: "${KEYCLOAK_URL}"
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: KEYCLOAK_REALM
+          value: "${KEYCLOAK_REALM}"
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: OPA_URL
+          value: "${OPA_URL}"
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: OPA_AUTHZ_POLICY
+          value: "/v1/data/authz/v1/decision/decision"
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: OPA_POLICY_VERSION
+          value: "v1.0.0"
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: CORS_ORIGINS
+          value: '["http://localhost:3000", "http://127.0.0.1:3000"]'
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: ENABLE_SECURITY_HEADERS
+          value: "true"
     target:
       kind: Deployment
       name: security-api
