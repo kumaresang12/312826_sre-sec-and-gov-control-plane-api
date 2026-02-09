@@ -137,14 +137,14 @@ jobs:
     uses: Accenture-NEU/312826_Infrastructure/.github/workflows/app-build-deploy.yml@dev
     with:
       environment: ${{ inputs.environment }}
-      ecr-repository: ${{ env.ECR_REPOSITORY }}
+      ecr-repository: 'security-api'
       dockerfile: Dockerfile
       docker-context: '.'
       image-tag: ${{ github.sha }}
       additional-tags: |
         type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
       deploy: ${{ inputs.deploy }}
-      k8s-namespace: ${{ env.K8S_NAMESPACE_TARGET }}
+      k8s-namespace: 'security-api'
       k8s-manifests-path: './k8s/base'
       k8s-deployment-name: 'security-api'
       image-placeholder: 'security-api'
