@@ -128,7 +128,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       environment: ${{ steps.env.outputs.environment }}
-      should-deploy: ${{ steps.env.outputs.should_deploy }}
+      should_deploy: ${{ steps.env.outputs.should_deploy }}
     
     steps:
       - name: Determine Target Environment
