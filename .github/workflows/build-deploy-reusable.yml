@@ -122,46 +122,11 @@ jobs:
           echo "  ECR Repository: ${{ vars.ECR_REPOSITORY }}"
 
   # ============================================
-  # JOB 3: GENERATE ENVIRONMENT CONFIG
-  # ============================================
-  generate-config:
-    name: Generate Environment Config
-    needs: read-env-vars
-    runs-on: ubuntu-latest
-    environment: ${{ inputs.environment }}
-    
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Generate Environment Configuration
-        run: |
-          chmod +x scripts/generate-env-config.sh
-          ./scripts/generate-env-config.sh "${{ needs.read-env-vars.outputs.k8s-overlay-path }}"
-        env:
-          PYTHONUNBUFFERED: ${{ vars.PYTHONUNBUFFERED || '1' }}
-          LOG_LEVEL: ${{ vars.LOG_LEVEL || 'INFO' }}
-          KEYCLOAK_URL: ${{ vars.KEYCLOAK_URL }}
-          KEYCLOAK_REALM: ${{ vars.KEYCLOAK_REALM }}
-          OPA_URL: ${{ vars.OPA_URL }}
-          OPA_AUTHZ_POLICY: ${{ vars.OPA_AUTHZ_POLICY || '/v1/data/authz/v1/decision/decision' }}
-          OPA_POLICY_VERSION: ${{ vars.OPA_POLICY_VERSION || 'v1.0.0' }}
-          CORS_ORIGINS: ${{ vars.CORS_ORIGINS }}
-          ENABLE_SECURITY_HEADERS: ${{ vars.ENABLE_SECURITY_HEADERS || 'true' }}
-
-      - name: Upload Updated Kustomization
-        uses: actions/upload-artifact@v4
-        with:
-          name: kustomization-config
-          path: ${{ needs.read-env-vars.outputs.k8s-overlay-path }}
-          retention-days: 1
-
-  # ============================================
-  # JOB 4: BUILD AND DEPLOY (Reusable Workflow)
+  # JOB 3: BUILD AND DEPLOY (Reusable Workflow)
   # ============================================
   build-and-deploy:
     name: Build & Deploy
-    needs: [read-env-vars, generate-config]
+    needs: read-env-vars
     uses: Accenture-NEU/312826_Infrastructure/.github/workflows/app-build-deploy.yml@dev
     with:
       environment: ${{ inputs.environment }}
