@@ -212,7 +212,7 @@ jobs:
   deploy:
     name: Deploy - ${{ needs.determine-environment.outputs.environment }}
     needs: [build, determine-environment]
-    if: needs.determine-environment.outputs.should-deploy == 'true'
+    if: needs.determine-environment.outputs.should_deploy == 'true'
     runs-on: ubuntu-latest
     environment: ${{ needs.determine-environment.outputs.environment }}
     permissions:
