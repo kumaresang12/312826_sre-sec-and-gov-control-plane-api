@@ -69,6 +69,10 @@ env:
   ECR_REPOSITORY: 'security-api'
   KBS_NAMESPACE_TARGET: 'security-api'
 
+permissions:
+  contents: read
+  actions: read
+  
 jobs:
   # ============================================
   # JOB 1: TEST
