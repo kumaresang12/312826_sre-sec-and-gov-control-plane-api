@@ -30,12 +30,6 @@ spec:
           value: "1"
         - name: LOG_LEVEL
           value: "DEBUG"
-        - name: KEYCLOAK_URL
-          value: "https://reinventionai-sandbox.accenture.com/keycloak"
-        - name: KEYCLOAK_REALM
-          value: "riai-poc"
-        - name: OPA_URL
-          value: "http://opa.opa.svc.cluster.local:8181"
         - name: OPA_AUTHZ_POLICY
           value: "/v1/data/authz/v1/decision/decision"
         - name: OPA_POLICY_VERSION

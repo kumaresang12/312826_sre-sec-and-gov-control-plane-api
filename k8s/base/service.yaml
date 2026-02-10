@@ -5,7 +5,7 @@ metadata:
   labels:
     app: security-api
 spec:
-  type: NodePort
+  type: ClusterIP
   ports:
   - port: 8003
     targetPort: 8003

@@ -257,7 +257,7 @@ jobs:
             --query "Parameter.Value" --output text)
 
           KEYCLOAK_REALM=$(aws ssm get-parameter \
-            --name "${SSM_PREFIX}/keycloak/realm" \
+            --name "${SSM_PREFIX}/keycloak/realm_name" \
             --query "Parameter.Value" --output text)
 
           OPA_URL=$(aws ssm get-parameter \

@@ -1,0 +1,21 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: security-api-ingress
+  annotations:
+    # Rewrite /api/security-api/... to /... before reaching the app
+    nginx.ingress.kubernetes.io/rewrite-target: /$2
+    # Use regex-based path matching
+    nginx.ingress.kubernetes.io/use-regex: "true"
+spec:
+  ingressClassName: nginx
+  rules:
+  - http:
+      paths:
+      - path: /api/security-api(/|$)(.*)
+        pathType: ImplementationSpecific
+        backend:
+          service:
+            name: security-api
+            port:
+              number: 8003
