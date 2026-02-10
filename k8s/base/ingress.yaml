@@ -1,7 +1,7 @@
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: decision-api
+  name: security-api-ingress
   annotations:
     # Rewrite /api/security-api/... to /... before reaching the app
     nginx.ingress.kubernetes.io/rewrite-target: /$2
