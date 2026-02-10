@@ -16,6 +16,6 @@ spec:
         pathType: ImplementationSpecific
         backend:
           service:
-            name: decision-api
+            name: security-api
             port:
               number: 8003
