@@ -261,7 +261,7 @@ jobs:
             --query "Parameter.Value" --output text)
 
           OPA_URL=$(aws ssm get-parameter \
-            --name "${SSM_PREFIX}/opa/external_url" \
+            --name "${SSM_PREFIX}/opa/endpoint" \
             --query "Parameter.Value" --output text)
 
           echo "KEYCLOAK_URL=${KEYCLOAK_URL}"
