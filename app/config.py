@@ -4,6 +4,10 @@ This eliminates the need for external config.json files.
 """
 import os
 import json
+import logging
+from typing import Dict, Any, List
+
+logger = logging.getLogger(__name__)
 
 # Configuration dictionary with defaults
 CONFIG = {
@@ -40,7 +44,7 @@ CONFIG = {
 JWT_MAPPER = {
     "claimMappings": {
         "tenant_id": "iss",
-        "roles": "realm_access.roles",
+        "roles": "resource_access.{{azp}}.roles",  # Dynamic client-based role extraction
         "azp": "azp",
         "aud": "aud",
         "sub": "sub",
@@ -99,3 +103,35 @@ def get_jwt_mapper():
         Dictionary containing JWT mapper settings
     """
     return JWT_MAPPER
+
+
+def extract_dynamic_roles(jwt_payload: Dict[str, Any]) -> List[str]:
+    """
+    Extract roles from JWT based on the azp (authorized party) claim.
+    Falls back to realm roles if client-specific roles are not found.
+    
+    This allows the application to work with any Keycloak client (temporal, marketplace, etc.)
+    without hardcoding the client name.
+    
+    Args:
+        jwt_payload: The decoded JWT payload
+        
+    Returns:
+        List of role strings
+    """
+    # Try azp-based client roles first
+    if 'azp' in jwt_payload:
+        client_name = jwt_payload['azp']
+        client_roles = jwt_payload.get('resource_access', {}).get(client_name, {}).get('roles', [])
+        if client_roles:
+            logger.debug(f"Extracted {len(client_roles)} roles from client '{client_name}'")
+            return client_roles
+    
+    # Fallback to realm roles
+    realm_roles = jwt_payload.get('realm_access', {}).get('roles', [])
+    if realm_roles:
+        logger.debug(f"Extracted {len(realm_roles)} realm roles as fallback")
+        return realm_roles
+    
+    logger.warning("No roles found in JWT payload")
+    return []

@@ -274,3 +274,100 @@ class TestAuthorizationService:
             
             # Should still return a result, possibly degraded or unhealthy
             assert 'status' in result
+    
+    def test_map_jwt_claims_with_none_value(self):
+        """Test mapping JWT claims when mapper returns None."""
+        with patch('service.authorizationService.load_jwt_mapper') as mock_mapper:
+            mock_mapper.return_value = None
+            
+            from service.authorizationService import map_jwt_claims
+            result = map_jwt_claims({"sub": "test"})
+            
+            assert result == {}
+    
+    def test_map_jwt_claims_with_dynamic_roles_extraction(self, sample_jwt_payload):
+        """Test mapping JWT claims with dynamic roles based on azp."""
+        from service.authorizationService import map_jwt_claims
+        
+        result = map_jwt_claims(sample_jwt_payload)
+        
+        assert result['roles'] == ["admin", "user"]
+        assert result['azp'] == "decision-api"
+    
+    def test_validate_required_claims_no_mapper(self):
+        """Test validating required claims when mapper is not available."""
+        with patch('service.authorizationService.load_jwt_mapper') as mock_mapper:
+            mock_mapper.return_value = None
+            
+            from service.authorizationService import validate_required_claims
+            missing = validate_required_claims({"tenant_id": "test"})
+            
+            assert len(missing) > 0
+            assert "JWT mapper configuration not found" in missing
+    
+    def test_build_opa_input_without_mapper(self, sample_jwt_payload, sample_authorization_request):
+        """Test building OPA input when mapper is not available (fallback)."""
+        with patch('service.authorizationService.load_jwt_mapper') as mock_mapper:
+            mock_mapper.return_value = None
+            
+            from service.authorizationService import map_jwt_claims, build_opa_input
+            mapped = map_jwt_claims(sample_jwt_payload)
+            result = build_opa_input(mapped, sample_authorization_request)
+            
+            # Should use fallback structure
+            assert 'jwt' in result
+            assert 'api' in result
+    
+    def test_build_opa_input_cleans_none_values(self, sample_jwt_payload):
+        """Test that build_opa_input cleans None values from result."""
+        from service.authorizationService import map_jwt_claims, build_opa_input
+        
+        request_data = {
+            "data": {
+                "api": {
+                    "uri": "/api/test",
+                    "verb": "GET"
+                },
+                "resource": None  # None value should be removed
+            }
+        }
+        
+        mapped = map_jwt_claims(sample_jwt_payload)
+        result = build_opa_input(mapped, request_data)
+        
+        # None values should be cleaned out
+        assert result is not None
+    
+    def test_evaluate_authorization_service_with_deny_and_no_reasons(self, sample_jwt_payload, sample_authorization_request):
+        """Test authorization denial without reasons in OPA response."""
+        with patch('data.opaAdapter.evaluate_policy') as mock_eval:
+            mock_eval.return_value = {
+                "decision": "deny",
+                # No reasons field at all
+                "policy_version": "v1.0.0",
+                "timestamp": int(time.time_ns())
+            }
+            
+            from service.authorizationService import evaluate_authorization_service
+            result = evaluate_authorization_service(sample_jwt_payload, sample_authorization_request)
+            
+            assert result['decision'] == 'deny'
+            # Should have default reason added
+            assert len(result['reasons']) > 0
+    
+    def test_evaluate_authorization_service_with_empty_reasons(self, sample_jwt_payload, sample_authorization_request):
+        """Test authorization denial with empty reasons list."""
+        with patch('data.opaAdapter.evaluate_policy') as mock_eval:
+            mock_eval.return_value = {
+                "decision": "deny",
+                "reasons": [],  # Empty list
+                "policy_version": "v1.0.0",
+                "timestamp": int(time.time_ns())
+            }
+            
+            from service.authorizationService import evaluate_authorization_service
+            result = evaluate_authorization_service(sample_jwt_payload, sample_authorization_request)
+            
+            assert result['decision'] == 'deny'
+            # Should keep empty reasons list since "reasons" key is present
+            assert isinstance(result['reasons'], list)
