@@ -3,7 +3,7 @@ import time
 import logging
 from typing import Dict, Any, List, Optional
 
-from app.config import get_config, get_jwt_mapper
+from app.config import get_config, get_jwt_mapper, extract_dynamic_roles
 from data.opaAdapter import evaluate_policy
 
 logger = logging.getLogger(__name__)
@@ -58,7 +58,11 @@ def map_jwt_claims(jwt_payload: Dict[str, Any]) -> Dict[str, Any]:
     
     mapped_claims = {}
     for target_claim, source_path in mapper['claimMappings'].items():
-        value = extract_claim_value(jwt_payload, source_path)
+        # Handle dynamic role extraction based on azp claim
+        if target_claim == 'roles' and '{{azp}}' in source_path:
+            value = extract_dynamic_roles(jwt_payload)
+        else:
+            value = extract_claim_value(jwt_payload, source_path)
         if value is not None:
             mapped_claims[target_claim] = value
     

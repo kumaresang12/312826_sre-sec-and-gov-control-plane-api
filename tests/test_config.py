@@ -157,3 +157,65 @@ class TestConfig:
         assert 'tenant_id' in opa_mapping['input']
         assert 'identity' in opa_mapping['input']
         assert 'api' in opa_mapping['input']
+    
+    def test_extract_dynamic_roles_from_azp_client(self):
+        """Test extracting roles from azp-based client."""
+        from app.config import extract_dynamic_roles
+        
+        jwt_payload = {
+            "azp": "decision-api",
+            "resource_access": {
+                "decision-api": {
+                    "roles": ["admin", "user"]
+                }
+            },
+            "realm_access": {
+                "roles": ["realm-user"]
+            }
+        }
+        
+        roles = extract_dynamic_roles(jwt_payload)
+        
+        assert roles == ["admin", "user"]
+    
+    def test_extract_dynamic_roles_fallback_to_realm(self):
+        """Test fallback to realm roles when client roles not found."""
+        from app.config import extract_dynamic_roles
+        
+        jwt_payload = {
+            "azp": "decision-api",
+            "resource_access": {},
+            "realm_access": {
+                "roles": ["realm-admin", "realm-user"]
+            }
+        }
+        
+        roles = extract_dynamic_roles(jwt_payload)
+        
+        assert roles == ["realm-admin", "realm-user"]
+    
+    def test_extract_dynamic_roles_no_azp(self):
+        """Test extracting roles when azp is missing."""
+        from app.config import extract_dynamic_roles
+        
+        jwt_payload = {
+            "realm_access": {
+                "roles": ["realm-user"]
+            }
+        }
+        
+        roles = extract_dynamic_roles(jwt_payload)
+        
+        assert roles == ["realm-user"]
+    
+    def test_extract_dynamic_roles_no_roles(self):
+        """Test extracting roles when no roles are present."""
+        from app.config import extract_dynamic_roles
+        
+        jwt_payload = {
+            "azp": "decision-api"
+        }
+        
+        roles = extract_dynamic_roles(jwt_payload)
+        
+        assert roles == []

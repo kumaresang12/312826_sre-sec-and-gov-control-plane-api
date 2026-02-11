@@ -65,7 +65,7 @@ def reset_env_vars():
 
 @pytest.fixture
 def sample_jwt_payload() -> Dict[str, Any]:
-    """Sample JWT payload for testing."""
+    """Sample JWT payload for testing with client-specific roles."""
     return {
         "iss": "https://reinventionai-sandbox.accenture.com/keycloak/realms/riai-poc",
         "sub": "12345678-1234-1234-1234-123456789012",
@@ -75,8 +75,13 @@ def sample_jwt_payload() -> Dict[str, Any]:
         "iat": 1738604399,
         "preferred_username": "test.user@example.com",
         "region": "us-east-1",
+        "resource_access": {
+            "decision-api": {
+                "roles": ["admin", "user"]
+            }
+        },
         "realm_access": {
-            "roles": ["admin", "user"]
+            "roles": ["realm-admin"]
         }
     }
 
