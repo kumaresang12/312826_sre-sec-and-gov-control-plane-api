@@ -132,9 +132,9 @@ class TestConfig:
         assert isinstance(required, list)
         assert 'roles' in required
         assert 'azp' in required
-        assert 'aud' in required
         assert 'iss' in required
         assert 'region' in required
+        # Note: 'aud' is optional, not in requiredClaims
     
     def test_get_jwt_mapper_default_values(self):
         """Test JWT mapper default values."""
@@ -218,4 +218,13 @@ class TestConfig:
         
         roles = extract_dynamic_roles(jwt_payload)
         
-        assert roles == []
+        assert roles == []    
+    def test_aud_is_optional(self):
+        """Test that aud is not in required claims (optional)."""
+        from app.config import get_jwt_mapper
+        
+        mapper = get_jwt_mapper()
+        required = mapper['requiredClaims']
+        
+        # aud should NOT be in required claims
+        assert 'aud' not in required

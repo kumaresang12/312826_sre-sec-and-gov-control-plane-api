@@ -57,7 +57,6 @@ JWT_MAPPER = {
     "requiredClaims": [
         "roles",
         "azp",
-        "aud",
         "iss",
         "region"
     ],
@@ -72,10 +71,20 @@ JWT_MAPPER = {
                 "user_id": "{{preferred_username}}",
                 "roles": "{{roles}}"
             },
-            "api": "{{request.data.api.uri}}",
-            "action": "{{request.data.api.verb}}",
+            "api": {
+                "uri": "{{request.data.api.uri}}",
+                "action": "{{request.data.api.verb}}"
+            },
+            "graphql": {
+                "type": "{{request.data.graphql.type}}",
+                "operation": "{{request.data.graphql.operation}}"
+            },
             "classification_context": "{{request.data.classification_context}}",
             "resource": "{{request.data.resource}}",
+            "trace_context": {
+                "trace_id": "{{headers.x-trace-id}}",
+                "run_id": "{{headers.x-run-id}}"
+            },
             "jwt": {
                 "azp": "{{azp}}",
                 "aud": "{{aud}}"

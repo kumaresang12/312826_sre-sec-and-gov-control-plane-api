@@ -93,12 +93,14 @@ def validate_required_claims(mapped_claims: Dict[str, Any]) -> List[str]:
     
     return missing_claims
 
-def build_opa_input(mapped_claims: Dict[str, Any], request_data: Dict[str, Any]) -> Dict[str, Any]:
-    """Build OPA input from mapped claims and request data using template."""
+def build_opa_input(mapped_claims: Dict[str, Any], request_data: Dict[str, Any], headers: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Build OPA input from mapped claims, request data, and headers using template."""
     mapper = load_jwt_mapper()
+    headers = headers or {}
+    
     if not mapper or 'opaRequestMapping' not in mapper:
         # Fallback to default structure
-        return {
+        result = {
             "jwt": {
                 "tenant_id": mapped_claims.get("tenant_id"),
                 "roles": mapped_claims.get("roles", []),
@@ -106,23 +108,35 @@ def build_opa_input(mapped_claims: Dict[str, Any], request_data: Dict[str, Any])
                 "aud": mapped_claims.get("aud"),
                 "sub": mapped_claims.get("sub")
             },
-            "api": {
-                "uri": request_data.get("data", {}).get("api", {}).get("uri"),
-                "verb": request_data.get("data", {}).get("api", {}).get("verb")
+            "trace_context": {
+                "trace_id": headers.get("x-trace-id"),
+                "run_id": headers.get("x-run-id")
             }
         }
+        # Add api or graphql based on what's present
+        if "api" in request_data.get("data", {}):
+            result["api"] = {
+                "uri": request_data.get("data", {}).get("api", {}).get("uri"),
+                "action": request_data.get("data", {}).get("api", {}).get("verb")
+            }
+        if "graphql" in request_data.get("data", {}):
+            result["graphql"] = {
+                "type": request_data.get("data", {}).get("graphql", {}).get("type"),
+                "operation": request_data.get("data", {}).get("graphql", {}).get("operation")
+            }
+        return result
     
     # Use template mapping
     template = mapper['opaRequestMapping']['input']
     
-    def replace_placeholders(obj, claims, req_data):
+    def replace_placeholders(obj, claims, req_data, hdrs):
         if isinstance(obj, dict):
             result = {}
             for key, value in obj.items():
-                result[key] = replace_placeholders(value, claims, req_data)
+                result[key] = replace_placeholders(value, claims, req_data, hdrs)
             return result
         elif isinstance(obj, list):
-            return [replace_placeholders(item, claims, req_data) for item in obj]
+            return [replace_placeholders(item, claims, req_data, hdrs) for item in obj]
         elif isinstance(obj, str) and obj.startswith('{{') and obj.endswith('}}'):
             placeholder = obj[2:-2].strip()
             if placeholder.startswith('request.'):
@@ -133,18 +147,28 @@ def build_opa_input(mapped_claims: Dict[str, Any], request_data: Dict[str, Any])
                 for k in keys:
                     value = value.get(k) if isinstance(value, dict) else None
                 return value
+            elif placeholder.startswith('headers.'):
+                # Handle header placeholders
+                header_key = placeholder[8:]  # Remove 'headers.'
+                return hdrs.get(header_key)
             else:
                 # Handle claim placeholders
                 return claims.get(placeholder)
         else:
             return obj
     
-    opa_input = replace_placeholders(template, mapped_claims, request_data)
+    opa_input = replace_placeholders(template, mapped_claims, request_data, headers)
     
-    # Remove None values to keep OPA input clean
+    # Remove None values and empty objects to keep OPA input clean
     def clean_none_values(obj):
         if isinstance(obj, dict):
-            return {k: clean_none_values(v) for k, v in obj.items() if v is not None}
+            cleaned = {}
+            for k, v in obj.items():
+                cleaned_v = clean_none_values(v)
+                # Keep the value if it's not None and not an empty dict/list
+                if cleaned_v is not None and cleaned_v != {} and cleaned_v != []:
+                    cleaned[k] = cleaned_v
+            return cleaned
         elif isinstance(obj, list):
             return [clean_none_values(item) for item in obj if item is not None]
         else:
@@ -152,13 +176,14 @@ def build_opa_input(mapped_claims: Dict[str, Any], request_data: Dict[str, Any])
     
     return clean_none_values(opa_input)
 
-def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Dict[str, Any]) -> Dict[str, Any]:
+def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Dict[str, Any], headers: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """
     Evaluate authorization decision using OPA.
     
     Args:
         jwt_payload: Decoded JWT token payload
         request_data: Authorization request data
+        headers: Request headers (including trace context)
     
     Returns:
         Authorization response dictionary
@@ -186,7 +211,7 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
             }
         
         # Build OPA input
-        opa_input = build_opa_input(mapped_claims, request_data)
+        opa_input = build_opa_input(mapped_claims, request_data, headers)
         logger.info(f"Built OPA input: {json.dumps(opa_input, indent=2)}")
         
         # Evaluate policy

@@ -102,41 +102,89 @@ def evaluate_authorization(
     logger.info(f"POST /v1/policies/decide - URL: {request.url}")
     logger.debug(f"Headers: {dict(request.headers)}, Body: {auth_request.dict()}")
     
-    if not auth_request.data or "api" not in auth_request.data:
+    # Validate that either api or graphql is present
+    if not auth_request.data:
         timestamp = int(time.time_ns())
         raise HTTPException(
             status_code=400,
             detail={
                 "error": "BAD_REQUEST",
-                "message": "Missing required field: data.api",
+                "message": "Missing required field: data",
                 "timestamp": timestamp
             }
         )
     
-    api_data = auth_request.data["api"]
-    if "uri" not in api_data or "verb" not in api_data:
+    has_api = "api" in auth_request.data
+    has_graphql = "graphql" in auth_request.data
+    
+    if not has_api and not has_graphql:
         timestamp = int(time.time_ns())
         raise HTTPException(
             status_code=400,
             detail={
                 "error": "BAD_REQUEST",
-                "message": "Missing required fields: data.api.uri and data.api.verb",
+                "message": "Missing required field: either data.api or data.graphql must be provided",
                 "timestamp": timestamp
             }
         )
     
-    if api_data["verb"] not in ["GET", "POST", "PUT", "DELETE", "PATCH"]:
-        timestamp = int(time.time_ns())
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "error": "BAD_REQUEST",
-                "message": "Invalid HTTP verb. Must be one of: GET, POST, PUT, DELETE, PATCH",
-                "timestamp": timestamp
-            }
-        )
+    # Validate API request if present
+    if has_api:
+        api_data = auth_request.data["api"]
+        if "uri" not in api_data or "verb" not in api_data:
+            timestamp = int(time.time_ns())
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "error": "BAD_REQUEST",
+                    "message": "Missing required fields: data.api.uri and data.api.verb",
+                    "timestamp": timestamp
+                }
+            )
+        
+        if api_data["verb"] not in ["GET", "POST", "PUT", "DELETE", "PATCH"]:
+            timestamp = int(time.time_ns())
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "error": "BAD_REQUEST",
+                    "message": "Invalid HTTP verb. Must be one of: GET, POST, PUT, DELETE, PATCH",
+                    "timestamp": timestamp
+                }
+            )
     
-    result = authorizationService.evaluate_authorization_service(token_payload, auth_request.dict())
+    # Validate GraphQL request if present
+    if has_graphql:
+        graphql_data = auth_request.data["graphql"]
+        if "type" not in graphql_data or "operation" not in graphql_data:
+            timestamp = int(time.time_ns())
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "error": "BAD_REQUEST",
+                    "message": "Missing required fields: data.graphql.type and data.graphql.operation",
+                    "timestamp": timestamp
+                }
+            )
+        
+        if graphql_data["type"] not in ["query", "mutation", "subscription"]:
+            timestamp = int(time.time_ns())
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "error": "BAD_REQUEST",
+                    "message": "Invalid GraphQL type. Must be one of: query, mutation, subscription",
+                    "timestamp": timestamp
+                }
+            )
+    
+    # Build headers dict for trace context
+    headers = {
+        "x-trace-id": x_trace_id,
+        "x-run-id": x_run_id
+    }
+    
+    result = authorizationService.evaluate_authorization_service(token_payload, auth_request.dict(), headers)
     
     if result["decision"] == "deny":
         raise HTTPException(status_code=403, detail=result)
