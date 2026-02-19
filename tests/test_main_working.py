@@ -16,17 +16,18 @@ class TestMainModuleWorking:
         assert app is not None
         assert hasattr(app, 'title')
     
-    def test_get_public_key_function(self):
-        """Test get_public_key function."""
+    def test_get_public_key_for_realm_function(self):
+        """Test get_public_key_for_realm function."""
         with patch('requests.get') as mock_get:
-            mock_resp = MagicMock()
-            mock_resp.json.return_value = {"public_key": "TEST_KEY"}
-            mock_get.return_value = mock_resp
+            mock_response = MagicMock()
+            mock_response.json.return_value = {"public_key": "MOCK_PUBLIC_KEY_DATA"}
+            mock_response.raise_for_status = MagicMock()
+            mock_get.return_value = mock_response
             
-            from app.main import get_public_key
-            result = get_public_key()
+            from app.main import get_public_key_for_realm
+            result = get_public_key_for_realm('tenant_a')
             
-            assert "TEST_KEY" in result
+            assert "MOCK_PUBLIC_KEY_DATA" in result
             assert "BEGIN PUBLIC KEY" in result
 
 
@@ -66,12 +67,14 @@ class TestMainAPIWorking:
     def test_decide_with_valid_request(self, client):
         """Test decide endpoint with valid authenticated request."""
         with patch('jwt.decode') as mock_decode, \
+             patch('app.main.validate_issuer') as mock_validate, \
              patch('jwt.get_unverified_header') as mock_header, \
              patch('service.authorizationService.evaluate_authorization_service') as mock_eval:
             
+            mock_validate.return_value = True
             mock_header.return_value = {"alg": "RS256"}
             mock_decode.return_value = {
-                "iss": "https://test.com/realms/test",
+                "iss": "https://test.com/realms/tenant_a",
                 "sub": "user123",
                 "preferred_username": "user"
             }
@@ -96,10 +99,12 @@ class TestMainAPIWorking:
     def test_decide_missing_api_data(self, client):
         """Test decide with missing API data."""
         with patch('jwt.decode') as mock_decode, \
+             patch('app.main.validate_issuer') as mock_validate, \
              patch('jwt.get_unverified_header') as mock_header:
             
+            mock_validate.return_value = True
             mock_header.return_value = {"alg": "RS256"}
-            mock_decode.return_value = {"sub": "user123"}
+            mock_decode.return_value = {"sub": "user123", "iss": "https://test.com/realms/tenant_a"}
             
             response = client.post(
                 "/v1/policies/decide",
@@ -112,10 +117,12 @@ class TestMainAPIWorking:
     def test_decide_invalid_verb(self, client):
         """Test decide with invalid HTTP verb."""
         with patch('jwt.decode') as mock_decode, \
+             patch('app.main.validate_issuer') as mock_validate, \
              patch('jwt.get_unverified_header') as mock_header:
             
+            mock_validate.return_value = True
             mock_header.return_value = {"alg": "RS256"}
-            mock_decode.return_value = {"sub": "user123"}
+            mock_decode.return_value = {"sub": "user123", "iss": "https://test.com/realms/tenant_a"}
             
             response = client.post(
                 "/v1/policies/decide",
@@ -128,8 +135,10 @@ class TestMainAPIWorking:
     def test_decide_expired_token(self, client):
         """Test decide with expired token."""
         with patch('jwt.decode') as mock_decode, \
+             patch('app.main.validate_issuer') as mock_validate, \
              patch('jwt.get_unverified_header') as mock_header:
             
+            mock_validate.return_value = True
             mock_header.return_value = {"alg": "RS256"}
             mock_decode.side_effect = pyjwt.ExpiredSignatureError("Expired")
             
@@ -144,8 +153,10 @@ class TestMainAPIWorking:
     def test_decide_invalid_algorithm(self, client):
         """Test decide with unsupported algorithm."""
         with patch('jwt.decode') as mock_decode, \
+             patch('app.main.validate_issuer') as mock_validate, \
              patch('jwt.get_unverified_header') as mock_header:
             
+            mock_validate.return_value = True
             mock_header.return_value = {"alg": "HS256"}
             mock_decode.side_effect = pyjwt.InvalidAlgorithmError("Not supported")
             
@@ -160,8 +171,10 @@ class TestMainAPIWorking:
     def test_decide_generic_exception(self, client):
         """Test decide with generic exception."""
         with patch('jwt.decode') as mock_decode, \
+             patch('app.main.validate_issuer') as mock_validate, \
              patch('jwt.get_unverified_header') as mock_header:
             
+            mock_validate.return_value = True
             mock_header.return_value = {"alg": "RS256"}
             mock_decode.side_effect = Exception("Unknown error")
             
@@ -176,11 +189,13 @@ class TestMainAPIWorking:
     def test_decide_denial_returns_403(self, client):
         """Test decide returns 403 on denial."""
         with patch('jwt.decode') as mock_decode, \
+             patch('app.main.validate_issuer') as mock_validate, \
              patch('jwt.get_unverified_header') as mock_header, \
              patch('service.authorizationService.evaluate_authorization_service') as mock_eval:
             
+            mock_validate.return_value = True
             mock_header.return_value = {"alg": "RS256"}
-            mock_decode.return_value = {"sub": "user123", "preferred_username": "user"}
+            mock_decode.return_value = {"sub": "user123", "preferred_username": "user", "iss": "https://test.com/realms/tenant_a"}
             
             mock_eval.return_value = {
                 "decision": "deny",

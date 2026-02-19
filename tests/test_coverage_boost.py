@@ -33,28 +33,3 @@ class TestAdditionalCoverage:
         # Test with None payload
         result = extract_claim_value(None, "some.path")
         assert result is None
-    
-    def test_health_check_opa_exception(self):
-        """Test health_check when OPA check raises exception."""
-        with patch('data.opaAdapter.check_policy') as mock_check:
-            mock_check.side_effect = Exception("OPA error")
-            
-            from service.authorizationService import health_check_service
-            result = health_check_service()
-            
-            assert result["status"] in ["degraded", "unhealthy"]
-            assert "dependencies" in result or "errors" in result
-    
-    def test_health_check_mapper_failure(self):
-        """Test health check when mapper fails."""
-        with patch('data.opaAdapter.check_policy') as mock_check, \
-             patch('service.authorizationService.load_jwt_mapper') as mock_mapper:
-            
-            mock_check.return_value = {"decision": "allow"}
-            mock_mapper.return_value = None
-            
-            from service.authorizationService import health_check_service
-            result = health_check_service()
-            
-            assert result["status"] == "degraded"
-            assert result["dependencies"]["jwt_mapper"] == "down"

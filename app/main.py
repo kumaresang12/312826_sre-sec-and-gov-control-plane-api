@@ -8,7 +8,7 @@ import requests
 import logging
 import time
 
-from app.config import get_config
+from app.config import get_config, extract_realm_from_issuer, validate_issuer
 from service import authorizationService
 from middleware.securityHeaders import SecurityHeadersMiddleware
 
@@ -18,10 +18,20 @@ app = FastAPI(title="Authorization Decision API", version="1.0.0")
 
 security = HTTPBearer()
 
-def get_public_key():
+def get_public_key_for_realm(realm: str):
+    """
+    Fetch Keycloak public key for a specific realm.
+    
+    Args:
+        realm: The realm name
+        
+    Returns:
+        PEM-formatted public key string
+    """
     config = get_config()
-    url = f"{config['keycloak']['url']}/realms/{config['keycloak']['realm']}"
+    url = f"{config['keycloak']['url']}/realms/{realm}"
     response = requests.get(url)
+    response.raise_for_status()
     public_key = response.json()["public_key"]
     return f"-----BEGIN PUBLIC KEY-----\n{public_key}\n-----END PUBLIC KEY-----"
 
@@ -45,7 +55,6 @@ def setup_app():
     return config
 
 config = setup_app()
-KEYCLOAK_PUBLIC_KEY = get_public_key()
 
 class AuthorizationRequest(BaseModel):
     data: dict
@@ -63,20 +72,74 @@ class ErrorResponse(BaseModel):
     timestamp: int
 
 def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    """
+    Verify JWT token with dynamic realm resolution.
+    
+    This function:
+    1. Decodes token header to get issuer (without verification)
+    2. Validates issuer comes from configured Keycloak instance
+    3. Extracts realm from issuer URL
+    4. Fetches public key for that specific realm
+    5. Verifies token with the correct public key
+    
+    Args:
+        credentials: HTTP Bearer credentials containing the JWT token
+        
+    Returns:
+        Decoded and verified JWT payload
+        
+    Raises:
+        HTTPException: If token verification fails
+    """
     try:
         token = credentials.credentials
-        # Decode header to check algorithm
+        
+        # Step 1: Decode token WITHOUT verification to extract issuer
+        unverified_payload = jwt.decode(
+            token, 
+            options={"verify_signature": False}
+        )
+        issuer = unverified_payload.get('iss')
+        
+        if not issuer:
+            logger.error("Token missing 'iss' (issuer) claim")
+            raise HTTPException(status_code=401, detail="Token missing issuer claim")
+        
+        # Step 2: Validate issuer comes from our configured Keycloak instance
+        if not validate_issuer(issuer):
+            config = get_config()
+            expected_url = config.get('keycloak', {}).get('url', 'configured Keycloak')
+            logger.error(f"Token issuer '{issuer}' does not match configured Keycloak '{expected_url}'")
+            raise HTTPException(status_code=401, detail=f"Token issuer not from trusted Keycloak instance")
+        
+        # Step 3: Extract realm from issuer URL
+        realm = extract_realm_from_issuer(issuer)
+        
+        if not realm or realm == "unknown":
+            logger.error(f"Failed to extract realm from issuer: {issuer}")
+            raise HTTPException(status_code=401, detail="Invalid issuer format")
+        
+        logger.debug(f"Token from realm: {realm} (issuer: {issuer})")
+        
+        # Step 4: Fetch public key for this specific realm
+        try:
+            public_key = get_public_key_for_realm(realm)
+        except Exception as e:
+            logger.error(f"Failed to fetch public key for realm '{realm}': {str(e)}")
+            raise HTTPException(status_code=401, detail="Failed to fetch realm public key")
+        
+        # Step 5: NOW verify the token with the correct public key
         unverified_header = jwt.get_unverified_header(token)
         logger.debug(f"Token algorithm: {unverified_header.get('alg')}")
         
-        # Support common Keycloak algorithms
         payload = jwt.decode(
             token, 
-            KEYCLOAK_PUBLIC_KEY, 
+            public_key, 
             algorithms=["RS256", "RS384", "RS512"], 
             options={"verify_aud": False}
         )
-        logger.debug(f"Token verified for user: {payload.get('preferred_username')}")
+        
+        logger.debug(f"Token verified for user: {payload.get('preferred_username')} in realm: {realm}")
         return payload
     except jwt.InvalidAlgorithmError as e:
         logger.error(f"Algorithm not supported: {str(e)}")

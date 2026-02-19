@@ -3,30 +3,10 @@ import time
 import logging
 from typing import Dict, Any, List, Optional
 
-from app.config import get_config, get_jwt_mapper, extract_dynamic_roles
+from app.config import get_config, get_jwt_mapper, extract_dynamic_roles, extract_realm_from_issuer
 from data.opaAdapter import evaluate_policy
 
 logger = logging.getLogger(__name__)
-
-def extract_realm_from_issuer(issuer_url: str) -> str:
-    """
-    Extract realm name from Keycloak issuer URL.
-    
-    Example: "https://keycloak.com/realms/my-realm" -> "my-realm"
-    
-    Args:
-        issuer_url: The issuer URL from JWT token
-        
-    Returns:
-        Extracted realm name or "unknown" if extraction fails
-    """
-    try:
-        if '/realms/' in issuer_url:
-            return issuer_url.split('/realms/')[-1].strip('/')
-        return "unknown"
-    except Exception as e:
-        logger.warning(f"Failed to extract realm from issuer {issuer_url}: {str(e)}")
-        return "unknown"
 
 def load_jwt_mapper():
     """Load JWT claims mapper configuration."""
