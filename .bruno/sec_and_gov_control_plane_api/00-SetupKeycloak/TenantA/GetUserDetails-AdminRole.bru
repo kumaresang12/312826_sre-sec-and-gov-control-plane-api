@@ -1,0 +1,50 @@
+meta {
+  name: GetUserDetails-AdminRole
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{keycloak_url}}/admin/realms/{{tenant_realm_name}}/users?username={{tenant_username_admin}}
+  body: none
+  auth: bearer
+}
+
+params:query {
+  username: {{tenant_username_admin}}
+}
+
+auth:bearer {
+  token: {{kc_admin_token}}
+}
+
+body:json {
+  {
+    "username": "myuser",
+    "enabled": true,
+    "credentials": [
+      {
+        "type": "password",
+        "value": "myuser",
+        "temporary": false
+      }
+    ]
+  }
+}
+
+tests {
+  const body = res.getBody();
+  
+  if (body && body.length > 0) {
+    bru.setEnvVar("tenant_userid_admin", body[0].id);
+    console.log("tenant_userid_admin saved to environment");
+    
+  } else {
+    console.log("unable to fetch details of the client");
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

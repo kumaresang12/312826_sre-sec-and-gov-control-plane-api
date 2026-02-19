@@ -1,0 +1,34 @@
+meta {
+  name: CreateUser-InvalidRole
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{keycloak_url}}/admin/realms/{{tenant_realm_name}}/users
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{kc_admin_token}}
+}
+
+body:json {
+  {
+    "username": "{{tenant_username_invalid}}",
+    "enabled": true,
+    "credentials": [
+      {
+        "type": "{{tenant_password_invalid}}",
+        "value": "{{tenant_username_invalid}}",
+        "temporary": false
+      }
+    ]
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
