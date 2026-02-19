@@ -8,7 +8,6 @@ import os
 # Set local development environment variables
 os.environ.setdefault("LOG_LEVEL", "DEBUG")
 os.environ.setdefault("KEYCLOAK_URL", "http://localhost:8080")
-os.environ.setdefault("KEYCLOAK_REALM", "myrealm")
 os.environ.setdefault("OPA_URL", "http://localhost:8181")  # Use port-forwarded OPA
 os.environ.setdefault("OPA_AUTHZ_POLICY", "/v1/data/authz/v1/decision/decision")
 os.environ.setdefault("OPA_POLICY_VERSION", "v1.0.0")
