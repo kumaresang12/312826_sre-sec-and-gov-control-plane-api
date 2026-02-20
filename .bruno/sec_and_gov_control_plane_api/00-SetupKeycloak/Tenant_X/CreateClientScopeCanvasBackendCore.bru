@@ -1,7 +1,7 @@
 meta {
   name: CreateClientScopeCanvasBackendCore
   type: http
-  seq: 44
+  seq: 39
 }
 
 post {
@@ -20,6 +20,22 @@ body:json {
     "protocol": "openid-connect",
     "description": "Audience scope for {{tenant_canvas_backend_core_client_name}}"
   }
+}
+
+tests {
+  const location = res.headers["location"] || res.headers["Location"];
+  
+  if (!location) {
+    throw new Error("Location header not found. Ensure creation returned 201.");
+  }
+  
+  // Extract UUID from the end of URL
+  const id = location.split("/").pop();
+  
+  // Save into environment
+  bru.setEnvVar("tenant_cbc_scope_id", id);
+  
+  console.log("Client Scope ID saved:", id);
 }
 
 settings {

@@ -33,6 +33,22 @@ body:json {
   }
 }
 
+tests {
+  const location = res.headers["location"] || res.headers["Location"];
+  
+  if (!location) {
+    throw new Error("Location header not found. Ensure creation returned 201.");
+  }
+  
+  // Extract UUID from the end of URL
+  const id = location.split("/").pop();
+  
+  // Save into environment
+  bru.setEnvVar("tenant_userid_user", id);
+  
+  console.log("User ID saved:", id);
+}
+
 settings {
   encodeUrl: true
   timeout: 0
