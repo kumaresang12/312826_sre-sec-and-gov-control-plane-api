@@ -1,0 +1,27 @@
+meta {
+  name: CreateTenantRealm
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{keycloak_url}}/admin/realms
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{kc_admin_token}}
+}
+
+body:json {
+  {
+    "realm": "{{tenant_realm_name}}",
+    "enabled": true
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

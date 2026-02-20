@@ -1,0 +1,20 @@
+meta {
+  name: AddOptionalClientScope-MWC-1
+  type: http
+  seq: 45
+}
+
+put {
+  url: {{keycloak_url}}/admin/realms/{{tenant_realm_name}}/clients/{{tenant_marketplace_web_core_client_uuid}}/optional-client-scopes/{{tenant_mbc_scope_id}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{kc_admin_token}}
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

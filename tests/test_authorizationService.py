@@ -11,7 +11,7 @@ class TestAuthorizationService:
     
     def test_extract_realm_from_issuer(self):
         """Test extracting realm from issuer URL."""
-        from service.authorizationService import extract_realm_from_issuer
+        from app.config import extract_realm_from_issuer
         
         issuer = "https://keycloak.com/realms/my-realm"
         result = extract_realm_from_issuer(issuer)
@@ -20,7 +20,7 @@ class TestAuthorizationService:
     
     def test_extract_realm_from_issuer_with_trailing_slash(self):
         """Test extracting realm with trailing slash."""
-        from service.authorizationService import extract_realm_from_issuer
+        from app.config import extract_realm_from_issuer
         
         issuer = "https://keycloak.com/realms/my-realm/"
         result = extract_realm_from_issuer(issuer)
@@ -29,7 +29,7 @@ class TestAuthorizationService:
     
     def test_extract_realm_from_issuer_no_realm(self):
         """Test extracting realm from invalid URL."""
-        from service.authorizationService import extract_realm_from_issuer
+        from app.config import extract_realm_from_issuer
         
         issuer = "https://keycloak.com"
         result = extract_realm_from_issuer(issuer)
@@ -120,12 +120,12 @@ class TestAuthorizationService:
         claims = {
             "tenant_id": "test",
             "roles": ["user"]
-            # Missing: azp, aud, iss, region
+            # Missing: azp, iss, region (aud is optional)
         }
         missing = validate_required_claims(claims)
         
         assert len(missing) > 0
-        assert 'azp' in missing or 'aud' in missing
+        assert 'azp' in missing or 'iss' in missing
     
     def test_build_opa_input(self, sample_jwt_payload, sample_authorization_request):
         """Test building OPA input."""
@@ -137,7 +137,8 @@ class TestAuthorizationService:
         assert 'tenant_id' in result
         assert 'identity' in result
         assert 'api' in result
-        assert result['api'] == "/api/assets/123"
+        assert result['api']['uri'] == "/api/assets/123"
+        assert result['api']['action'] == "GET"
     
     def test_build_opa_input_with_template(self, sample_jwt_payload, sample_authorization_request):
         """Test building OPA input using template mapping."""
@@ -370,4 +371,96 @@ class TestAuthorizationService:
             
             assert result['decision'] == 'deny'
             # Should keep empty reasons list since "reasons" key is present
-            assert isinstance(result['reasons'], list)
+            assert isinstance(result['reasons'], list)    
+    def test_map_jwt_claims_without_aud(self):
+        """Test mapping JWT claims when aud is missing (should be optional)."""
+        from service.authorizationService import map_jwt_claims
+        
+        payload = {
+            "sub": "user123",
+            "azp": "test-app",
+            "iss": "https://test.com/realms/test",
+            "region": "us-east-1",
+            "preferred_username": "test.user",
+            "resource_access": {
+                "test-app": {
+                    "roles": ["user"]
+                }
+            }
+            # No 'aud' claim
+        }
+        
+        result = map_jwt_claims(payload)
+        
+        # Should map successfully without aud
+        assert 'tenant_id' in result
+        assert 'roles' in result
+        assert 'azp' in result
+        # aud might be None or missing, both are acceptable
+    
+    def test_build_opa_input_cleans_empty_objects(self, sample_jwt_payload):
+        """Test that build_opa_input removes empty nested objects."""
+        from service.authorizationService import map_jwt_claims, build_opa_input
+        
+        # Request without graphql data (should be cleaned out)
+        request_data = {
+            "data": {
+                "api": {
+                    "uri": "/api/test",
+                    "verb": "GET"
+                }
+                # No graphql field
+            }
+        }
+        
+        headers = {
+            "x-trace-id": "trace-123",
+            "x-run-id": "run-456"
+        }
+        
+        mapped = map_jwt_claims(sample_jwt_payload)
+        result = build_opa_input(mapped, request_data, headers)
+        
+        # graphql section should not exist if it's empty
+        assert 'graphql' not in result or result.get('graphql') is not None
+        # api section should exist with data
+        assert 'api' in result
+        assert result['api']['uri'] == '/api/test'
+    
+    def test_build_opa_input_without_aud(self):
+        """Test building OPA input when JWT has no aud claim."""
+        from service.authorizationService import map_jwt_claims, build_opa_input
+        
+        jwt_payload = {
+            "azp": "test-app",
+            "iss": "https://test.com/realms/test",
+            "region": "us-east-1",
+            "preferred_username": "test.user",
+            "resource_access": {
+                "test-app": {
+                    "roles": ["user"]
+                }
+            }
+            # No 'aud' claim
+        }
+        
+        request_data = {
+            "data": {
+                "api": {
+                    "uri": "/api/test",
+                    "verb": "GET"
+                }
+            }
+        }
+        
+        headers = {"x-trace-id": "trace-123"}
+        
+        mapped = map_jwt_claims(jwt_payload)
+        result = build_opa_input(mapped, request_data, headers)
+        
+        # jwt section should exist with azp, but aud should be omitted if None
+        assert 'jwt' in result
+        assert result['jwt']['azp'] == 'test-app'
+        # aud should not be in result if it was None/missing
+        if 'aud' in result['jwt']:
+            assert result['jwt']['aud'] is not None

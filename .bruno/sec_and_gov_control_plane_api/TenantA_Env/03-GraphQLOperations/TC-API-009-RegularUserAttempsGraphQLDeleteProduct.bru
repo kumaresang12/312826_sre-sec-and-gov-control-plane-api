@@ -1,0 +1,54 @@
+meta {
+  name: TC-API-009-RegularUserAttempsGraphQLDeleteProduct
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{security_governance_api_url}}
+  body: json
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-run-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+body:json {
+  {
+    "data": {
+      "graphql": {
+        "type": "mutation",
+        "operation": "deleteProduct"
+      }
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  const result = res.getBody().result;
+  
+  expect(result.decision).to.equal("deny");
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

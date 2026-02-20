@@ -1,4 +1,5 @@
-from fastapi import FastAPI, Depends, HTTPException, Request, Header
+from fastapi import FastAPI, Depends, HTTPException, Request, Header, Response
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -8,7 +9,7 @@ import requests
 import logging
 import time
 
-from app.config import get_config
+from app.config import get_config, extract_realm_from_issuer, validate_issuer
 from service import authorizationService
 from middleware.securityHeaders import SecurityHeadersMiddleware
 
@@ -18,10 +19,52 @@ app = FastAPI(title="Authorization Decision API", version="1.0.0")
 
 security = HTTPBearer()
 
-def get_public_key():
+# Custom exception handler for HTTPException to follow API spec format
+@app.exception_handler(HTTPException)
+async def custom_http_exception_handler(request: Request, exc: HTTPException):
+    """
+    Custom exception handler that formats error responses according to API spec.
+    - 400, 401, 500: Return {error, message, timestamp}
+    - Other status codes: Keep default behavior
+    """
+    # For error responses that should follow the ErrorResponse schema
+    if exc.status_code in [400, 401, 500]:
+        # Map status codes to error types
+        error_type_map = {
+            400: "BAD_REQUEST",
+            401: "UNAUTHORIZED",
+            500: "INTERNAL_SERVER_ERROR"
+        }
+        
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={
+                "error": error_type_map.get(exc.status_code, "ERROR"),
+                "message": str(exc.detail),
+                "timestamp": int(time.time_ns())
+            }
+        )
+    
+    # For other status codes, use default behavior
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.detail}
+    )
+
+def get_public_key_for_realm(realm: str):
+    """
+    Fetch Keycloak public key for a specific realm.
+    
+    Args:
+        realm: The realm name
+        
+    Returns:
+        PEM-formatted public key string
+    """
     config = get_config()
-    url = f"{config['keycloak']['url']}/realms/{config['keycloak']['realm']}"
+    url = f"{config['keycloak']['url']}/realms/{realm}"
     response = requests.get(url)
+    response.raise_for_status()
     public_key = response.json()["public_key"]
     return f"-----BEGIN PUBLIC KEY-----\n{public_key}\n-----END PUBLIC KEY-----"
 
@@ -45,7 +88,6 @@ def setup_app():
     return config
 
 config = setup_app()
-KEYCLOAK_PUBLIC_KEY = get_public_key()
 
 class AuthorizationRequest(BaseModel):
     data: dict
@@ -63,20 +105,74 @@ class ErrorResponse(BaseModel):
     timestamp: int
 
 def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    """
+    Verify JWT token with dynamic realm resolution.
+    
+    This function:
+    1. Decodes token header to get issuer (without verification)
+    2. Validates issuer comes from configured Keycloak instance
+    3. Extracts realm from issuer URL
+    4. Fetches public key for that specific realm
+    5. Verifies token with the correct public key
+    
+    Args:
+        credentials: HTTP Bearer credentials containing the JWT token
+        
+    Returns:
+        Decoded and verified JWT payload
+        
+    Raises:
+        HTTPException: If token verification fails
+    """
     try:
         token = credentials.credentials
-        # Decode header to check algorithm
+        
+        # Step 1: Decode token WITHOUT verification to extract issuer
+        unverified_payload = jwt.decode(
+            token, 
+            options={"verify_signature": False}
+        )
+        issuer = unverified_payload.get('iss')
+        
+        if not issuer:
+            logger.error("Token missing 'iss' (issuer) claim")
+            raise HTTPException(status_code=401, detail="Token missing issuer claim")
+        
+        # Step 2: Validate issuer comes from our configured Keycloak instance
+        if not validate_issuer(issuer):
+            config = get_config()
+            expected_url = config.get('keycloak', {}).get('url', 'configured Keycloak')
+            logger.error(f"Token issuer '{issuer}' does not match configured Keycloak '{expected_url}'")
+            raise HTTPException(status_code=401, detail="Token issuer not from trusted Keycloak instance")
+        
+        # Step 3: Extract realm from issuer URL
+        realm = extract_realm_from_issuer(issuer)
+        
+        if not realm or realm == "unknown":
+            logger.error(f"Failed to extract realm from issuer: {issuer}")
+            raise HTTPException(status_code=401, detail="Invalid issuer format")
+        
+        logger.debug(f"Token from realm: {realm} (issuer: {issuer})")
+        
+        # Step 4: Fetch public key for this specific realm
+        try:
+            public_key = get_public_key_for_realm(realm)
+        except Exception as e:
+            logger.error(f"Failed to fetch public key for realm '{realm}': {str(e)}")
+            raise HTTPException(status_code=401, detail="Failed to fetch realm public key")
+        
+        # Step 5: NOW verify the token with the correct public key
         unverified_header = jwt.get_unverified_header(token)
         logger.debug(f"Token algorithm: {unverified_header.get('alg')}")
         
-        # Support common Keycloak algorithms
         payload = jwt.decode(
             token, 
-            KEYCLOAK_PUBLIC_KEY, 
+            public_key, 
             algorithms=["RS256", "RS384", "RS512"], 
             options={"verify_aud": False}
         )
-        logger.debug(f"Token verified for user: {payload.get('preferred_username')}")
+        
+        logger.debug(f"Token verified for user: {payload.get('preferred_username')} in realm: {realm}")
         return payload
     except jwt.InvalidAlgorithmError as e:
         logger.error(f"Algorithm not supported: {str(e)}")
@@ -91,57 +187,91 @@ def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
         logger.error(f"Token verification failed: {str(e)}")
         raise HTTPException(status_code=401, detail="Token verification failed")
 
-@app.post("/v1/policies/decide", response_model=AuthorizationResponse)
+@app.post("/v1/policies/decide")
 def evaluate_authorization(
     auth_request: AuthorizationRequest, 
     request: Request,
-    x_trace_id: Optional[str] = Header(None),
-    x_run_id: Optional[str] = Header(None),
+    response: Response,
+    x_trace_id: str = Header(..., alias="x-trace-id"),
+    x_run_id: str = Header(..., alias="x-run-id"),
     token_payload: dict = Depends(verify_token)
 ):
     logger.info(f"POST /v1/policies/decide - URL: {request.url}")
     logger.debug(f"Headers: {dict(request.headers)}, Body: {auth_request.dict()}")
     
-    if not auth_request.data or "api" not in auth_request.data:
-        timestamp = int(time.time_ns())
+    # Set response headers
+    response.headers["x-trace-id"] = x_trace_id
+    response.headers["x-run-id"] = x_run_id
+    
+    # Validate that either api or graphql is present
+    if not auth_request.data:
         raise HTTPException(
             status_code=400,
-            detail={
-                "error": "BAD_REQUEST",
-                "message": "Missing required field: data.api",
-                "timestamp": timestamp
-            }
+            detail="Missing required field: data"
         )
     
-    api_data = auth_request.data["api"]
-    if "uri" not in api_data or "verb" not in api_data:
-        timestamp = int(time.time_ns())
+    has_api = "api" in auth_request.data
+    has_graphql = "graphql" in auth_request.data
+    
+    if not has_api and not has_graphql:
         raise HTTPException(
             status_code=400,
-            detail={
-                "error": "BAD_REQUEST",
-                "message": "Missing required fields: data.api.uri and data.api.verb",
-                "timestamp": timestamp
-            }
+            detail="Missing required field: either data.api or data.graphql must be provided"
         )
     
-    if api_data["verb"] not in ["GET", "POST", "PUT", "DELETE", "PATCH"]:
-        timestamp = int(time.time_ns())
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "error": "BAD_REQUEST",
-                "message": "Invalid HTTP verb. Must be one of: GET, POST, PUT, DELETE, PATCH",
-                "timestamp": timestamp
-            }
-        )
+    # Validate API request if present
+    if has_api:
+        api_data = auth_request.data["api"]
+        if "uri" not in api_data or "verb" not in api_data:
+            raise HTTPException(
+                status_code=400,
+                detail="Missing required fields: data.api.uri and data.api.verb"
+            )
+        
+        if api_data["verb"] not in ["GET", "POST", "PUT", "DELETE", "PATCH"]:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid HTTP verb. Must be one of: GET, POST, PUT, DELETE, PATCH"
+            )
     
-    result = authorizationService.evaluate_authorization_service(token_payload, auth_request.dict())
+    # Validate GraphQL request if present
+    if has_graphql:
+        graphql_data = auth_request.data["graphql"]
+        if "type" not in graphql_data or "operation" not in graphql_data:
+            raise HTTPException(
+                status_code=400,
+                detail="Missing required fields: data.graphql.type and data.graphql.operation"
+            )
+        
+        if graphql_data["type"] not in ["query", "mutation", "subscription"]:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid GraphQL type. Must be one of: query, mutation, subscription"
+            )
+    
+    # Build headers dict for trace context
+    headers = {
+        "x-trace-id": x_trace_id,
+        "x-run-id": x_run_id
+    }
+    
+    result = authorizationService.evaluate_authorization_service(token_payload, auth_request.dict(), headers)
+    
+    # Set response headers
+    response.headers["x-trace-id"] = x_trace_id
+    response.headers["x-run-id"] = x_run_id
     
     if result["decision"] == "deny":
-        raise HTTPException(status_code=403, detail=result)
+        return JSONResponse(
+            status_code=403,
+            content={"result": result},
+            headers={
+                "x-trace-id": x_trace_id,
+                "x-run-id": x_run_id
+            }
+        )
     
-    return result
+    return {"result": result}
 
 @app.get("/v1/policies/health")
 def health_check(request: Request):

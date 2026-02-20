@@ -3,18 +3,19 @@ info:
   title: Authorization Decision API
   description: |
     Multi-tenant authorization API that evaluates access decisions based on JWT claims, 
-    tenant configuration, role-based access control (RBAC), and API endpoint permissions.
+    tenant configuration, role-based access control (RBAC), and API/GraphQL endpoint permissions.
     
     **Authorization Flow:**
     1. Client sends request with Keycloak JWT token
     2. API extracts tenant_id, roles, azp, and aud from JWT
-    3. Evaluates request against OPA policies (tenant isolation, RBAC, API access, JWT validation)
+    3. Evaluates request against OPA policies (tenant isolation, RBAC, API/GraphQL access, JWT validation)
     4. Returns allow/deny decision with detailed reasons
     
     **Security Model:**
     - Deny-by-default: All requests denied unless explicitly allowed
     - Multi-tenant isolation: Each tenant has isolated configuration
     - JWT validation: Strict azp (authorized party) and aud (audience) checking per API endpoint
+    - GraphQL support: Authorization for GraphQL queries, mutations, and subscriptions
     - Role inheritance: Tenants automatically inherit central roles, can define custom roles
   version: 1.0.0
   contact:
@@ -84,34 +85,77 @@ paths:
             schema:
               $ref: '#/components/schemas/AuthorizationRequest'
             examples:
-              apiOnlyRequest:
-                summary: API-only authorization request
+              allowedRequest:
+                summary: REST API request that will be allowed
                 value:
                   data:
                     api:
                       uri: "/api/v1/users/12345"
                       verb: "GET"
               
-              contextAndResourceRequest:
-                summary: Classification context and resource request
+              deniedRequest:
+                summary: Request that will be denied (insufficient permissions)
                 value:
                   data:
-                    classification_context:
-                      data_class: "restricted"
-                    resource:
-                      target_region: "eu-west-1"
+                    api:
+                      uri: "/api/v1/admin/settings"
+                      verb: "DELETE"
               
-              fullRequest:
-                summary: Complete request with all fields
+              wildcardRequest:
+                summary: Request matching wildcard pattern
                 value:
                   data:
                     api:
                       uri: "/api/v1/documents/create"
                       verb: "POST"
+              
+              graphqlMutation:
+                summary: GraphQL mutation request
+                value:
+                  data:
+                    graphql:
+                      type: "mutation"
+                      operation: "createProduct"
+              
+              graphqlQuery:
+                summary: GraphQL query request
+                value:
+                  data:
+                    graphql:
+                      type: "query"
+                      operation: "getProducts"
+              
+              graphqlSubscription:
+                summary: GraphQL subscription request
+                value:
+                  data:
+                    graphql:
+                      type: "subscription"
+                      operation: "productUpdates"
+              
+              restrictedDataAccess:
+                summary: Request with data classification and cross-region access
+                value:
+                  data:
+                    api:
+                      uri: "/api/v1/data/export"
+                      verb: "GET"
+                    classification_context:
+                      data_class: "restricted"
+                    resource:
+                      target_region: "us-west-6"
+              
+              confidentialDataSameRegion:
+                summary: Confidential data access within same region
+                value:
+                  data:
+                    api:
+                      uri: "/api/v1/customer/records"
+                      verb: "GET"
                     classification_context:
                       data_class: "confidential"
                     resource:
-                      target_region: "us-east-1"
+                      target_region: "us-west-2"
       
       responses:
         '200':
@@ -130,13 +174,17 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AuthorizationResponse'
+                type: object
+                properties:
+                  result:
+                    $ref: '#/components/schemas/AuthorizationResponse'
               example:
-                decision: "allow"
-                reasons: []
-                tenant_id: "tenant_a"
-                policy_version: "v2.0.0"
-                timestamp: 1768905388315571000
+                result:
+                  decision: "allow"
+                  reasons: []
+                  tenant_id: "tenant_a"
+                  policy_version: "v1.0.0"
+                  timestamp: 1768905388315571000
         
         '403':
           description: Access denied - authorization failed
@@ -159,51 +207,65 @@ paths:
                 insufficientPermissions:
                   summary: Access denied - role lacks permissions
                   value:
-                    decision: "deny"
-                    reasons:
-                      - code: "API_ACCESS_DENIED"
-                        message: "No role grants access to 'DELETE /api/v1/admin/settings'"
-                        source: "api_access"
-                        api: "/api/v1/admin/settings"
-                        action: "DELETE"
-                    tenant_id: "tenant_a"
-                    policy_version: "v2.0.0"
-                    timestamp: 1768905704562666800
+                    result:
+                      decision: "deny"
+                      reasons:
+                        - code: "API_ACCESS_DENIED"
+                          message: "No role grants access to 'DELETE /api/v1/admin/settings'"
+                          source: "api_access"
+                          api: "/api/v1/admin/settings"
+                          action: "DELETE"
+                      tenant_id: "tenant_a"
+                      policy_version: "v1.0.0"
+                      timestamp: 1768905704562666800
                 
                 invalidJWT:
                   summary: Access denied - invalid JWT claims
                   value:
-                    decision: "deny"
-                    reasons:
-                      - code: "JWT_VALIDATION_FAILED"
-                        message: "Unauthorized client 'unknown-client' for audience 'api.tenant-a.example.com' on API '/api/v1/users/12345'"
-                        source: "jwt_validation"
-                        api: "/api/v1/users/12345"
-                        azp: "unknown-client"
-                        aud: "api.tenant-a.example.com"
-                    tenant_id: "tenant_a"
-                    policy_version: "v2.0.0"
-                    timestamp: 1768905800000000000
+                    result:
+                      decision: "deny"
+                      reasons:
+                        - code: "INVALID_AZP_AUD_COMBINATION"
+                          message: "Client 'marketplace-backend-core' is not authorized for product 'hub' in tenant 'tenant_a' with the provided audience"
+                          source: "jwt_validation"
+                          jwt_claim: "azp+aud"
+                      tenant_id: "tenant_a"
+                      policy_version: "v1.0.0"
+                      timestamp: 1768905800000000000
                 
                 multipleViolations:
                   summary: Access denied - multiple policy violations
                   value:
-                    decision: "deny"
-                    reasons:
-                      - code: "API_ACCESS_DENIED"
-                        message: "No role grants access to 'POST /api/v1/admin/users'"
-                        source: "api_access"
-                        api: "/api/v1/admin/users"
-                        action: "POST"
-                      - code: "JWT_VALIDATION_FAILED"
-                        message: "Unauthorized client 'web-app' for audience 'wrong-audience' on API '/api/v1/admin/users'"
-                        source: "jwt_validation"
-                        api: "/api/v1/admin/users"
-                        azp: "web-app"
-                        aud: "wrong-audience"
-                    tenant_id: "tenant_a"
-                    policy_version: "v2.0.0"
-                    timestamp: 1768905900000000000
+                    result:
+                      decision: "deny"
+                      reasons:
+                        - code: "API_ACCESS_DENIED"
+                          message: "No role grants access to 'POST /api/v1/admin/users'"
+                          source: "api_access"
+                          api: "/api/v1/admin/users"
+                          action: "POST"
+                        - code: "INVALID_AZP_AUD_COMBINATION"
+                          message: "Client 'marketplace-backend-core' is not authorized for product 'hub' in tenant 'tenant_a' with the provided audience"
+                          source: "jwt_validation"
+                          jwt_claim: "azp+aud"
+                      tenant_id: "tenant_a"
+                      policy_version: "v1.0.0"
+                      timestamp: 1768905900000000000
+                
+                graphqlAccessDenied:
+                  summary: Access denied - GraphQL operation not allowed
+                  value:
+                    result:
+                      decision: "deny"
+                      reasons:
+                        - code: "GRAPHQL_ACCESS_DENIED"
+                          message: "No role grants access to GraphQL mutation 'createDesign'"
+                          source: "graphql_access"
+                          graphql_type: "mutation"
+                          graphql_operation: "createDesign"
+                      tenant_id: "tenant_b"
+                      policy_version: "v1.0.0"
+                      timestamp: 1770991342375231178
         
         '400':
           description: Bad request - invalid input format
@@ -344,7 +406,7 @@ paths:
           description: Bundle version identifier or 'current' for the active bundle
           schema:
             type: string
-          example: "v2.0.0"
+          example: "v1.0.0"
       responses:
         '200':
           description: Bundle version information retrieved successfully
@@ -353,7 +415,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/BundleVersionResponse'
               example:
-                version: "v2.0.0"
+                version: "v1.0.0"
                 revision: "abc123def456"
                 loaded_at: 1768905388315571000
                 policies:
@@ -537,65 +599,65 @@ components:
       properties:
         data:
           type: object
-          anyOf:
-            - required: [api]
+          properties:
+            api:
+              type: object
+              description: REST API request details (provide either api or graphql, not both)
+              required:
+                - uri
+                - verb
               properties:
-                api:
-                  type: object
-                  required:
-                    - uri
-                    - verb
-                  properties:
-                    uri:
-                      type: string
-                      description: The API endpoint URI being accessed
-                      example: "/api/v1/users/12345"
-                      pattern: '^/.*'
-                    verb:
-                      type: string
-                      description: HTTP method/verb
-                      enum: [GET, POST, PUT, DELETE, PATCH]
-                      example: "GET"
-            - required: [classification_context, resource]
+                uri:
+                  type: string
+                  description: The API endpoint URI being accessed
+                  example: "/api/v1/users/12345"
+                  pattern: '^/.*'
+                verb:
+                  type: string
+                  description: HTTP method/verb
+                  enum: [GET, POST, PUT, DELETE, PATCH]
+                  example: "GET"
+            
+            graphql:
+              type: object
+              description: GraphQL request details (provide either api or graphql, not both)
+              required:
+                - type
+                - operation
               properties:
-                api:
-                  type: object
-                  properties:
-                    uri:
-                      type: string
-                      description: The API endpoint URI being accessed
-                      example: "/api/v1/users/12345"
-                      pattern: '^/.*'
-                    verb:
-                      type: string
-                      description: HTTP method/verb
-                      enum: [GET, POST, PUT, DELETE, PATCH]
-                      example: "GET"
-                classification_context:
-                  type: object
-                  required: [data_class]
-                  properties:
-                    data_class:
-                      type: string
-                      description: Data classification level
-                      example: "restricted"
-                resource:
-                  type: object
-                  required: [target_region]
-                  properties:
-                    target_region:
-                      type: string
-                      description: Target AWS region for the resource
-                      example: "eu-west-1"
+                type:
+                  type: string
+                  description: GraphQL operation type
+                  enum: [query, mutation, subscription]
+                  example: "mutation"
+                operation:
+                  type: string
+                  description: GraphQL operation name
+                  example: "createProduct"
+            
+            classification_context:
+              type: object
+              description: Data classification context for residency checks (optional)
+              properties:
+                data_class:
+                  type: string
+                  description: Data classification level
+                  enum: [public, confidential, restricted]
+                  example: "restricted"
+            
+            resource:
+              type: object
+              description: Resource context for cross-region access (optional)
+              properties:
+                target_region:
+                  type: string
+                  description: Target region for data access
+                  example: "us-east-1"
       example:
         data:
           api:
             uri: "/api/v1/users/12345"
             verb: "GET"
-          classification_context:
-            data_class: "restricted"
-          resource:
-            target_region: "eu-west-1"
     
     AuthorizationResponse:
       type: object
@@ -626,7 +688,7 @@ components:
         policy_version:
           type: string
           description: Version of the policy engine used for evaluation
-          example: "v2.0.0"
+          example: "v1.0.0"
         
         timestamp:
           type: integer
@@ -647,9 +709,13 @@ components:
           enum:
             - TENANT_ISOLATION_FAILED
             - API_ACCESS_DENIED
+            - GRAPHQL_ACCESS_DENIED
             - JWT_VALIDATION_FAILED
+            - RESIDENCY_VIOLATION
             - MISSING_API
             - MISSING_ACTION
+            - MISSING_GRAPHQL_TYPE
+            - MISSING_GRAPHQL_OPERATION
           example: "API_ACCESS_DENIED"
         
         message:
@@ -664,7 +730,9 @@ components:
             - tenant_isolation
             - rbac
             - api_access
+            - graphql_access
             - jwt_validation
+            - residency
           example: "api_access"
         
         api:
@@ -677,15 +745,21 @@ components:
           description: HTTP method that was evaluated (when applicable)
           example: "GET"
         
-        azp:
+        jwt_claim:
           type: string
-          description: Authorized party from JWT (when applicable)
-          example: "web-app"
+          description: JWT claim that failed validation (when applicable)
+          example: "azp+aud"
         
-        aud:
+        graphql_type:
           type: string
-          description: Audience from JWT (when applicable)
-          example: "api.tenant-a.example.com"
+          description: GraphQL operation type (when applicable)
+          enum: [query, mutation, subscription]
+          example: "mutation"
+        
+        graphql_operation:
+          type: string
+          description: GraphQL operation name (when applicable)
+          example: "createProduct"
     
     ErrorResponse:
       type: object
@@ -727,7 +801,7 @@ components:
         version:
           type: string
           description: Bundle version identifier
-          example: "v2.0.0"
+          example: "v1.0.0"
         
         revision:
           type: string

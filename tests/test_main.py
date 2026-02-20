@@ -10,15 +10,16 @@ import jwt as pyjwt
 class TestMainModule:
     """Test suite for main module functions."""
     
-    def test_get_public_key(self):
-        """Test getting Keycloak public key."""
+    def test_get_public_key_for_realm(self):
+        """Test getting Keycloak public key for a specific realm."""
         with patch('requests.get') as mock_get:
             mock_response = MagicMock()
             mock_response.json.return_value = {"public_key": "TEST_KEY"}
+            mock_response.raise_for_status = MagicMock()
             mock_get.return_value = mock_response
             
-            from app.main import get_public_key
-            result = get_public_key()
+            from app.main import get_public_key_for_realm
+            result = get_public_key_for_realm('tenant_a')
             
             assert "BEGIN PUBLIC KEY" in result
             assert "TEST_KEY" in result
@@ -28,7 +29,7 @@ class TestMainModule:
         """Test app setup configuration."""
         with patch('app.config.get_config') as mock_config:
             mock_config.return_value = {
-                'logLevel': 'DEBUG',
+                'logLevel': 'INFO',
                 'cors': {'origins': ['http://localhost:3000']},
                 'apiFeatures': {'enableSecurityHeaders': False}
             }
@@ -37,7 +38,7 @@ class TestMainModule:
             config = setup_app()
             
             assert config is not None
-            assert config['logLevel'] == 'DEBUG'
+            assert config['logLevel'] == 'INFO'
             assert 'cors' in config
     
     def test_setup_app_with_security_headers(self):
@@ -68,15 +69,20 @@ class TestMainAPI:
     @pytest.fixture
     def client(self):
         """Create test client with mocked dependencies."""
-        with patch('app.main.get_public_key') as mock_key, \
-             patch('app.config.get_config') as mock_config:
+        with patch('app.main.get_public_key_for_realm') as mock_key, \
+             patch('app.config.get_config') as mock_config, \
+             patch('app.main.validate_issuer') as mock_validate:
             
             mock_key.return_value = "-----BEGIN PUBLIC KEY-----\nMOCK_KEY\n-----END PUBLIC KEY-----"
+            mock_validate.return_value = True  # Always allow issuer in tests
             mock_config.return_value = {
                 'logLevel': 'INFO',
                 'cors': {'origins': ['*']},
                 'apiFeatures': {'enableSecurityHeaders': False},
-                'keycloak': {'url': 'https://test.com', 'realm': 'test'},
+                'keycloak': {
+                    'url': 'https://test.com',
+                    'realm': 'test-realm'
+                },
                 'opa': {'url': 'http://opa:8181', 'authzPolicy': '/v1/data/authz/decision'}
             }
             
@@ -89,15 +95,17 @@ class TestMainAPI:
         """Generate a valid test token."""
         return "Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.test.signature"
     
-    def test_evaluate_authorization_success(self, client, valid_token, sample_authorization_request):
+    def test_evaluate_authorization_success(self, client, valid_token, sample_authorization_request, trace_headers):
         """Test successful authorization evaluation."""
         with patch('jwt.decode') as mock_decode, \
              patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate, \
              patch('service.authorizationService.evaluate_authorization_service') as mock_service:
             
+            mock_validate.return_value = True
             mock_header.return_value = {"alg": "RS256"}
             mock_decode.return_value = {
-                "iss": "https://test.com/realms/test",
+                "iss": "https://test.com/realms/tenant_a",
                 "preferred_username": "test.user",
                 "realm_access": {"roles": ["admin"]}
             }
@@ -113,23 +121,26 @@ class TestMainAPI:
             response = client.post(
                 "/v1/policies/decide",
                 json=sample_authorization_request,
-                headers={"Authorization": valid_token}
+                headers={**trace_headers, "Authorization": valid_token}
             )
             
             assert response.status_code == 200
             data = response.json()
-            assert data["decision"] == "allow"
-            assert data["tenant_id"] == "test"
+            assert data["result"]["decision"] == "allow"
+            assert data["result"]["tenant_id"] == "test"
+            assert response.headers.get("x-trace-id") == trace_headers["x-trace-id"]
     
-    def test_evaluate_authorization_deny(self, client, valid_token, sample_authorization_request):
+    def test_evaluate_authorization_deny(self, client, valid_token, sample_authorization_request, trace_headers):
         """Test authorization denial."""
         with patch('jwt.decode') as mock_decode, \
              patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate, \
              patch('service.authorizationService.evaluate_authorization_service') as mock_service:
             
+            mock_validate.return_value = True
             mock_header.return_value = {"alg": "RS256"}
             mock_decode.return_value = {
-                "iss": "https://test.com/realms/test",
+                "iss": "https://test.com/realms/tenant_a",
                 "preferred_username": "test.user",
                 "realm_access": {"roles": ["user"]}
             }
@@ -145,21 +156,23 @@ class TestMainAPI:
             response = client.post(
                 "/v1/policies/decide",
                 json=sample_authorization_request,
-                headers={"Authorization": valid_token}
+                headers={**trace_headers, "Authorization": valid_token}
             )
             
             assert response.status_code == 403
+            assert response.headers.get("x-trace-id") == trace_headers["x-trace-id"]
     
-    def test_evaluate_authorization_missing_token(self, client, sample_authorization_request):
+    def test_evaluate_authorization_missing_token(self, client, sample_authorization_request, trace_headers):
         """Test authorization without token."""
         response = client.post(
             "/v1/policies/decide",
-            json=sample_authorization_request
+            json=sample_authorization_request,
+            headers=trace_headers
         )
         
         assert response.status_code == 403
     
-    def test_evaluate_authorization_invalid_token(self, client, sample_authorization_request):
+    def test_evaluate_authorization_invalid_token(self, client, sample_authorization_request, trace_headers):
         """Test authorization with invalid token."""
         with patch('jwt.decode') as mock_decode, \
              patch('jwt.get_unverified_header') as mock_header:
@@ -170,12 +183,12 @@ class TestMainAPI:
             response = client.post(
                 "/v1/policies/decide",
                 json=sample_authorization_request,
-                headers={"Authorization": "Bearer invalid.token.here"}
+                headers={**trace_headers, "Authorization": "Bearer invalid.token.here"}
             )
             
             assert response.status_code == 401
     
-    def test_evaluate_authorization_expired_token(self, client, sample_authorization_request):
+    def test_evaluate_authorization_expired_token(self, client, sample_authorization_request, trace_headers):
         """Test authorization with expired token."""
         with patch('jwt.decode') as mock_decode, \
              patch('jwt.get_unverified_header') as mock_header:
@@ -186,64 +199,70 @@ class TestMainAPI:
             response = client.post(
                 "/v1/policies/decide",
                 json=sample_authorization_request,
-                headers={"Authorization": "Bearer expired.token.here"}
+                headers={**trace_headers, "Authorization": "Bearer expired.token.here"}
             )
             
             assert response.status_code == 401
     
-    def test_evaluate_authorization_missing_api_field(self, client, valid_token):
+    def test_evaluate_authorization_missing_api_field(self, client, valid_token, trace_headers):
         """Test authorization with missing API field."""
         with patch('jwt.decode') as mock_decode, \
-             patch('jwt.get_unverified_header') as mock_header:
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate:
             
+            mock_validate.return_value = True
             mock_header.return_value = {"alg": "RS256"}
             mock_decode.return_value = {
-                "iss": "https://test.com/realms/test",
+                "iss": "https://test.com/realms/tenant_a",
                 "preferred_username": "test.user"
             }
             
             response = client.post(
                 "/v1/policies/decide",
                 json={"data": {}},
-                headers={"Authorization": valid_token}
+                headers={**trace_headers, "Authorization": valid_token}
             )
             
             assert response.status_code == 400
     
-    def test_evaluate_authorization_missing_uri_verb(self, client, valid_token):
+    def test_evaluate_authorization_missing_uri_verb(self, client, valid_token, trace_headers):
         """Test authorization with missing URI and verb."""
         with patch('jwt.decode') as mock_decode, \
-             patch('jwt.get_unverified_header') as mock_header:
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate:
             
+            mock_validate.return_value = True
             mock_header.return_value = {"alg": "RS256"}
             mock_decode.return_value = {
-                "iss": "https://test.com/realms/test",
+                "iss": "https://test.com/realms/tenant_a",
                 "preferred_username": "test.user"
             }
             
             response = client.post(
                 "/v1/policies/decide",
                 json={"data": {"api": {}}},
-                headers={"Authorization": valid_token}
+                headers={**trace_headers, "Authorization": valid_token}
             )
             
             assert response.status_code == 400
     
-    def test_evaluate_authorization_invalid_verb(self, client, valid_token):
+    def test_evaluate_authorization_invalid_verb(self, client, valid_token, trace_headers):
         """Test authorization with invalid HTTP verb."""
         with patch('jwt.decode') as mock_decode, \
-             patch('jwt.get_unverified_header') as mock_header:
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate:
             
+            mock_validate.return_value = True
             mock_header.return_value = {"alg": "RS256"}
             mock_decode.return_value = {
-                "iss": "https://test.com/realms/test",
+                "iss": "https://test.com/realms/tenant_a",
                 "preferred_username": "test.user"
             }
             
             response = client.post(
                 "/v1/policies/decide",
                 json={"data": {"api": {"uri": "/test", "verb": "INVALID"}}},
-                headers={"Authorization": valid_token}
+                headers={**trace_headers, "Authorization": valid_token}
             )
             
             assert response.status_code == 400
@@ -281,4 +300,71 @@ class TestMainAPI:
             response = client.get("/v1/policies/health")
             
             assert response.status_code == 503
-
+    
+    def test_token_missing_issuer(self, client, sample_authorization_request, trace_headers):
+        """Test token verification with missing issuer claim."""
+        with patch('jwt.decode') as mock_decode, \
+             patch('jwt.get_unverified_header') as mock_header:
+            
+            mock_header.return_value = {"alg": "RS256"}
+            # Token without issuer claim
+            mock_decode.return_value = {
+                "sub": "user123",
+                "preferred_username": "test.user"
+            }
+            
+            response = client.post(
+                "/v1/policies/decide",
+                json=sample_authorization_request,
+                headers={**trace_headers, "Authorization": "Bearer valid.token.here"}
+            )
+            
+            assert response.status_code == 401
+    
+    def test_token_invalid_realm_format(self, client, sample_authorization_request, trace_headers):
+        """Test token verification with invalid realm format in issuer."""
+        with patch('jwt.decode') as mock_decode, \
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate, \
+             patch('app.main.extract_realm_from_issuer') as mock_extract:
+            
+            mock_validate.return_value = True
+            mock_header.return_value = {"alg": "RS256"}
+            mock_decode.return_value = {
+                "iss": "https://test.com/invalid",
+                "sub": "user123"
+            }
+            # Simulate failed realm extraction
+            mock_extract.return_value = "unknown"
+            
+            response = client.post(
+                "/v1/policies/decide",
+                json=sample_authorization_request,
+                headers={**trace_headers, "Authorization": "Bearer valid.token.here"}
+            )
+            
+            assert response.status_code == 401
+    
+    def test_token_public_key_fetch_failure(self, client, sample_authorization_request, trace_headers):
+        """Test token verification with public key fetch failure."""
+        with patch('jwt.decode') as mock_decode, \
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate, \
+             patch('app.main.get_public_key_for_realm') as mock_get_key:
+            
+            mock_validate.return_value = True
+            mock_header.return_value = {"alg": "RS256"}
+            mock_decode.return_value = {
+                "iss": "https://test.com/realms/tenant_a",
+                "sub": "user123"
+            }
+            # Simulate public key fetch failure
+            mock_get_key.side_effect = Exception("Connection error")
+            
+            response = client.post(
+                "/v1/policies/decide",
+                json=sample_authorization_request,
+                headers={**trace_headers, "Authorization": "Bearer valid.token.here"}
+            )
+            
+            assert response.status_code == 401
