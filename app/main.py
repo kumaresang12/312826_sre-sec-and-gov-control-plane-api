@@ -1,4 +1,5 @@
-from fastapi import FastAPI, Depends, HTTPException, Request, Header
+from fastapi import FastAPI, Depends, HTTPException, Request, Header, Response
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -17,6 +18,38 @@ logger = logging.getLogger(__name__)
 app = FastAPI(title="Authorization Decision API", version="1.0.0")
 
 security = HTTPBearer()
+
+# Custom exception handler for HTTPException to follow API spec format
+@app.exception_handler(HTTPException)
+async def custom_http_exception_handler(request: Request, exc: HTTPException):
+    """
+    Custom exception handler that formats error responses according to API spec.
+    - 400, 401, 500: Return {error, message, timestamp}
+    - Other status codes: Keep default behavior
+    """
+    # For error responses that should follow the ErrorResponse schema
+    if exc.status_code in [400, 401, 500]:
+        # Map status codes to error types
+        error_type_map = {
+            400: "BAD_REQUEST",
+            401: "UNAUTHORIZED",
+            500: "INTERNAL_SERVER_ERROR"
+        }
+        
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={
+                "error": error_type_map.get(exc.status_code, "ERROR"),
+                "message": str(exc.detail),
+                "timestamp": int(time.time_ns())
+            }
+        )
+    
+    # For other status codes, use default behavior
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.detail}
+    )
 
 def get_public_key_for_realm(realm: str):
     """
@@ -110,7 +143,7 @@ def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
             config = get_config()
             expected_url = config.get('keycloak', {}).get('url', 'configured Keycloak')
             logger.error(f"Token issuer '{issuer}' does not match configured Keycloak '{expected_url}'")
-            raise HTTPException(status_code=401, detail=f"Token issuer not from trusted Keycloak instance")
+            raise HTTPException(status_code=401, detail="Token issuer not from trusted Keycloak instance")
         
         # Step 3: Extract realm from issuer URL
         realm = extract_realm_from_issuer(issuer)
@@ -154,91 +187,66 @@ def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
         logger.error(f"Token verification failed: {str(e)}")
         raise HTTPException(status_code=401, detail="Token verification failed")
 
-@app.post("/v1/policies/decide", response_model=AuthorizationResponse)
+@app.post("/v1/policies/decide")
 def evaluate_authorization(
     auth_request: AuthorizationRequest, 
     request: Request,
-    x_trace_id: Optional[str] = Header(None),
-    x_run_id: Optional[str] = Header(None),
+    response: Response,
+    x_trace_id: str = Header(..., alias="x-trace-id"),
+    x_run_id: str = Header(..., alias="x-run-id"),
     token_payload: dict = Depends(verify_token)
 ):
     logger.info(f"POST /v1/policies/decide - URL: {request.url}")
     logger.debug(f"Headers: {dict(request.headers)}, Body: {auth_request.dict()}")
     
+    # Set response headers
+    response.headers["x-trace-id"] = x_trace_id
+    response.headers["x-run-id"] = x_run_id
+    
     # Validate that either api or graphql is present
     if not auth_request.data:
-        timestamp = int(time.time_ns())
         raise HTTPException(
             status_code=400,
-            detail={
-                "error": "BAD_REQUEST",
-                "message": "Missing required field: data",
-                "timestamp": timestamp
-            }
+            detail="Missing required field: data"
         )
     
     has_api = "api" in auth_request.data
     has_graphql = "graphql" in auth_request.data
     
     if not has_api and not has_graphql:
-        timestamp = int(time.time_ns())
         raise HTTPException(
             status_code=400,
-            detail={
-                "error": "BAD_REQUEST",
-                "message": "Missing required field: either data.api or data.graphql must be provided",
-                "timestamp": timestamp
-            }
+            detail="Missing required field: either data.api or data.graphql must be provided"
         )
     
     # Validate API request if present
     if has_api:
         api_data = auth_request.data["api"]
         if "uri" not in api_data or "verb" not in api_data:
-            timestamp = int(time.time_ns())
             raise HTTPException(
                 status_code=400,
-                detail={
-                    "error": "BAD_REQUEST",
-                    "message": "Missing required fields: data.api.uri and data.api.verb",
-                    "timestamp": timestamp
-                }
+                detail="Missing required fields: data.api.uri and data.api.verb"
             )
         
         if api_data["verb"] not in ["GET", "POST", "PUT", "DELETE", "PATCH"]:
-            timestamp = int(time.time_ns())
             raise HTTPException(
                 status_code=400,
-                detail={
-                    "error": "BAD_REQUEST",
-                    "message": "Invalid HTTP verb. Must be one of: GET, POST, PUT, DELETE, PATCH",
-                    "timestamp": timestamp
-                }
+                detail="Invalid HTTP verb. Must be one of: GET, POST, PUT, DELETE, PATCH"
             )
     
     # Validate GraphQL request if present
     if has_graphql:
         graphql_data = auth_request.data["graphql"]
         if "type" not in graphql_data or "operation" not in graphql_data:
-            timestamp = int(time.time_ns())
             raise HTTPException(
                 status_code=400,
-                detail={
-                    "error": "BAD_REQUEST",
-                    "message": "Missing required fields: data.graphql.type and data.graphql.operation",
-                    "timestamp": timestamp
-                }
+                detail="Missing required fields: data.graphql.type and data.graphql.operation"
             )
         
         if graphql_data["type"] not in ["query", "mutation", "subscription"]:
-            timestamp = int(time.time_ns())
             raise HTTPException(
                 status_code=400,
-                detail={
-                    "error": "BAD_REQUEST",
-                    "message": "Invalid GraphQL type. Must be one of: query, mutation, subscription",
-                    "timestamp": timestamp
-                }
+                detail="Invalid GraphQL type. Must be one of: query, mutation, subscription"
             )
     
     # Build headers dict for trace context
@@ -249,10 +257,21 @@ def evaluate_authorization(
     
     result = authorizationService.evaluate_authorization_service(token_payload, auth_request.dict(), headers)
     
-    if result["decision"] == "deny":
-        raise HTTPException(status_code=403, detail=result)
+    # Set response headers
+    response.headers["x-trace-id"] = x_trace_id
+    response.headers["x-run-id"] = x_run_id
     
-    return result
+    if result["decision"] == "deny":
+        return JSONResponse(
+            status_code=403,
+            content={"result": result},
+            headers={
+                "x-trace-id": x_trace_id,
+                "x-run-id": x_run_id
+            }
+        )
+    
+    return {"result": result}
 
 @app.get("/v1/policies/health")
 def health_check(request: Request):

@@ -44,7 +44,7 @@ script:pre-request {
 tests {
   const result = res.getBody();
   
-  expect(result.detail.error).to.equal("BAD_REQUEST");
+  expect(result.error).to.equal("BAD_REQUEST");
 }
 
 settings {

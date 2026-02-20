@@ -95,7 +95,7 @@ class TestMainAPI:
         """Generate a valid test token."""
         return "Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.test.signature"
     
-    def test_evaluate_authorization_success(self, client, valid_token, sample_authorization_request):
+    def test_evaluate_authorization_success(self, client, valid_token, sample_authorization_request, trace_headers):
         """Test successful authorization evaluation."""
         with patch('jwt.decode') as mock_decode, \
              patch('jwt.get_unverified_header') as mock_header, \
@@ -121,15 +121,16 @@ class TestMainAPI:
             response = client.post(
                 "/v1/policies/decide",
                 json=sample_authorization_request,
-                headers={"Authorization": valid_token}
+                headers={**trace_headers, "Authorization": valid_token}
             )
             
             assert response.status_code == 200
             data = response.json()
-            assert data["decision"] == "allow"
-            assert data["tenant_id"] == "test"
+            assert data["result"]["decision"] == "allow"
+            assert data["result"]["tenant_id"] == "test"
+            assert response.headers.get("x-trace-id") == trace_headers["x-trace-id"]
     
-    def test_evaluate_authorization_deny(self, client, valid_token, sample_authorization_request):
+    def test_evaluate_authorization_deny(self, client, valid_token, sample_authorization_request, trace_headers):
         """Test authorization denial."""
         with patch('jwt.decode') as mock_decode, \
              patch('jwt.get_unverified_header') as mock_header, \
@@ -155,21 +156,23 @@ class TestMainAPI:
             response = client.post(
                 "/v1/policies/decide",
                 json=sample_authorization_request,
-                headers={"Authorization": valid_token}
+                headers={**trace_headers, "Authorization": valid_token}
             )
             
             assert response.status_code == 403
+            assert response.headers.get("x-trace-id") == trace_headers["x-trace-id"]
     
-    def test_evaluate_authorization_missing_token(self, client, sample_authorization_request):
+    def test_evaluate_authorization_missing_token(self, client, sample_authorization_request, trace_headers):
         """Test authorization without token."""
         response = client.post(
             "/v1/policies/decide",
-            json=sample_authorization_request
+            json=sample_authorization_request,
+            headers=trace_headers
         )
         
         assert response.status_code == 403
     
-    def test_evaluate_authorization_invalid_token(self, client, sample_authorization_request):
+    def test_evaluate_authorization_invalid_token(self, client, sample_authorization_request, trace_headers):
         """Test authorization with invalid token."""
         with patch('jwt.decode') as mock_decode, \
              patch('jwt.get_unverified_header') as mock_header:
@@ -180,12 +183,12 @@ class TestMainAPI:
             response = client.post(
                 "/v1/policies/decide",
                 json=sample_authorization_request,
-                headers={"Authorization": "Bearer invalid.token.here"}
+                headers={**trace_headers, "Authorization": "Bearer invalid.token.here"}
             )
             
             assert response.status_code == 401
     
-    def test_evaluate_authorization_expired_token(self, client, sample_authorization_request):
+    def test_evaluate_authorization_expired_token(self, client, sample_authorization_request, trace_headers):
         """Test authorization with expired token."""
         with patch('jwt.decode') as mock_decode, \
              patch('jwt.get_unverified_header') as mock_header:
@@ -196,12 +199,12 @@ class TestMainAPI:
             response = client.post(
                 "/v1/policies/decide",
                 json=sample_authorization_request,
-                headers={"Authorization": "Bearer expired.token.here"}
+                headers={**trace_headers, "Authorization": "Bearer expired.token.here"}
             )
             
             assert response.status_code == 401
     
-    def test_evaluate_authorization_missing_api_field(self, client, valid_token):
+    def test_evaluate_authorization_missing_api_field(self, client, valid_token, trace_headers):
         """Test authorization with missing API field."""
         with patch('jwt.decode') as mock_decode, \
              patch('jwt.get_unverified_header') as mock_header, \
@@ -217,12 +220,12 @@ class TestMainAPI:
             response = client.post(
                 "/v1/policies/decide",
                 json={"data": {}},
-                headers={"Authorization": valid_token}
+                headers={**trace_headers, "Authorization": valid_token}
             )
             
             assert response.status_code == 400
     
-    def test_evaluate_authorization_missing_uri_verb(self, client, valid_token):
+    def test_evaluate_authorization_missing_uri_verb(self, client, valid_token, trace_headers):
         """Test authorization with missing URI and verb."""
         with patch('jwt.decode') as mock_decode, \
              patch('jwt.get_unverified_header') as mock_header, \
@@ -238,12 +241,12 @@ class TestMainAPI:
             response = client.post(
                 "/v1/policies/decide",
                 json={"data": {"api": {}}},
-                headers={"Authorization": valid_token}
+                headers={**trace_headers, "Authorization": valid_token}
             )
             
             assert response.status_code == 400
     
-    def test_evaluate_authorization_invalid_verb(self, client, valid_token):
+    def test_evaluate_authorization_invalid_verb(self, client, valid_token, trace_headers):
         """Test authorization with invalid HTTP verb."""
         with patch('jwt.decode') as mock_decode, \
              patch('jwt.get_unverified_header') as mock_header, \
@@ -259,7 +262,7 @@ class TestMainAPI:
             response = client.post(
                 "/v1/policies/decide",
                 json={"data": {"api": {"uri": "/test", "verb": "INVALID"}}},
-                headers={"Authorization": valid_token}
+                headers={**trace_headers, "Authorization": valid_token}
             )
             
             assert response.status_code == 400
@@ -298,7 +301,7 @@ class TestMainAPI:
             
             assert response.status_code == 503
     
-    def test_token_missing_issuer(self, client, sample_authorization_request):
+    def test_token_missing_issuer(self, client, sample_authorization_request, trace_headers):
         """Test token verification with missing issuer claim."""
         with patch('jwt.decode') as mock_decode, \
              patch('jwt.get_unverified_header') as mock_header:
@@ -313,12 +316,12 @@ class TestMainAPI:
             response = client.post(
                 "/v1/policies/decide",
                 json=sample_authorization_request,
-                headers={"Authorization": "Bearer valid.token.here"}
+                headers={**trace_headers, "Authorization": "Bearer valid.token.here"}
             )
             
             assert response.status_code == 401
     
-    def test_token_invalid_realm_format(self, client, sample_authorization_request):
+    def test_token_invalid_realm_format(self, client, sample_authorization_request, trace_headers):
         """Test token verification with invalid realm format in issuer."""
         with patch('jwt.decode') as mock_decode, \
              patch('jwt.get_unverified_header') as mock_header, \
@@ -337,12 +340,12 @@ class TestMainAPI:
             response = client.post(
                 "/v1/policies/decide",
                 json=sample_authorization_request,
-                headers={"Authorization": "Bearer valid.token.here"}
+                headers={**trace_headers, "Authorization": "Bearer valid.token.here"}
             )
             
             assert response.status_code == 401
     
-    def test_token_public_key_fetch_failure(self, client, sample_authorization_request):
+    def test_token_public_key_fetch_failure(self, client, sample_authorization_request, trace_headers):
         """Test token verification with public key fetch failure."""
         with patch('jwt.decode') as mock_decode, \
              patch('jwt.get_unverified_header') as mock_header, \
@@ -361,7 +364,7 @@ class TestMainAPI:
             response = client.post(
                 "/v1/policies/decide",
                 json=sample_authorization_request,
-                headers={"Authorization": "Bearer valid.token.here"}
+                headers={**trace_headers, "Authorization": "Bearer valid.token.here"}
             )
             
             assert response.status_code == 401
