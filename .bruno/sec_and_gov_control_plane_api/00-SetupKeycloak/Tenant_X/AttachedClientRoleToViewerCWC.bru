@@ -1,11 +1,11 @@
 meta {
   name: AttachedClientRoleToViewerCWC
   type: http
-  seq: 33
+  seq: 34
 }
 
 post {
-  url: {{keycloak_url}}/admin/realms/{{tenant_realm_name}}/users/{{tenant_userid_admin}}/role-mappings/clients/{{tenant_marketplace_web_core_client_uuid}}
+  url: {{keycloak_url}}/admin/realms/{{tenant_realm_name}}/users/{{tenant_userid_viewer}}/role-mappings/clients/{{tenant_canvas_web_core_client_uuid}}
   body: json
   auth: bearer
 }

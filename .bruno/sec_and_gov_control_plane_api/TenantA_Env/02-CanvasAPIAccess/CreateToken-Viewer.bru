@@ -1,7 +1,7 @@
 meta {
-  name: CreateToken
+  name: CreateToken-Viewer
   type: http
-  seq: 1
+  seq: 3
 }
 
 post {
@@ -12,10 +12,11 @@ post {
 
 body:form-urlencoded {
   grant_type: password
-  client_id: {{tenant_marketplace_web_core_client_name}}
-  client_secret: {{tenant_marketplace_web_core_client_secret}}
-  username: {{tenant_username_admin}}
-  password: {{tenant_password_admin}}
+  client_id: {{tenant_canvas_web_core_client_name}}
+  client_secret: {{tenant_canvas_web_core_client_secret}}
+  username: {{tenant_username_viewer}}
+  password: {{tenant_password_viewer}}
+  scope: aud-{{tenant_canvas_backend_core_client_name}}
 }
 
 tests {
