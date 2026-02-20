@@ -1,0 +1,20 @@
+meta {
+  name: AddOptionalClientScope-CWC-1
+  type: http
+  seq: 56
+}
+
+put {
+  url: {{keycloak_url}}/admin/realms/{{tenant_realm_name}}/clients/{{tenant_canvas_web_core_client_uuid}}/optional-client-scopes/{{tenant_cwc_scope_id}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{kc_admin_token}}
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

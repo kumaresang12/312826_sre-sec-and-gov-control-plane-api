@@ -1,0 +1,37 @@
+meta {
+  name: GetClientScopeId-CanvasWebCore
+  type: http
+  seq: 47
+}
+
+get {
+  url: {{keycloak_url}}/admin/realms/{{tenant_realm_name}}/client-scopes?name=aud-{{tenant_canvas_web_core_client_name}}
+  body: none
+  auth: bearer
+}
+
+params:query {
+  name: aud-{{tenant_canvas_web_core_client_name}}
+}
+
+auth:bearer {
+  token: {{kc_admin_token}}
+}
+
+tests {
+  
+  const body = res.getBody();
+  
+  if (body && body.length > 0) {
+    bru.setEnvVar("tenant_cwc_scope_id", body[0].id);
+    console.log("tenant_cwc_scope_id saved to environment");
+    
+  } else {
+    console.log("unable to fetch details of the client scope");
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

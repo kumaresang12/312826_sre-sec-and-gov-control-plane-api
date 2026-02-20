@@ -1,0 +1,28 @@
+meta {
+  name: CreateClientScopeMarketplaceWebCore
+  type: http
+  seq: 41
+}
+
+post {
+  url: {{keycloak_url}}/admin/realms/{{tenant_realm_name}}/client-scopes
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{kc_admin_token}}
+}
+
+body:json {
+  {
+    "name": "aud-{{tenant_marketplace_web_core_client_name}}",
+    "protocol": "openid-connect",
+    "description": "Audience scope for {{tenant_marketplace_web_core_client_name}}"
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

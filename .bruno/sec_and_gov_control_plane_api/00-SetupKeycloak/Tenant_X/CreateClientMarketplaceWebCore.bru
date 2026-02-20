@@ -58,32 +58,6 @@ body:json {
     "nodeReRegistrationTimeout": -1,
     "protocolMappers": [
       {
-        "name": "{{tenant_marketplace_backend_core_client_name}}-aud-mapper",
-        "protocol": "openid-connect",
-        "protocolMapper": "oidc-audience-mapper",
-        "consentRequired": false,
-        "config": {
-          "included.client.audience": "{{tenant_marketplace_backend_core_client_name}}",
-          "id.token.claim": "false",
-          "lightweight.claim": "false",
-          "access.token.claim": "true",
-          "introspection.token.claim": "true"
-        }
-      },
-      {
-        "name": "{{tenant_marketplace_web_core_client_name}}-aud-mapper",
-        "protocol": "openid-connect",
-        "protocolMapper": "oidc-audience-mapper",
-        "consentRequired": false,
-        "config": {
-          "included.client.audience": "{{tenant_marketplace_web_core_client_name}}",
-          "id.token.claim": "false",
-          "lightweight.claim": "false",
-          "access.token.claim": "true",
-          "introspection.token.claim": "true"
-        }
-      },
-      {
         "name": "region-claim",
         "protocol": "openid-connect",
         "protocolMapper": "oidc-hardcoded-claim-mapper",

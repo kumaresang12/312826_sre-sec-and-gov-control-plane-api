@@ -56,20 +56,9 @@ body:json {
       "dpop.bound.access.tokens": "false"
     },
     "authenticationFlowBindingOverrides": {},
-    "fullScopeAllowed": true,
+    "fullScopeAllowed": false,
     "nodeReRegistrationTimeout": -1,
     "protocolMappers": [
-      {
-        "name": "{{tenant_marketplace_backend_core_client_name}}-aud-mapper",
-        "protocol": "openid-connect",
-        "protocolMapper": "oidc-audience-mapper",
-        "consentRequired": false,
-        "config": {
-          "included.client.audience": "{{tenant_marketplace_backend_core_client_name}}",
-          "id.token.claim": "false",
-          "access.token.claim": "true"
-        }
-      },
       {
         "name": "region-claim",
         "protocol": "openid-connect",

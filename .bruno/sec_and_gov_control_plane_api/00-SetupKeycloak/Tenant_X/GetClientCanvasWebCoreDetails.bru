@@ -5,13 +5,13 @@ meta {
 }
 
 get {
-  url: {{keycloak_url}}/admin/realms/{{tenant_realm_name}}/clients?clientId={{tenant_marketplace_web_core_client_name}}
+  url: {{keycloak_url}}/admin/realms/{{tenant_realm_name}}/clients?clientId={{tenant_canvas_web_core_client_name}}
   body: none
   auth: bearer
 }
 
 params:query {
-  clientId: {{tenant_marketplace_web_core_client_name}}
+  clientId: {{tenant_canvas_web_core_client_name}}
 }
 
 auth:bearer {
