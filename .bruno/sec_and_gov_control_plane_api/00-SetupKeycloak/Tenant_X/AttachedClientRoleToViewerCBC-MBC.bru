@@ -1,0 +1,29 @@
+meta {
+  name: AttachedClientRoleToViewerCBC-MBC
+  type: http
+  seq: 57
+}
+
+post {
+  url: {{keycloak_url}}/admin/realms/{{tenant_realm_name}}/users/{{tenant_userid_viewer}}/role-mappings/clients/{{tenant_marketplace_backend_core_client_uuid}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{kc_admin_token}}
+}
+
+body:json {
+  [
+    {
+      "id": "{{tenant_user_mbc_role_id}}",
+      "name": "user"
+    }
+  ]
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

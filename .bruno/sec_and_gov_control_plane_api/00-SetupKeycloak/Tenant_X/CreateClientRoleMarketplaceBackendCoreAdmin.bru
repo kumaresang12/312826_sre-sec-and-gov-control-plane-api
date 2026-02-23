@@ -1,0 +1,27 @@
+meta {
+  name: CreateClientRoleMarketplaceBackendCoreAdmin
+  type: http
+  seq: 52
+}
+
+post {
+  url: {{keycloak_url}}/admin/realms/{{tenant_realm_name}}/clients/{{tenant_marketplace_backend_core_client_uuid}}/roles
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{kc_admin_token}}
+}
+
+body:json {
+  {
+    "name": "{{tenant_admin_role_name}}",
+    "description": "Client Admin access"
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
