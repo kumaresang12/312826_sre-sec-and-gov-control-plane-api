@@ -1,7 +1,7 @@
 meta {
-  name: TC-API-101-CreateToken-Manager
+  name: TC-API-203-CreateToken-Viewer
   type: http
-  seq: 1
+  seq: 3
 }
 
 post {
@@ -14,9 +14,8 @@ body:form-urlencoded {
   grant_type: password
   client_id: {{tenant_canvas_web_core_client_name}}
   client_secret: {{tenant_canvas_web_core_client_secret}}
-  username: {{tenant_username_manager}}
-  password: {{tenant_password_manager}}
-  scope: aud-{{tenant_canvas_backend_core_client_name}}
+  username: {{tenant_username_viewer}}
+  password: {{tenant_password_viewer}}
 }
 
 tests {
@@ -28,9 +27,4 @@ tests {
   } else {
     console.log("No access token found in response");
   }
-}
-
-settings {
-  encodeUrl: true
-  timeout: 0
 }

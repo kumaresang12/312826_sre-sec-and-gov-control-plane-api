@@ -16,7 +16,6 @@ body:form-urlencoded {
   client_secret: {{tenant_marketplace_web_core_client_secret}}
   username: {{tenant_username_admin}}
   password: {{tenant_password_admin}}
-  scope: aud-{{tenant_marketplace_backend_core_client_name}}
 }
 
 tests {
@@ -28,9 +27,4 @@ tests {
   } else {
     console.log("No access token found in response");
   }
-}
-
-settings {
-  encodeUrl: true
-  timeout: 0
 }

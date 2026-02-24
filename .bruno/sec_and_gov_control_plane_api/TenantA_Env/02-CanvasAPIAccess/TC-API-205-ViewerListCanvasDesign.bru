@@ -1,7 +1,7 @@
 meta {
-  name: TC-API-301-AdminUserCreatesMarketplaceProduct
+  name: TC-API-205-ViewerListCanvasDesign
   type: http
-  seq: 2
+  seq: 5
 }
 
 post {
@@ -22,9 +22,9 @@ auth:bearer {
 body:json {
   {
     "data": {
-      "graphql": {
-        "type": "mutation",
-        "operation": "createProduct"
+      "api": {
+        "uri": "/api/v1/canvas/designs/list",
+        "verb": "GET"
       }
     }
   }
@@ -40,12 +40,6 @@ script:pre-request {
   }
   
   bru.setEnvVar("generated_uuid", uuidv4());
-}
-
-tests {
-  const result = res.getBody().result;
-  
-  expect(result.decision).to.equal("allow");
 }
 
 settings {
