@@ -134,7 +134,7 @@ jobs:
   build-and-deploy:
     name: Build & Deploy
     needs: test
-    uses: Accenture-NEU/312826_Infrastructure/.github/workflows/app-build-deploy.yml@dev
+    uses: Accenture-NEU/312826_ci-cd/.github/workflows/app-build-deploy.yml@dev
     with:
       environment: ${{ inputs.environment }}
       ecr-repository: 'security-api'
