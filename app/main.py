@@ -5,12 +5,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List, Optional
 import jwt
-import requests
 import logging
 import time
 
-from app.config import get_config, extract_realm_from_issuer, validate_issuer
+from app.config import get_config
+from data.keycloakAdapter import fetch_realm_public_key
 from service import authorizationService
+from service.authorizationService import extract_realm_from_issuer, validate_issuer
 from middleware.securityHeaders import SecurityHeadersMiddleware
 
 logger = logging.getLogger(__name__)
@@ -50,23 +51,6 @@ async def custom_http_exception_handler(request: Request, exc: HTTPException):
         status_code=exc.status_code,
         content={"detail": exc.detail}
     )
-
-def get_public_key_for_realm(realm: str):
-    """
-    Fetch Keycloak public key for a specific realm.
-    
-    Args:
-        realm: The realm name
-        
-    Returns:
-        PEM-formatted public key string
-    """
-    config = get_config()
-    url = f"{config['keycloak']['url']}/realms/{realm}"
-    response = requests.get(url)
-    response.raise_for_status()
-    public_key = response.json()["public_key"]
-    return f"-----BEGIN PUBLIC KEY-----\n{public_key}\n-----END PUBLIC KEY-----"
 
 def setup_app():
     config = get_config()
@@ -156,7 +140,7 @@ def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
         
         # Step 4: Fetch public key for this specific realm
         try:
-            public_key = get_public_key_for_realm(realm)
+            public_key = fetch_realm_public_key(realm)
         except Exception as e:
             logger.error(f"Failed to fetch public key for realm '{realm}': {str(e)}")
             raise HTTPException(status_code=401, detail="Failed to fetch realm public key")
@@ -193,7 +177,7 @@ def evaluate_authorization(
     request: Request,
     response: Response,
     x_trace_id: str = Header(..., alias="x-trace-id"),
-    x_run_id: str = Header(..., alias="x-run-id"),
+    x_request_id: str = Header(..., alias="x-request-id"),
     token_payload: dict = Depends(verify_token)
 ):
     logger.info(f"POST /v1/policies/decide - URL: {request.url}")
@@ -201,7 +185,7 @@ def evaluate_authorization(
     
     # Set response headers
     response.headers["x-trace-id"] = x_trace_id
-    response.headers["x-run-id"] = x_run_id
+    response.headers["x-request-id"] = x_request_id
     
     # Validate that either api or graphql is present
     if not auth_request.data:
@@ -252,14 +236,14 @@ def evaluate_authorization(
     # Build headers dict for trace context
     headers = {
         "x-trace-id": x_trace_id,
-        "x-run-id": x_run_id
+        "x-request-id": x_request_id
     }
     
     result = authorizationService.evaluate_authorization_service(token_payload, auth_request.dict(), headers)
     
     # Set response headers
     response.headers["x-trace-id"] = x_trace_id
-    response.headers["x-run-id"] = x_run_id
+    response.headers["x-request-id"] = x_request_id
     
     if result["decision"] == "deny":
         return JSONResponse(
@@ -267,7 +251,7 @@ def evaluate_authorization(
             content={"result": result},
             headers={
                 "x-trace-id": x_trace_id,
-                "x-run-id": x_run_id
+                "x-request-id": x_request_id
             }
         )
     

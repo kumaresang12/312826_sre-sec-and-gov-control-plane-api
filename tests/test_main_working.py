@@ -24,8 +24,8 @@ class TestMainModuleWorking:
             mock_response.raise_for_status = MagicMock()
             mock_get.return_value = mock_response
             
-            from app.main import get_public_key_for_realm
-            result = get_public_key_for_realm('tenant_a')
+            from data.keycloakAdapter import fetch_realm_public_key
+            result = fetch_realm_public_key('tenant_a')
             
             assert "MOCK_PUBLIC_KEY_DATA" in result
             assert "BEGIN PUBLIC KEY" in result

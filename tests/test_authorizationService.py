@@ -11,7 +11,7 @@ class TestAuthorizationService:
     
     def test_extract_realm_from_issuer(self):
         """Test extracting realm from issuer URL."""
-        from app.config import extract_realm_from_issuer
+        from service.authorizationService import extract_realm_from_issuer
         
         issuer = "https://keycloak.com/realms/my-realm"
         result = extract_realm_from_issuer(issuer)
@@ -20,7 +20,7 @@ class TestAuthorizationService:
     
     def test_extract_realm_from_issuer_with_trailing_slash(self):
         """Test extracting realm with trailing slash."""
-        from app.config import extract_realm_from_issuer
+        from service.authorizationService import extract_realm_from_issuer
         
         issuer = "https://keycloak.com/realms/my-realm/"
         result = extract_realm_from_issuer(issuer)
@@ -29,7 +29,7 @@ class TestAuthorizationService:
     
     def test_extract_realm_from_issuer_no_realm(self):
         """Test extracting realm from invalid URL."""
-        from app.config import extract_realm_from_issuer
+        from service.authorizationService import extract_realm_from_issuer
         
         issuer = "https://keycloak.com"
         result = extract_realm_from_issuer(issuer)
@@ -415,7 +415,7 @@ class TestAuthorizationService:
         
         headers = {
             "x-trace-id": "trace-123",
-            "x-run-id": "run-456"
+            "x-request-id": "run-456"
         }
         
         mapped = map_jwt_claims(sample_jwt_payload)
