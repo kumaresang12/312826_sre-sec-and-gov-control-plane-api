@@ -3,10 +3,90 @@ import time
 import logging
 from typing import Dict, Any, List, Optional
 
-from app.config import get_config, get_jwt_mapper, extract_dynamic_roles, extract_realm_from_issuer
+from app.config import get_config, get_jwt_mapper
 from data.opaAdapter import evaluate_policy
 
 logger = logging.getLogger(__name__)
+
+
+def extract_dynamic_roles(jwt_payload: Dict[str, Any]) -> List[str]:
+    """
+    Extract roles from JWT based on the azp (authorized party) claim.
+    Falls back to realm roles if client-specific roles are not found.
+    
+    This allows the application to work with any Keycloak client (temporal, marketplace, etc.)
+    without hardcoding the client name.
+    
+    Args:
+        jwt_payload: The decoded JWT payload
+        
+    Returns:
+        List of role strings
+    """
+    # Try azp-based client roles first
+    if 'azp' in jwt_payload:
+        client_name = jwt_payload['azp']
+        client_roles = jwt_payload.get('resource_access', {}).get(client_name, {}).get('roles', [])
+        if client_roles:
+            logger.debug(f"Extracted {len(client_roles)} roles from client '{client_name}'")
+            return client_roles
+    
+    # Fallback to realm roles
+    realm_roles = jwt_payload.get('realm_access', {}).get('roles', [])
+    if realm_roles:
+        logger.debug(f"Extracted {len(realm_roles)} realm roles as fallback")
+        return realm_roles
+    
+    logger.warning("No roles found in JWT payload")
+    return []
+
+
+def extract_realm_from_issuer(issuer_url: str) -> str:
+    """
+    Extract realm name from Keycloak issuer URL.
+    
+    Example: "https://keycloak.com/realms/my-realm" -> "my-realm"
+    
+    Args:
+        issuer_url: The issuer URL from JWT token
+        
+    Returns:
+        Extracted realm name or "unknown" if extraction fails
+    """
+    try:
+        if '/realms/' in issuer_url:
+            return issuer_url.split('/realms/')[-1].strip('/')
+        return "unknown"
+    except Exception as e:
+        logger.warning(f"Failed to extract realm from issuer {issuer_url}: {str(e)}")
+        return "unknown"
+
+
+def validate_issuer(issuer_url: str) -> bool:
+    """
+    Validate that the JWT issuer URL comes from the configured Keycloak instance.
+    This allows any realm from the trusted Keycloak instance without maintaining a whitelist.
+    
+    Args:
+        issuer_url: The issuer URL from JWT token (e.g., "https://keycloak.com/realms/tenant_a")
+        
+    Returns:
+        True if issuer is from the configured Keycloak instance, False otherwise
+    """
+    config = get_config()
+    keycloak_url = config.get('keycloak', {}).get('url', '')
+    
+    if not keycloak_url or not issuer_url:
+        return False
+    
+    # Normalize URLs (remove trailing slashes)
+    keycloak_base = keycloak_url.rstrip('/')
+    issuer_base = issuer_url.rstrip('/')
+    
+    # Check if issuer starts with the configured Keycloak URL
+    # This ensures tokens only come from our trusted Keycloak instance
+    return issuer_base.startswith(keycloak_base)
+
 
 def load_jwt_mapper():
     """Load JWT claims mapper configuration."""
@@ -90,7 +170,7 @@ def build_opa_input(mapped_claims: Dict[str, Any], request_data: Dict[str, Any],
             },
             "trace_context": {
                 "trace_id": headers.get("x-trace-id"),
-                "run_id": headers.get("x-run-id")
+                "run_id": headers.get("x-request-id")
             }
         }
         # Add api or graphql based on what's present

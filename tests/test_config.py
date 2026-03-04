@@ -160,7 +160,7 @@ class TestConfig:
     
     def test_extract_dynamic_roles_from_azp_client(self):
         """Test extracting roles from azp-based client."""
-        from app.config import extract_dynamic_roles
+        from service.authorizationService import extract_dynamic_roles
         
         jwt_payload = {
             "azp": "decision-api",
@@ -180,7 +180,7 @@ class TestConfig:
     
     def test_extract_dynamic_roles_fallback_to_realm(self):
         """Test fallback to realm roles when client roles not found."""
-        from app.config import extract_dynamic_roles
+        from service.authorizationService import extract_dynamic_roles
         
         jwt_payload = {
             "azp": "decision-api",
@@ -196,7 +196,7 @@ class TestConfig:
     
     def test_extract_dynamic_roles_no_azp(self):
         """Test extracting roles when azp is missing."""
-        from app.config import extract_dynamic_roles
+        from service.authorizationService import extract_dynamic_roles
         
         jwt_payload = {
             "realm_access": {
@@ -210,7 +210,7 @@ class TestConfig:
     
     def test_extract_dynamic_roles_no_roles(self):
         """Test extracting roles when no roles are present."""
-        from app.config import extract_dynamic_roles
+        from service.authorizationService import extract_dynamic_roles
         
         jwt_payload = {
             "azp": "decision-api"
@@ -233,16 +233,12 @@ class TestConfig:
     def test_validate_issuer_from_trusted_keycloak(self):
         """Test validate_issuer with issuer from configured Keycloak instance."""
         import os
-        from app.config import validate_issuer
+        from service.authorizationService import validate_issuer
         
-        # Set environment to match expected Keycloak URL
-        with patch.dict(os.environ, {
-            'KEYCLOAK_URL': 'https://reinventionai-sandbox.accenture.com/keycloak'
-        }):
-            # Reload config to pick up env var
-            import importlib
-            import app.config
-            importlib.reload(app.config)
+        with patch('service.authorizationService.get_config') as mock_config:
+            mock_config.return_value = {
+                'keycloak': {'url': 'https://reinventionai-sandbox.accenture.com/keycloak'}
+            }
             
             # Issuer from the configured Keycloak instance (any realm)
             issuer = "https://reinventionai-sandbox.accenture.com/keycloak/realms/new-tenant"
@@ -253,14 +249,12 @@ class TestConfig:
     def test_validate_issuer_different_realm_same_keycloak(self):
         """Test validate_issuer accepts any realm from same Keycloak instance."""
         import os
-        from app.config import validate_issuer
+        from service.authorizationService import validate_issuer
         
-        with patch.dict(os.environ, {
-            'KEYCLOAK_URL': 'https://reinventionai-sandbox.accenture.com/keycloak'
-        }):
-            import importlib
-            import app.config
-            importlib.reload(app.config)
+        with patch('service.authorizationService.get_config') as mock_config:
+            mock_config.return_value = {
+                'keycloak': {'url': 'https://reinventionai-sandbox.accenture.com/keycloak'}
+            }
             
             # Different realm, but same Keycloak base URL
             issuer = "https://reinventionai-sandbox.accenture.com/keycloak/realms/completely-new-realm"
@@ -271,14 +265,12 @@ class TestConfig:
     def test_validate_issuer_untrusted_keycloak(self):
         """Test validate_issuer rejects issuer from different Keycloak instance."""
         import os
-        from app.config import validate_issuer
+        from service.authorizationService import validate_issuer
         
-        with patch.dict(os.environ, {
-            'KEYCLOAK_URL': 'https://reinventionai-sandbox.accenture.com/keycloak'
-        }):
-            import importlib
-            import app.config
-            importlib.reload(app.config)
+        with patch('service.authorizationService.get_config') as mock_config:
+            mock_config.return_value = {
+                'keycloak': {'url': 'https://reinventionai-sandbox.accenture.com/keycloak'}
+            }
             
             # Different Keycloak instance
             issuer = "https://malicious-keycloak.com/realms/tenant_a"
@@ -289,14 +281,12 @@ class TestConfig:
     def test_validate_issuer_with_trailing_slashes(self):
         """Test validate_issuer handles trailing slashes correctly."""
         import os
-        from app.config import validate_issuer
+        from service.authorizationService import validate_issuer
         
-        with patch.dict(os.environ, {
-            'KEYCLOAK_URL': 'https://reinventionai-sandbox.accenture.com/keycloak/'
-        }):
-            import importlib
-            import app.config
-            importlib.reload(app.config)
+        with patch('service.authorizationService.get_config') as mock_config:
+            mock_config.return_value = {
+                'keycloak': {'url': 'https://reinventionai-sandbox.accenture.com/keycloak/'}
+            }
             
             issuer = "https://reinventionai-sandbox.accenture.com/keycloak/realms/tenant_b/"
             result = validate_issuer(issuer)
@@ -305,7 +295,7 @@ class TestConfig:
     
     def test_extract_realm_from_issuer_success(self):
         """Test extracting realm from valid issuer URL."""
-        from app.config import extract_realm_from_issuer
+        from service.authorizationService import extract_realm_from_issuer
         
         issuer = "https://keycloak.com/realms/tenant_a"
         result = extract_realm_from_issuer(issuer)
@@ -314,7 +304,7 @@ class TestConfig:
     
     def test_extract_realm_from_issuer_with_trailing_slash(self):
         """Test extracting realm with trailing slash."""
-        from app.config import extract_realm_from_issuer
+        from service.authorizationService import extract_realm_from_issuer
         
         issuer = "https://keycloak.com/realms/tenant_b/"
         result = extract_realm_from_issuer(issuer)
@@ -323,7 +313,7 @@ class TestConfig:
     
     def test_extract_realm_from_issuer_no_realms(self):
         """Test extracting realm from URL without /realms/ path."""
-        from app.config import extract_realm_from_issuer
+        from service.authorizationService import extract_realm_from_issuer
         
         issuer = "https://keycloak.com"
         result = extract_realm_from_issuer(issuer)

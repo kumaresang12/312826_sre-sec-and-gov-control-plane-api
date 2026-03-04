@@ -33,7 +33,7 @@ curl -X POST "http://localhost:8003/v1/policies/decide" \
   -H "Authorization: Bearer <jwt_token>" \
   -H "Content-Type: application/json" \
   -H "x-trace-id: 550e8400-e29b-41d4-a716-446655440000" \
-  -H "x-run-id: 7c9e6679-7425-40de-944b-e07fc1f90ae7" \
+  -H "x-request-id: 7c9e6679-7425-40de-944b-e07fc1f90ae7" \
   -d '{
     "data": {
       "api": {

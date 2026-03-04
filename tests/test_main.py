@@ -18,8 +18,8 @@ class TestMainModule:
             mock_response.raise_for_status = MagicMock()
             mock_get.return_value = mock_response
             
-            from app.main import get_public_key_for_realm
-            result = get_public_key_for_realm('tenant_a')
+            from data.keycloakAdapter import fetch_realm_public_key
+            result = fetch_realm_public_key('tenant_a')
             
             assert "BEGIN PUBLIC KEY" in result
             assert "TEST_KEY" in result
@@ -27,7 +27,7 @@ class TestMainModule:
     
     def test_setup_app(self):
         """Test app setup configuration."""
-        with patch('app.config.get_config') as mock_config:
+        with patch('app.main.get_config') as mock_config:
             mock_config.return_value = {
                 'logLevel': 'INFO',
                 'cors': {'origins': ['http://localhost:3000']},
@@ -43,7 +43,7 @@ class TestMainModule:
     
     def test_setup_app_with_security_headers(self):
         """Test app setup with security headers enabled."""
-        with patch('app.config.get_config') as mock_config:
+        with patch('app.main.get_config') as mock_config:
             mock_config.return_value = {
                 'logLevel': 'INFO',
                 'cors': {'origins': ['*']},
@@ -69,7 +69,7 @@ class TestMainAPI:
     @pytest.fixture
     def client(self):
         """Create test client with mocked dependencies."""
-        with patch('app.main.get_public_key_for_realm') as mock_key, \
+        with patch('app.main.fetch_realm_public_key') as mock_key, \
              patch('app.config.get_config') as mock_config, \
              patch('app.main.validate_issuer') as mock_validate:
             
@@ -350,7 +350,7 @@ class TestMainAPI:
         with patch('jwt.decode') as mock_decode, \
              patch('jwt.get_unverified_header') as mock_header, \
              patch('app.main.validate_issuer') as mock_validate, \
-             patch('app.main.get_public_key_for_realm') as mock_get_key:
+             patch('app.main.fetch_realm_public_key') as mock_get_key:
             
             mock_validate.return_value = True
             mock_header.return_value = {"alg": "RS256"}
