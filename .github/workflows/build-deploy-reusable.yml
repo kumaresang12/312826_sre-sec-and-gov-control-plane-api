@@ -13,7 +13,7 @@
 # 3. IAM role must allow this repository (312826_architecture-security-poc)
 # =============================================================================
 
-name: Build and Deploy (Reusable)
+name: Build and Deploy
 
 on:
   # push:
