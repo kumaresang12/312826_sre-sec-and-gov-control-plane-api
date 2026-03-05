@@ -114,7 +114,7 @@ jobs:
       requirements-file: requirements.txt
 
       # Directories to lint with flake8/black/isort (space-separated)
-      # This project uses 'src' for source code and 'tests' for test files
+      # This project uses 'app', 'service', 'middleware', and 'data' for source code and 'tests' for test files
       lint-paths: 'app service middleware data tests'
 
       # Minimum code coverage percentage required for the build to pass
