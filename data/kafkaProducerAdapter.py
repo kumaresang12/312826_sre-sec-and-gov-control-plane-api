@@ -231,7 +231,7 @@ class KafkaProducerAdapter:
         if config_override is not None:
             return config_override
         try:
-            from app.config import get_config  # noqa: WPS433
+            from config.config import get_config  # noqa: WPS433
 
             return get_config().get("kafka", {})
         except ImportError:

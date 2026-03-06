@@ -47,6 +47,23 @@ os.environ.setdefault("KAFKA_SASL_MECHANISM", "PLAIN")
 os.environ.setdefault("KAFKA_SASL_USERNAME", "admin")
 os.environ.setdefault("KAFKA_SASL_PASSWORD", "admin-secret")
 
+# ---- OpenTelemetry defaults for local development ----
+# Kafka exporters are enabled by default so telemetry flows to Kafka topics
+# (otel-traces, otel-logs, otel-metrics) as soon as the local Docker stack is up.
+#
+# To also send via OTLP (Grafana Alloy / Jaeger / Prometheus):
+#   OTEL_TRACES_EXPORTER=kafka,otlp  OTEL_METRICS_EXPORTER=kafka,otlp  ...
+#   OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
+#
+# To disable Kafka export temporarily:
+#   OTEL_TRACES_EXPORTER=none  OTEL_METRICS_EXPORTER=none  OTEL_LOGS_EXPORTER=none
+# ─────────────────────────────────────────────────────────────────────────────
+os.environ.setdefault("OTEL_ENABLED", "true")
+os.environ.setdefault("OTEL_SERVICE_NAME", "control-plane-api-local")
+os.environ.setdefault("OTEL_TRACES_EXPORTER", "kafka")
+os.environ.setdefault("OTEL_METRICS_EXPORTER", "kafka")
+os.environ.setdefault("OTEL_LOGS_EXPORTER", "kafka")
+
 from app.main import app
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
 
-from app.config import get_config, get_jwt_mapper
+from config.config import get_config, get_jwt_mapper
 from data.opaAdapter import evaluate_policy
 from data.kafkaProducerAdapter import KafkaProducerAdapter, KafkaProducerError
 

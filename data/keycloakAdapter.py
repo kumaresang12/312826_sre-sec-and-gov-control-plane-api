@@ -1,7 +1,7 @@
 import requests
 import logging
 
-from app.config import get_config
+from config.config import get_config
 
 logger = logging.getLogger(__name__)
 

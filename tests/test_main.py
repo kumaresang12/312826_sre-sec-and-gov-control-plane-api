@@ -70,7 +70,7 @@ class TestMainAPI:
     def client(self):
         """Create test client with mocked dependencies."""
         with patch('app.main.fetch_realm_public_key') as mock_key, \
-             patch('app.config.get_config') as mock_config, \
+             patch('config.config.get_config') as mock_config, \
              patch('app.main.validate_issuer') as mock_validate:
             
             mock_key.return_value = "-----BEGIN PUBLIC KEY-----\nMOCK_KEY\n-----END PUBLIC KEY-----"
