@@ -87,15 +87,15 @@ class TestConfig:
         }):
             # Reload the module to pick up env vars
             import importlib
-            import app.config
-            importlib.reload(app.config)
+            import config.config
+            importlib.reload(config.config)
             
-            config = app.config.get_config()
+            cfg = config.config.get_config()
             
-            assert config['logLevel'] == 'DEBUG'
-            assert config['keycloak']['url'] == 'https://custom.keycloak.com'
-            assert config['keycloak']['realm'] == 'custom-realm'
-            assert config['opa']['url'] == 'http://custom-opa:8181'
+            assert cfg['logLevel'] == 'DEBUG'
+            assert cfg['keycloak']['url'] == 'https://custom.keycloak.com'
+            assert cfg['keycloak']['realm'] == 'custom-realm'
+            assert cfg['opa']['url'] == 'http://custom-opa:8181'
     
     def test_get_jwt_mapper(self):
         """Test getting JWT mapper configuration."""
