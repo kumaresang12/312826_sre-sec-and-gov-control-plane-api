@@ -2,8 +2,10 @@
 Tests for service.authorizationService module.
 """
 import pytest
-from unittest.mock import patch, MagicMock
+import asyncio
+from unittest.mock import patch, MagicMock, AsyncMock, call
 import time
+import uuid
 
 
 class TestAuthorizationService:
@@ -152,7 +154,8 @@ class TestAuthorizationService:
     
     def test_evaluate_authorization_service_success(self, sample_jwt_payload, sample_authorization_request):
         """Test successful authorization evaluation."""
-        with patch('service.authorizationService.evaluate_policy') as mock_eval:
+        with patch('service.authorizationService.evaluate_policy') as mock_eval, \
+             patch('service.authorizationService._publish_audit_event'):
             mock_eval.return_value = {
                 "decision": "allow",
                 "reasons": [],
@@ -169,7 +172,8 @@ class TestAuthorizationService:
     
     def test_evaluate_authorization_service_deny(self, sample_jwt_payload, sample_authorization_request):
         """Test authorization denial."""
-        with patch('data.opaAdapter.evaluate_policy') as mock_eval:
+        with patch('data.opaAdapter.evaluate_policy') as mock_eval, \
+             patch('service.authorizationService._publish_audit_event'):
             mock_eval.return_value = {
                 "decision": "deny",
                 "reasons": [{"code": "ACCESS_DENIED", "message": "Access denied"}],
@@ -191,15 +195,17 @@ class TestAuthorizationService:
             # Missing required claims
         }
         
-        from service.authorizationService import evaluate_authorization_service
-        result = evaluate_authorization_service(jwt_payload, sample_authorization_request)
+        with patch('service.authorizationService._publish_audit_event'):
+            from service.authorizationService import evaluate_authorization_service
+            result = evaluate_authorization_service(jwt_payload, sample_authorization_request)
         
-        assert result['decision'] == 'deny'
-        assert any('JWT_VALIDATION_FAILED' in str(r) for r in result['reasons'])
+            assert result['decision'] == 'deny'
+            assert any('JWT_VALIDATION_FAILED' in str(r) for r in result['reasons'])
     
     def test_evaluate_authorization_service_opa_failure(self, sample_jwt_payload, sample_authorization_request):
         """Test authorization when OPA evaluation fails."""
-        with patch('data.opaAdapter.evaluate_policy') as mock_eval:
+        with patch('data.opaAdapter.evaluate_policy') as mock_eval, \
+             patch('service.authorizationService._publish_audit_event'):
             mock_eval.return_value = None
             
             from service.authorizationService import evaluate_authorization_service
@@ -210,7 +216,8 @@ class TestAuthorizationService:
     
     def test_evaluate_authorization_service_exception(self, sample_jwt_payload, sample_authorization_request):
         """Test authorization with exception during evaluation."""
-        with patch('data.opaAdapter.evaluate_policy') as mock_eval:
+        with patch('data.opaAdapter.evaluate_policy') as mock_eval, \
+             patch('service.authorizationService._publish_audit_event'):
             mock_eval.side_effect = Exception("OPA connection error")
             
             from service.authorizationService import evaluate_authorization_service
@@ -341,7 +348,8 @@ class TestAuthorizationService:
     
     def test_evaluate_authorization_service_with_deny_and_no_reasons(self, sample_jwt_payload, sample_authorization_request):
         """Test authorization denial without reasons in OPA response."""
-        with patch('data.opaAdapter.evaluate_policy') as mock_eval:
+        with patch('data.opaAdapter.evaluate_policy') as mock_eval, \
+             patch('service.authorizationService._publish_audit_event'):
             mock_eval.return_value = {
                 "decision": "deny",
                 # No reasons field at all
@@ -358,7 +366,8 @@ class TestAuthorizationService:
     
     def test_evaluate_authorization_service_with_empty_reasons(self, sample_jwt_payload, sample_authorization_request):
         """Test authorization denial with empty reasons list."""
-        with patch('data.opaAdapter.evaluate_policy') as mock_eval:
+        with patch('data.opaAdapter.evaluate_policy') as mock_eval, \
+             patch('service.authorizationService._publish_audit_event'):
             mock_eval.return_value = {
                 "decision": "deny",
                 "reasons": [],  # Empty list
@@ -464,3 +473,348 @@ class TestAuthorizationService:
         # aud should not be in result if it was None/missing
         if 'aud' in result['jwt']:
             assert result['jwt']['aud'] is not None
+
+
+class TestBuildAuditEvent:
+    """Test suite for _build_audit_event helper."""
+
+    def test_build_audit_event_all_fields(self, sample_jwt_payload, sample_authorization_request, trace_headers):
+        """Audit event should contain all schema-aligned fields."""
+        from service.authorizationService import map_jwt_claims, _build_audit_event
+
+        mapped = map_jwt_claims(sample_jwt_payload)
+        response = {
+            "decision": "allow",
+            "reasons": [],
+            "tenant_id": "riai-poc",
+            "policy_version": "v1.0.0",
+            "timestamp": int(time.time_ns()),
+        }
+
+        event = _build_audit_event(mapped, sample_authorization_request, response, trace_headers, evaluation_time_ms=12)
+
+        # Identifiers
+        assert uuid.UUID(event["event_id"])  # valid UUID
+        assert uuid.UUID(event["decision_id"])
+        assert event["trace_id"] == trace_headers["x-trace-id"]
+        assert event["request_id"] == trace_headers["x-request-id"]
+        assert event["tenant_id"] == "riai-poc"
+        # Decision
+        assert event["decision"] == "allow"
+        assert event["policy_version"] == "v1.0.0"
+        # Payloads
+        assert event["request_payload"] == sample_authorization_request
+        assert event["response_payload"] == response
+        # Actor
+        assert event["actor_username"] == "test.user@example.com"
+        assert event["actor_roles"] == ["admin", "user"]
+        # API context
+        assert event["api_uri"] == "/api/assets/123"
+        assert event["api_verb"] == "GET"
+        # Metadata
+        assert event["evaluation_time_ms"] == 12
+        assert event["timestamp"] is not None
+        # JWT metadata
+        assert event["client_azp"] == "decision-api"
+
+    def test_build_audit_event_deny_with_reasons(self, sample_jwt_payload, sample_authorization_request):
+        """Audit event should capture denial_reasons."""
+        from service.authorizationService import map_jwt_claims, _build_audit_event
+
+        mapped = map_jwt_claims(sample_jwt_payload)
+        reasons = [{"code": "API_ACCESS_DENIED", "message": "denied", "source": "api_access"}]
+        response = {
+            "decision": "deny",
+            "reasons": reasons,
+            "tenant_id": "riai-poc",
+            "policy_version": "v1.0.0",
+            "timestamp": int(time.time_ns()),
+        }
+
+        event = _build_audit_event(mapped, sample_authorization_request, response)
+
+        assert event["decision"] == "deny"
+        assert event["denial_reasons"] == reasons
+
+    def test_build_audit_event_graphql_request(self, sample_jwt_payload):
+        """Audit event should populate graphql_type and graphql_operation for GraphQL requests."""
+        from service.authorizationService import map_jwt_claims, _build_audit_event
+
+        mapped = map_jwt_claims(sample_jwt_payload)
+        request_data = {
+            "data": {
+                "graphql": {
+                    "type": "mutation",
+                    "operation": "createProduct"
+                }
+            }
+        }
+        response = {"decision": "allow", "reasons": [], "policy_version": "v1.0.0"}
+
+        event = _build_audit_event(mapped, request_data, response)
+
+        assert event["graphql_type"] == "mutation"
+        assert event["graphql_operation"] == "createProduct"
+        assert event["api_uri"] is None
+        assert event["api_verb"] is None
+
+    def test_build_audit_event_no_headers(self, sample_jwt_payload, sample_authorization_request):
+        """Audit event should handle missing headers gracefully."""
+        from service.authorizationService import map_jwt_claims, _build_audit_event
+
+        mapped = map_jwt_claims(sample_jwt_payload)
+        response = {"decision": "allow", "reasons": [], "policy_version": "v1.0.0"}
+
+        event = _build_audit_event(mapped, sample_authorization_request, response, headers=None)
+
+        assert event["trace_id"] is None
+        assert event["request_id"] is None
+
+    def test_build_audit_event_classification_and_region(self, sample_jwt_payload):
+        """Audit event should capture data_class, target_region, and source_region."""
+        from service.authorizationService import map_jwt_claims, _build_audit_event
+
+        mapped = map_jwt_claims(sample_jwt_payload)
+        request_data = {
+            "data": {
+                "region": "eu-west-1",
+                "api": {"uri": "/api/v1/data/export", "verb": "GET"},
+                "classification_context": {"data_class": "restricted"},
+                "resource": {"target_region": "us-west-6"},
+            }
+        }
+        response = {"decision": "deny", "reasons": [], "policy_version": "v1.0.0"}
+
+        event = _build_audit_event(mapped, request_data, response)
+
+        assert event["data_class"] == "restricted"
+        assert event["target_region"] == "us-west-6"
+        assert event["source_region"] == "eu-west-1"  # request body region takes precedence
+
+    def test_build_audit_event_source_region_falls_back_to_jwt(self, sample_jwt_payload):
+        """source_region should fall back to JWT region when request body has no region."""
+        from service.authorizationService import map_jwt_claims, _build_audit_event
+
+        mapped = map_jwt_claims(sample_jwt_payload)
+        request_data = {"data": {"api": {"uri": "/api/test", "verb": "GET"}}}
+        response = {"decision": "allow", "reasons": [], "policy_version": "v1.0.0"}
+
+        event = _build_audit_event(mapped, request_data, response)
+
+        assert event["source_region"] == "us-east-1"  # from JWT
+
+    def test_build_audit_event_empty_claims(self):
+        """Audit event with empty mapped claims should use defaults."""
+        from service.authorizationService import _build_audit_event
+
+        event = _build_audit_event(
+            mapped_claims={},
+            request_data={"data": {}},
+            response_payload={"decision": "deny", "reasons": [{"code": "INTERNAL_SERVER_ERROR"}]},
+        )
+
+        assert event["tenant_id"] == "unknown"
+        assert event["actor_username"] is None
+        assert event["actor_roles"] == []
+        assert event["client_azp"] is None
+
+
+class TestPublishAuditEvent:
+    """Test suite for _publish_audit_event and _async_publish."""
+
+    def test_publish_audit_event_dispatches_to_kafka(self):
+        """_publish_audit_event should call _async_publish with the configured topic."""
+        from service.authorizationService import _publish_audit_event
+
+        audit_event = {"event_id": "test-id", "tenant_id": "tenant_a"}
+
+        with patch('service.authorizationService._async_publish', new_callable=AsyncMock) as mock_pub, \
+             patch('service.authorizationService.get_config') as mock_config:
+            mock_config.return_value = {"kafka": {"auditTopic": "my-audit-topic"}}
+
+            _publish_audit_event(audit_event)
+
+            mock_pub.assert_called_once_with("my-audit-topic", audit_event)
+
+    def test_publish_audit_event_uses_default_topic(self):
+        """Should default to 'secgov.audit.events' when auditTopic is not configured."""
+        from service.authorizationService import _publish_audit_event
+
+        audit_event = {"event_id": "test-id", "tenant_id": "tenant_a"}
+
+        with patch('service.authorizationService._async_publish', new_callable=AsyncMock) as mock_pub, \
+             patch('service.authorizationService.get_config') as mock_config:
+            mock_config.return_value = {"kafka": {}}
+
+            _publish_audit_event(audit_event)
+
+            mock_pub.assert_called_once_with("secgov.audit.events", audit_event)
+
+    def test_publish_audit_event_logs_error_on_failure(self):
+        """_publish_audit_event should log and swallow exceptions."""
+        from service.authorizationService import _publish_audit_event
+
+        with patch('service.authorizationService._async_publish', side_effect=Exception("boom")), \
+             patch('service.authorizationService.get_config') as mock_config, \
+             patch('service.authorizationService.logger') as mock_logger:
+            mock_config.return_value = {"kafka": {"auditTopic": "t"}}
+
+            _publish_audit_event({"event_id": "x"})
+
+            mock_logger.error.assert_called()
+
+    @pytest.mark.asyncio
+    async def test_async_publish_sends_message(self):
+        """_async_publish should call send_message on the singleton producer."""
+        from service.authorizationService import _async_publish
+
+        mock_producer = AsyncMock()
+        mock_producer.send_message = AsyncMock()
+
+        with patch('service.authorizationService.KafkaProducerAdapter') as MockAdapter:
+            MockAdapter.get_instance = AsyncMock(return_value=mock_producer)
+
+            await _async_publish("audit-topic", {"event_id": "e1", "tenant_id": "t1"})
+
+            mock_producer.send_message.assert_awaited_once_with(
+                topic="audit-topic",
+                value={"event_id": "e1", "tenant_id": "t1"},
+                key="t1",
+                headers={"event_type": "decision_audit"},
+            )
+
+    @pytest.mark.asyncio
+    async def test_async_publish_logs_kafka_error(self):
+        """_async_publish should log KafkaProducerError without propagating."""
+        from service.authorizationService import _async_publish
+        from data.kafkaProducerAdapter import KafkaProducerError
+
+        mock_producer = AsyncMock()
+        mock_producer.send_message = AsyncMock(side_effect=KafkaProducerError("delivery fail"))
+
+        with patch('service.authorizationService.KafkaProducerAdapter') as MockAdapter, \
+             patch('service.authorizationService.logger') as mock_logger:
+            MockAdapter.get_instance = AsyncMock(return_value=mock_producer)
+
+            await _async_publish("audit-topic", {"event_id": "e1", "tenant_id": "t1"})
+
+            mock_logger.error.assert_called()
+
+
+class TestEvaluateAuthorizationServiceAudit:
+    """Test that evaluate_authorization_service publishes audit events on every path."""
+
+    def test_audit_published_on_success(self, sample_jwt_payload, sample_authorization_request):
+        """A successful allow decision should publish an audit event."""
+        with patch('service.authorizationService.evaluate_policy') as mock_eval, \
+             patch('service.authorizationService._publish_audit_event') as mock_pub:
+            mock_eval.return_value = {
+                "decision": "allow",
+                "reasons": [],
+                "policy_version": "v1.0.0",
+                "timestamp": int(time.time_ns()),
+            }
+
+            from service.authorizationService import evaluate_authorization_service
+            result = evaluate_authorization_service(sample_jwt_payload, sample_authorization_request)
+
+            assert result["decision"] == "allow"
+            mock_pub.assert_called_once()
+            audit_event = mock_pub.call_args[0][0]
+            assert audit_event["decision"] == "allow"
+            assert audit_event["evaluation_time_ms"] >= 0
+
+    def test_audit_published_on_deny(self, sample_jwt_payload, sample_authorization_request):
+        """A deny decision should publish an audit event with denial_reasons."""
+        deny_reasons = [{"code": "API_ACCESS_DENIED", "message": "denied", "source": "api_access"}]
+        with patch('service.authorizationService.evaluate_policy') as mock_eval, \
+             patch('service.authorizationService._publish_audit_event') as mock_pub:
+            mock_eval.return_value = {
+                "decision": "deny",
+                "reasons": deny_reasons,
+                "policy_version": "v1.0.0",
+                "timestamp": int(time.time_ns()),
+            }
+
+            from service.authorizationService import evaluate_authorization_service
+            result = evaluate_authorization_service(sample_jwt_payload, sample_authorization_request)
+
+            assert result["decision"] == "deny"
+            mock_pub.assert_called_once()
+            audit_event = mock_pub.call_args[0][0]
+            assert audit_event["decision"] == "deny"
+            assert audit_event["denial_reasons"] == deny_reasons
+
+    def test_audit_published_on_missing_claims(self, sample_authorization_request):
+        """Missing required claims should still publish an audit event."""
+        jwt_payload = {"sub": "user123", "iss": "https://test.com/realms/test"}
+
+        with patch('service.authorizationService._publish_audit_event') as mock_pub:
+            from service.authorizationService import evaluate_authorization_service
+            result = evaluate_authorization_service(jwt_payload, sample_authorization_request)
+
+            assert result["decision"] == "deny"
+            mock_pub.assert_called_once()
+            audit_event = mock_pub.call_args[0][0]
+            assert audit_event["evaluation_time_ms"] == 0
+
+    def test_audit_published_on_opa_failure(self, sample_jwt_payload, sample_authorization_request):
+        """OPA returning None should publish an audit event."""
+        with patch('service.authorizationService.evaluate_policy', return_value=None), \
+             patch('service.authorizationService._publish_audit_event') as mock_pub:
+
+            from service.authorizationService import evaluate_authorization_service
+            result = evaluate_authorization_service(sample_jwt_payload, sample_authorization_request)
+
+            assert result["decision"] == "deny"
+            mock_pub.assert_called_once()
+            audit_event = mock_pub.call_args[0][0]
+            assert audit_event["evaluation_time_ms"] >= 0  # OPA was called
+
+    def test_audit_published_on_exception(self, sample_jwt_payload, sample_authorization_request):
+        """An unexpected exception should still publish an audit event."""
+        with patch('service.authorizationService.evaluate_policy', side_effect=Exception("boom")), \
+             patch('service.authorizationService._publish_audit_event') as mock_pub:
+
+            from service.authorizationService import evaluate_authorization_service
+            result = evaluate_authorization_service(sample_jwt_payload, sample_authorization_request)
+
+            assert result["decision"] == "deny"
+            mock_pub.assert_called_once()
+            audit_event = mock_pub.call_args[0][0]
+            assert audit_event["evaluation_time_ms"] == 0
+
+    def test_audit_failure_does_not_affect_response(self, sample_jwt_payload, sample_authorization_request):
+        """A Kafka publish failure should not change the authorization response."""
+        with patch('service.authorizationService.evaluate_policy') as mock_eval, \
+             patch('service.authorizationService._publish_audit_event', side_effect=Exception("kafka down")):
+            mock_eval.return_value = {
+                "decision": "allow",
+                "reasons": [],
+                "policy_version": "v1.0.0",
+                "timestamp": int(time.time_ns()),
+            }
+
+            from service.authorizationService import evaluate_authorization_service
+            result = evaluate_authorization_service(sample_jwt_payload, sample_authorization_request)
+
+            # Response should still be returned despite audit failure
+            assert result["decision"] == "allow"
+
+    def test_audit_event_has_trace_headers(self, sample_jwt_payload, sample_authorization_request, trace_headers):
+        """Audit event should include trace_id and request_id from headers."""
+        with patch('service.authorizationService.evaluate_policy') as mock_eval, \
+             patch('service.authorizationService._publish_audit_event') as mock_pub:
+            mock_eval.return_value = {
+                "decision": "allow",
+                "reasons": [],
+                "policy_version": "v1.0.0",
+                "timestamp": int(time.time_ns()),
+            }
+
+            from service.authorizationService import evaluate_authorization_service
+            evaluate_authorization_service(sample_jwt_payload, sample_authorization_request, trace_headers)
+
+            audit_event = mock_pub.call_args[0][0]
+            assert audit_event["trace_id"] == trace_headers["x-trace-id"]
+            assert audit_event["request_id"] == trace_headers["x-request-id"]

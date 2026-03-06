@@ -37,6 +37,34 @@ CONFIG = {
                 "X-XSS-Protection": "1"
             }
         }
+    },
+    "kafka": {
+        "bootstrapServers": os.getenv("KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:9092"),
+        "serialization": os.getenv("KAFKA_SERIALIZATION", "json"),  # "json" or "avro"
+        "schemaRegistry": {
+            "url": os.getenv("KAFKA_SCHEMA_REGISTRY_URL", "http://localhost:8081"),
+        },
+        "producer": {
+            "enableIdempotence": os.getenv("KAFKA_PRODUCER_ENABLE_IDEMPOTENCE", "true").lower() == "true",
+            "acks": os.getenv("KAFKA_PRODUCER_ACKS", "all"),
+            "retries": int(os.getenv("KAFKA_PRODUCER_RETRIES", "3")),
+            "retryBackoffMs": int(os.getenv("KAFKA_PRODUCER_RETRY_BACKOFF_MS", "100")),
+            "lingerMs": int(os.getenv("KAFKA_PRODUCER_LINGER_MS", "5")),
+            "batchSize": int(os.getenv("KAFKA_PRODUCER_BATCH_SIZE", "16384")),
+            "compressionType": os.getenv("KAFKA_PRODUCER_COMPRESSION_TYPE", "snappy"),
+            "flushTimeoutSeconds": float(os.getenv("KAFKA_PRODUCER_FLUSH_TIMEOUT_SECONDS", "10.0")),
+        },
+        "security": {
+            "protocol": os.getenv("KAFKA_SECURITY_PROTOCOL", "PLAINTEXT"),  # PLAINTEXT | SASL_PLAINTEXT | SASL_SSL | SSL
+            "saslMechanism": os.getenv("KAFKA_SASL_MECHANISM", "PLAIN"),    # PLAIN | SCRAM-SHA-256 | SCRAM-SHA-512 | OAUTHBEARER
+            "saslUsername": os.getenv("KAFKA_SASL_USERNAME", ""),
+            "saslPassword": os.getenv("KAFKA_SASL_PASSWORD", ""),
+            "sslCaLocation": os.getenv("KAFKA_SSL_CA_LOCATION", ""),
+            "sslCertificateLocation": os.getenv("KAFKA_SSL_CERTIFICATE_LOCATION", ""),
+            "sslKeyLocation": os.getenv("KAFKA_SSL_KEY_LOCATION", ""),
+            "sslKeyPassword": os.getenv("KAFKA_SSL_KEY_PASSWORD", ""),
+        },
+        "auditTopic": os.getenv("KAFKA_AUDIT_TOPIC", "secgov.audit.events"),
     }
 }
 

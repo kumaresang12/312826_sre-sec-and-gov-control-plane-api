@@ -1,10 +1,14 @@
+import asyncio
 import json
 import time
 import logging
+import uuid
+from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
 
 from app.config import get_config, get_jwt_mapper
 from data.opaAdapter import evaluate_policy
+from data.kafkaProducerAdapter import KafkaProducerAdapter, KafkaProducerError
 
 logger = logging.getLogger(__name__)
 
@@ -236,6 +240,101 @@ def build_opa_input(mapped_claims: Dict[str, Any], request_data: Dict[str, Any],
     
     return clean_none_values(opa_input)
 
+def _build_audit_event(
+    mapped_claims: Dict[str, Any],
+    request_data: Dict[str, Any],
+    response_payload: Dict[str, Any],
+    headers: Optional[Dict[str, Any]] = None,
+    evaluation_time_ms: int = 0,
+) -> Dict[str, Any]:
+    """
+    Build an audit event dict aligned to the decision_audit_events schema.
+
+    This message is intended to be written to Kafka and, in future,
+    persisted to the decision_audit_events table.
+    """
+    headers = headers or {}
+    data = request_data.get("data", {})
+
+    return {
+        # Identifiers
+        "event_id": str(uuid.uuid4()),
+        "decision_id": str(uuid.uuid4()),
+        "trace_id": headers.get("x-trace-id"),
+        "request_id": headers.get("x-request-id"),
+        "tenant_id": mapped_claims.get("tenant_id", "unknown"),
+        # Decision outcome
+        "decision": response_payload.get("decision", "deny"),
+        "policy_version": response_payload.get("policy_version", "v1.0.0"),
+        # Request / response payloads
+        "request_payload": request_data,
+        "response_payload": response_payload,
+        # Actor context
+        "actor_username": mapped_claims.get("preferred_username"),
+        "actor_roles": mapped_claims.get("roles", []),
+        # API context
+        "api_uri": data.get("api", {}).get("uri") if isinstance(data.get("api"), dict) else None,
+        "api_verb": data.get("api", {}).get("verb") if isinstance(data.get("api"), dict) else None,
+        # GraphQL context
+        "graphql_type": data.get("graphql", {}).get("type") if isinstance(data.get("graphql"), dict) else None,
+        "graphql_operation": data.get("graphql", {}).get("operation") if isinstance(data.get("graphql"), dict) else None,
+        # Classification context
+        "data_class": data.get("classification_context", {}).get("data_class") if isinstance(data.get("classification_context"), dict) else None,
+        "target_region": data.get("resource", {}).get("target_region") if isinstance(data.get("resource"), dict) else None,
+        # Denial details
+        "denial_reasons": response_payload.get("reasons", []),
+        # JWT metadata
+        "client_azp": mapped_claims.get("azp"),
+        "client_aud": mapped_claims.get("aud"),
+        "source_region": data.get("region") or mapped_claims.get("region"),
+        # Metadata
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "evaluation_time_ms": evaluation_time_ms,
+    }
+
+
+def _publish_audit_event(audit_event: Dict[str, Any]) -> None:
+    """
+    Publish an audit event to Kafka (fire-and-forget).
+
+    A Kafka failure is logged but never propagated — the authorization
+    response must not be affected by audit publishing issues.
+    """
+    try:
+        config = get_config()
+        topic = config.get("kafka", {}).get("auditTopic", "secgov.audit.events")
+
+        loop: Optional[asyncio.AbstractEventLoop] = None
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+
+        if loop and loop.is_running():
+            loop.create_task(_async_publish(topic, audit_event))
+        else:
+            asyncio.run(_async_publish(topic, audit_event))
+    except Exception as exc:
+        logger.error("Failed to publish audit event: %s", exc)
+
+
+async def _async_publish(topic: str, audit_event: Dict[str, Any]) -> None:
+    """Async helper that obtains the producer singleton and sends the message."""
+    try:
+        producer = await KafkaProducerAdapter.get_instance()
+        await producer.send_message(
+            topic=topic,
+            value=audit_event,
+            key=audit_event.get("tenant_id"),
+            headers={"event_type": "decision_audit"},
+        )
+        logger.info("Audit event published: event_id=%s", audit_event.get("event_id"))
+    except KafkaProducerError as exc:
+        logger.error("Kafka delivery failed for audit event: %s", exc)
+    except Exception as exc:
+        logger.error("Unexpected error publishing audit event: %s", exc)
+
+
 def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Dict[str, Any], headers: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """
     Evaluate authorization decision using OPA.
@@ -249,6 +348,7 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
         Authorization response dictionary
     """
     timestamp = int(time.time_ns())
+    mapped_claims: Dict[str, Any] = {}
     
     try:
         # Map JWT claims
@@ -258,7 +358,7 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
         # Validate required claims
         missing_claims = validate_required_claims(mapped_claims)
         if missing_claims:
-            return {
+            response = {
                 "decision": "deny",
                 "reasons": [{
                     "code": "JWT_VALIDATION_FAILED",
@@ -269,18 +369,27 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
                 "policy_version": "v1.0.0",
                 "timestamp": timestamp
             }
+            try:
+                _publish_audit_event(_build_audit_event(mapped_claims, request_data, response, headers, evaluation_time_ms=0))
+            except Exception:
+                pass
+            return response
         
         # Build OPA input
         opa_input = build_opa_input(mapped_claims, request_data, headers)
         logger.info(f"Built OPA input: {json.dumps(opa_input, indent=2)}")
         
-        # Evaluate policy
+        # Evaluate policy with timing
         config = get_config()
         policy_path = config.get('opa', {}).get('authzPolicy', 'authz/decision')
+
+        opa_start = time.monotonic()
         result = evaluate_policy(policy_path, opa_input)
+        evaluation_time_ms = int((time.monotonic() - opa_start) * 1000)
+
         logger.info(f"OPA evaluation result: {json.dumps(result, indent=2) if result else 'None'}")
         if result is None:
-            return {
+            response = {
                 "decision": "deny",
                 "reasons": [{
                     "code": "INTERNAL_SERVER_ERROR",
@@ -291,6 +400,11 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
                 "policy_version": "v1.0.0",
                 "timestamp": timestamp
             }
+            try:
+                _publish_audit_event(_build_audit_event(mapped_claims, request_data, response, headers, evaluation_time_ms))
+            except Exception:
+                pass
+            return response
         
         # Format response
         decision = "allow" if result.get("decision") == "allow" else "deny"
@@ -305,17 +419,22 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
                     "source": "policy"
                 })
         
-        return {
+        response = {
             "decision": decision,
             "reasons": reasons,
             "tenant_id": mapped_claims.get("tenant_id", "unknown"),
             "policy_version": result.get("policy_version", "v1.0.0"),
             "timestamp": result.get("timestamp", timestamp)
         }
+        try:
+            _publish_audit_event(_build_audit_event(mapped_claims, request_data, response, headers, evaluation_time_ms))
+        except Exception:
+            pass
+        return response
         
     except Exception as e:
         logger.error(f"Authorization evaluation failed: {str(e)}")
-        return {
+        response = {
             "decision": "deny",
             "reasons": [{
                 "code": "INTERNAL_SERVER_ERROR",
@@ -326,6 +445,11 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
             "policy_version": "v1.0.0",
             "timestamp": timestamp
         }
+        try:
+            _publish_audit_event(_build_audit_event(mapped_claims, request_data, response, headers, evaluation_time_ms=0))
+        except Exception:
+            pass
+        return response
 
 def health_check_service() -> Dict[str, Any]:
     """
