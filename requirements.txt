@@ -5,6 +5,9 @@ PyJWT==2.8.0
 cryptography==41.0.7
 requests==2.31.0
 python-multipart==0.0.6
+confluent-kafka>=2.6.0
+# Optional: For Avro serialization with Schema Registry
+# confluent-kafka[avro]>=2.6.0
 
 # Testing dependencies
 pytest==7.4.3

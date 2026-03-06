@@ -31,6 +31,22 @@ os.environ.setdefault("OPA_POLICY_VERSION", "v1.0.0")
 os.environ.setdefault("CORS_ORIGINS", '["http://localhost:3000", "http://127.0.0.1:3000"]')
 os.environ.setdefault("ENABLE_SECURITY_HEADERS", "true")
 
+# Kafka configuration
+os.environ.setdefault("KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:9092")
+os.environ.setdefault("KAFKA_SERIALIZATION", "json")
+os.environ.setdefault("KAFKA_PRODUCER_ENABLE_IDEMPOTENCE", "true")
+os.environ.setdefault("KAFKA_PRODUCER_ACKS", "all")
+os.environ.setdefault("KAFKA_PRODUCER_COMPRESSION_TYPE", "snappy")
+
+# Kafka audit topic
+os.environ.setdefault("KAFKA_AUDIT_TOPIC", "secgov.audit.events")
+
+# Kafka SASL authentication (SASL_PLAINTEXT for local Docker with PLAIN)
+os.environ.setdefault("KAFKA_SECURITY_PROTOCOL", "SASL_PLAINTEXT")
+os.environ.setdefault("KAFKA_SASL_MECHANISM", "PLAIN")
+os.environ.setdefault("KAFKA_SASL_USERNAME", "admin")
+os.environ.setdefault("KAFKA_SASL_PASSWORD", "admin-secret")
+
 from app.main import app
 
 if __name__ == "__main__":
@@ -40,6 +56,7 @@ if __name__ == "__main__":
     print("=" * 60)
     print(f"OPA URL: {os.environ.get('OPA_URL')}")
     print(f"Keycloak: {os.environ.get('KEYCLOAK_URL')}")
+    print(f"Kafka: {os.environ.get('KAFKA_BOOTSTRAP_SERVERS')}")
     print(f"Log Level: {os.environ.get('LOG_LEVEL')}")
     print("=" * 60)
     print("\nMake sure OPA port-forward is running:")
