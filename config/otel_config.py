@@ -114,9 +114,9 @@ def _get_kafka_config() -> dict:
             "sasl_mechanism": security.get("saslMechanism", "PLAIN"),
             "sasl_username": security.get("saslUsername") or None,
             "sasl_password": security.get("saslPassword") or None,
-            "topic_traces": os.getenv("KAFKA_TOPIC_TRACES", "otel-traces"),
-            "topic_logs": os.getenv("KAFKA_TOPIC_LOGS", "otel-logs"),
-            "topic_metrics": os.getenv("KAFKA_TOPIC_METRICS", "otel-metrics"),
+            "topic_traces": kafka_cfg.get("otelTopicTraces") or os.getenv("KAFKA_TOPIC_TRACES", "otel-traces"),
+            "topic_logs": kafka_cfg.get("otelTopicLogs") or os.getenv("KAFKA_TOPIC_LOGS", "otel-logs"),
+            "topic_metrics": kafka_cfg.get("otelTopicMetrics") or os.getenv("KAFKA_TOPIC_METRICS", "otel-metrics"),
         }
     except Exception:
         # Fallback to direct env vars if config is unavailable

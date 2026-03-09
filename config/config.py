@@ -65,6 +65,9 @@ CONFIG = {
             "sslKeyPassword": os.getenv("KAFKA_SSL_KEY_PASSWORD", ""),
         },
         "auditTopic": os.getenv("KAFKA_AUDIT_TOPIC", "secgov.audit.events"),
+        "otelTopicTraces": os.getenv("KAFKA_TOPIC_TRACES", "otel-traces"),
+        "otelTopicLogs": os.getenv("KAFKA_TOPIC_LOGS", "otel-logs"),
+        "otelTopicMetrics": os.getenv("KAFKA_TOPIC_METRICS", "otel-metrics"),
     }
 }
 
