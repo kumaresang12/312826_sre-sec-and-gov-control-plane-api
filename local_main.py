@@ -41,6 +41,11 @@ os.environ.setdefault("KAFKA_PRODUCER_COMPRESSION_TYPE", "snappy")
 # Kafka audit topic
 os.environ.setdefault("KAFKA_AUDIT_TOPIC", "secgov.audit.events")
 
+# Kafka OTEL topics
+os.environ.setdefault("KAFKA_TOPIC_TRACES", "otel-traces")
+os.environ.setdefault("KAFKA_TOPIC_LOGS", "otel-logs")
+os.environ.setdefault("KAFKA_TOPIC_METRICS", "otel-metrics")
+
 # Kafka SASL authentication (SASL_PLAINTEXT for local Docker with PLAIN)
 os.environ.setdefault("KAFKA_SECURITY_PROTOCOL", "SASL_PLAINTEXT")
 os.environ.setdefault("KAFKA_SASL_MECHANISM", "PLAIN")
