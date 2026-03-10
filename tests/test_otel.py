@@ -220,13 +220,15 @@ class TestKafkaSpanExporter:
         return span
 
     def test_export_success(self):
-        """Successful export returns SUCCESS."""
+        """Successful export returns SUCCESS and produces one OTLP JSON message."""
         from opentelemetry.sdk.trace.export import SpanExportResult
 
         mock_producer = MagicMock()
         mock_producer.flush.return_value = 0
 
-        with patch("config.otel_kafka_exporter._build_producer", return_value=mock_producer):
+        with patch("config.otel_kafka_exporter._build_producer", return_value=mock_producer), \
+             patch("config.otel_kafka_exporter._encode_spans", return_value=MagicMock()), \
+             patch("config.otel_kafka_exporter._to_otlp_json_bytes", return_value=b'{"resourceSpans":[]}'):
             from config.otel_kafka_exporter import KafkaSpanExporter
             exporter = KafkaSpanExporter("broker:9092", security_protocol="PLAINTEXT")
             result = exporter.export([self._make_span()])
@@ -283,7 +285,9 @@ class TestKafkaLogExporter:
         from opentelemetry.sdk._logs.export import LogExportResult
 
         mock_producer = MagicMock()
-        with patch("config.otel_kafka_exporter._build_producer", return_value=mock_producer):
+        with patch("config.otel_kafka_exporter._build_producer", return_value=mock_producer), \
+             patch("config.otel_kafka_exporter._encode_logs", return_value=MagicMock()), \
+             patch("config.otel_kafka_exporter._to_otlp_json_bytes", return_value=b'{"resourceLogs":[]}'):
             from config.otel_kafka_exporter import KafkaLogExporter
             exporter = KafkaLogExporter("broker:9092", security_protocol="SASL_PLAINTEXT")
             result = exporter.export([self._make_log_data()])
@@ -347,7 +351,9 @@ class TestKafkaMetricExporter:
         from opentelemetry.sdk.metrics.export import MetricExportResult
 
         mock_producer = MagicMock()
-        with patch("config.otel_kafka_exporter._build_producer", return_value=mock_producer):
+        with patch("config.otel_kafka_exporter._build_producer", return_value=mock_producer), \
+             patch("config.otel_kafka_exporter._encode_metrics", return_value=MagicMock()), \
+             patch("config.otel_kafka_exporter._to_otlp_json_bytes", return_value=b'{"resourceMetrics":[]}'):
             from config.otel_kafka_exporter import KafkaMetricExporter
             exporter = KafkaMetricExporter("broker:9092", security_protocol="PLAINTEXT")
             result = exporter.export(self._make_metrics_data())
@@ -414,3 +420,89 @@ class TestParseExporters:
         with patch.dict(os.environ, env_without_key, clear=True):
             from config.otel_config import _parse_exporters
             assert _parse_exporters("OTEL_TRACES_EXPORTER", default="none") == []
+
+
+# ---------------------------------------------------------------------------
+# _b64_to_hex  /  _fix_otlp_ids
+# ---------------------------------------------------------------------------
+
+class TestOtlpIdNormalisation:
+    """Tests for _b64_to_hex and _fix_otlp_ids."""
+
+    def test_b64_to_hex_trace_id(self):
+        """16-byte base64 → 32-char hex (traceId)."""
+        from config.otel_kafka_exporter import _b64_to_hex
+        import base64
+        raw = bytes.fromhex("b075ede2027ade267b971677f5e0632a")
+        b64 = base64.b64encode(raw).decode()
+        assert _b64_to_hex(b64) == "b075ede2027ade267b971677f5e0632a"
+
+    def test_b64_to_hex_span_id(self):
+        """8-byte base64 → 16-char hex (spanId)."""
+        from config.otel_kafka_exporter import _b64_to_hex
+        import base64
+        raw = bytes.fromhex("f1a416d3af1fd815")
+        b64 = base64.b64encode(raw).decode()
+        assert _b64_to_hex(b64) == "f1a416d3af1fd815"
+
+    def test_b64_to_hex_passthrough_on_decode_error(self):
+        """Returns the original string unchanged when base64 decoding raises."""
+        from config.otel_kafka_exporter import _b64_to_hex
+        with patch("config.otel_kafka_exporter.base64.b64decode", side_effect=Exception("bad input")):
+            assert _b64_to_hex("some=value") == "some=value"
+
+    def test_b64_to_hex_empty_string(self):
+        from config.otel_kafka_exporter import _b64_to_hex
+        assert _b64_to_hex("") == ""
+
+    def test_fix_otlp_ids_converts_base64_fields(self):
+        """base64 traceId/spanId/parentSpanId are converted to hex."""
+        from config.otel_kafka_exporter import _fix_otlp_ids
+        import base64
+        trace_hex = "b075ede2027ade267b971677f5e0632a"
+        span_hex = "f1a416d3af1fd815"
+        payload = {
+            "resourceSpans": [{
+                "scopeSpans": [{
+                    "spans": [{
+                        "traceId": base64.b64encode(bytes.fromhex(trace_hex)).decode(),
+                        "spanId": base64.b64encode(bytes.fromhex(span_hex)).decode(),
+                        "parentSpanId": base64.b64encode(bytes.fromhex(span_hex)).decode(),
+                        "name": "test",
+                    }]
+                }]
+            }]
+        }
+        result = _fix_otlp_ids(payload)
+        span = result["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+        assert span["traceId"] == trace_hex
+        assert span["spanId"] == span_hex
+        assert span["parentSpanId"] == span_hex
+
+    def test_fix_otlp_ids_leaves_hex_fields_unchanged(self):
+        """Already-hex IDs (no base64 indicators) are not modified."""
+        from config.otel_kafka_exporter import _fix_otlp_ids
+        payload = {"traceId": "b075ede2027ade267b971677f5e0632a", "name": "x"}
+        result = _fix_otlp_ids(payload)
+        assert result["traceId"] == "b075ede2027ade267b971677f5e0632a"
+
+    def test_to_otlp_json_bytes_produces_hex_ids(self):
+        """_to_otlp_json_bytes replaces base64 IDs with hex in the final output."""
+        import json, base64
+        from config.otel_kafka_exporter import _to_otlp_json_bytes
+        trace_hex = "b075ede2027ade267b971677f5e0632a"
+        span_hex = "f1a416d3af1fd815"
+        b64_trace = base64.b64encode(bytes.fromhex(trace_hex)).decode()
+        b64_span = base64.b64encode(bytes.fromhex(span_hex)).decode()
+        fake_json = json.dumps({
+            "resourceSpans": [{"scopeSpans": [{"spans": [{
+                "traceId": b64_trace,
+                "spanId": b64_span,
+            }]}]}]
+        })
+        mock_proto = MagicMock()
+        with patch("config.otel_kafka_exporter._MessageToJson", return_value=fake_json):
+            result = json.loads(_to_otlp_json_bytes(mock_proto))
+        span = result["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+        assert span["traceId"] == trace_hex
+        assert span["spanId"] == span_hex

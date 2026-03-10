@@ -1,9 +1,13 @@
 """
 Custom OpenTelemetry Kafka exporters for traces, logs, and metrics.
 
-Sends OTEL telemetry data to Kafka topics in JSON format using confluent-kafka.
+Each batch is encoded as a single OTLP JSON message
+(ExportTraceServiceRequest / ExportLogsServiceRequest / ExportMetricsServiceRequest)
+using the standard protobuf JSON mapping.  This format is compatible with the
+OpenTelemetry Collector kafkareceiver (encoding: otlp_json), AWS ADOT collector,
+and any other OTLP-aware Kafka consumer.
 
-SASL/PLAIN authentication is supported for ACL-secured Kafka clusters.
+SASL/PLAIN and SASL/SCRAM authentication are supported.
 
 Environment variables
 ---------------------
@@ -20,6 +24,7 @@ Install confluent-kafka to enable Kafka export:
 Each exporter degrades gracefully when confluent-kafka is unavailable or the
 broker is unreachable – failures are logged but never crash the application.
 """
+import base64
 import json
 import logging
 from typing import Sequence
@@ -31,6 +36,16 @@ from opentelemetry.sdk.metrics.export import (
     MetricExportResult,
     MetricsData,
 )
+from opentelemetry.exporter.otlp.proto.common._internal.trace_encoder import (
+    encode_spans as _encode_spans,
+)
+from opentelemetry.exporter.otlp.proto.common._internal._log_encoder import (
+    encode_logs as _encode_logs,
+)
+from opentelemetry.exporter.otlp.proto.common._internal.metrics_encoder import (
+    encode_metrics as _encode_metrics,
+)
+from google.protobuf.json_format import MessageToJson as _MessageToJson
 
 logger = logging.getLogger(__name__)
 
@@ -80,18 +95,77 @@ def _build_producer(
         return None
 
 
+def _b64_to_hex(b64_string: str) -> str:
+    """Convert a base64-encoded ID string to lowercase hex.
+
+    protobuf MessageToJson serialises bytes fields (traceId, spanId, …) as
+    base64 by default.  OTLP JSON requires 32-char hex for traceId and
+    16-char hex for spanId / parentSpanId.
+    """
+    if not b64_string:
+        return b64_string
+    try:
+        return base64.b64decode(b64_string).hex()
+    except Exception:
+        return b64_string  # already hex or unrecognised – return as-is
+
+
+_OTLP_ID_FIELDS = {"traceId", "spanId", "parentSpanId"}
+
+
+def _fix_otlp_ids(obj):
+    """Recursively convert base64-encoded OTLP ID fields to hex in-place.
+
+    MessageToJson encodes proto bytes as base64.  The OTLP JSON spec and
+    every OTLP consumer (ADOT, Datadog, Dynatrace, Jaeger, Tempo …) require
+    these fields to be lowercase hex strings.
+    """
+    if isinstance(obj, dict):
+        for key in _OTLP_ID_FIELDS:
+            if key in obj and isinstance(obj[key], str):
+                val = obj[key]
+                # base64 strings contain '=', '+', or '/' characters
+                if "=" in val or "+" in val or "/" in val:
+                    obj[key] = _b64_to_hex(val)
+        for value in obj.values():
+            _fix_otlp_ids(value)
+    elif isinstance(obj, list):
+        for item in obj:
+            _fix_otlp_ids(item)
+    return obj
+
+
+def _to_otlp_json_bytes(proto_message) -> bytes:
+    """Serialize a protobuf message to OTLP-compliant JSON bytes.
+
+    Steps:
+      1. MessageToJson  – converts proto → JSON string (IDs are base64 here)
+      2. json.loads     – parse to dict so IDs can be fixed
+      3. _fix_otlp_ids  – convert base64 traceId/spanId/parentSpanId → hex
+      4. json.dumps     – re-serialize to a clean JSON string
+      5. encode UTF-8   – produce bytes for Kafka
+
+    This ensures compatibility with all OTLP JSON consumers: AWS ADOT,
+    Datadog Agent, Dynatrace OneAgent, Grafana Alloy/Tempo, Jaeger, etc.
+    """
+    raw_json = _MessageToJson(proto_message)
+    payload = json.loads(raw_json)
+    _fix_otlp_ids(payload)
+    return json.dumps(payload).encode("utf-8")
+
+
 def _delivery_callback(err, msg):
     """Log Kafka delivery errors."""
     if err:
         logger.error("Kafka delivery failed [%s]: %s", msg.topic(), err)
 
 
-def _produce(producer, topic: str, payload: dict) -> bool:
-    """Serialize payload to JSON and produce to Kafka topic (non-blocking)."""
+def _produce(producer, topic: str, payload: bytes) -> bool:
+    """Produce pre-serialized OTLP JSON bytes to a Kafka topic (non-blocking)."""
     try:
         producer.produce(
             topic,
-            value=json.dumps(payload, default=str).encode("utf-8"),
+            value=payload,
             callback=_delivery_callback,
         )
         producer.poll(0)  # trigger pending delivery callbacks
@@ -128,32 +202,8 @@ class KafkaSpanExporter(SpanExporter):
         if not self._producer:
             return SpanExportResult.FAILURE
         try:
-            for span in spans:
-                payload = {
-                    "trace_id": format(span.context.trace_id, "032x"),
-                    "span_id": format(span.context.span_id, "016x"),
-                    "parent_span_id": (
-                        format(span.parent.span_id, "016x") if span.parent else None
-                    ),
-                    "name": span.name,
-                    "kind": str(span.kind),
-                    "start_time": span.start_time,
-                    "end_time": span.end_time,
-                    "status": {
-                        "status_code": str(span.status.status_code),
-                        "description": span.status.description,
-                    },
-                    "attributes": dict(span.attributes) if span.attributes else {},
-                    "events": [
-                        {
-                            "name": e.name,
-                            "timestamp": e.timestamp,
-                            "attributes": dict(e.attributes) if e.attributes else {},
-                        }
-                        for e in (span.events or [])
-                    ],
-                }
-                _produce(self._producer, self._topic, payload)
+            payload = _to_otlp_json_bytes(_encode_spans(spans))
+            _produce(self._producer, self._topic, payload)
             self._producer.flush(timeout=10)
             return SpanExportResult.SUCCESS
         except Exception as exc:
@@ -192,19 +242,8 @@ class KafkaLogExporter(LogExporter):
         if not self._producer:
             return LogExportResult.FAILURE
         try:
-            for log_data in batch:
-                lr = log_data.log_record
-                payload = {
-                    "timestamp": lr.timestamp,
-                    "severity_text": lr.severity_text,
-                    "severity_number": lr.severity_number,
-                    "body": str(lr.body) if lr.body else None,
-                    "attributes": dict(lr.attributes) if lr.attributes else {},
-                    "trace_id": format(lr.trace_id, "032x") if lr.trace_id else None,
-                    "span_id": format(lr.span_id, "016x") if lr.span_id else None,
-                    "resource": dict(lr.resource.attributes) if lr.resource else {},
-                }
-                _produce(self._producer, self._topic, payload)
+            payload = _to_otlp_json_bytes(_encode_logs(batch))
+            _produce(self._producer, self._topic, payload)
             self._producer.flush(timeout=10)
             return LogExportResult.SUCCESS
         except Exception as exc:
@@ -245,31 +284,8 @@ class KafkaMetricExporter(MetricExporter):
         if not self._producer:
             return MetricExportResult.FAILURE
         try:
-            for resource_metrics in metrics_data.resource_metrics:
-                for scope_metrics in resource_metrics.scope_metrics:
-                    for metric in scope_metrics.metrics:
-                        for dp in metric.data.data_points:
-                            payload = {
-                                "name": metric.name,
-                                "description": metric.description,
-                                "unit": metric.unit,
-                                "timestamp": dp.time_unix_nano,
-                                "attributes": (
-                                    dict(dp.attributes) if dp.attributes else {}
-                                ),
-                                "value": (
-                                    dp.value if hasattr(dp, "value") else
-                                    dp.sum if hasattr(dp, "sum") else
-                                    dp.count if hasattr(dp, "count") else
-                                    None
-                                ),
-                                "resource": (
-                                    dict(resource_metrics.resource.attributes)
-                                    if resource_metrics.resource
-                                    else {}
-                                ),
-                            }
-                            _produce(self._producer, self._topic, payload)
+            payload = _to_otlp_json_bytes(_encode_metrics(metrics_data))
+            _produce(self._producer, self._topic, payload)
             self._producer.flush(timeout=10)
             return MetricExportResult.SUCCESS
         except Exception as exc:

@@ -114,7 +114,7 @@ JWT_MAPPER = {
             "resource": "{{request.data.resource}}",
             "trace_context": {
                 "trace_id": "{{headers.x-trace-id}}",
-                "run_id": "{{headers.x-request-id}}"
+                "request_id": "{{headers.x-request-id}}"
             },
             "jwt": {
                 "azp": "{{azp}}",
