@@ -209,6 +209,7 @@ def init_otel():
         BatchLogRecordProcessor,
         ConsoleLogExporter,
     )
+    from opentelemetry._logs import set_logger_provider
     from opentelemetry.sdk.resources import Resource
 
     resource = Resource.create(
@@ -364,6 +365,10 @@ def init_otel():
                         )
                     )
                 )
+
+    # Register globally so the SDK installs an atexit handler that flushes
+    # buffered log records on process exit (same mechanism TracerProvider uses).
+    set_logger_provider(log_provider)
 
     # Bridge stdlib logging → OTEL log exporters
     if log_exporters:
