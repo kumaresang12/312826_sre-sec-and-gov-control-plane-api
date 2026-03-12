@@ -305,3 +305,39 @@ def health_check(request: Request):
         raise HTTPException(status_code=503, detail=result)
     
     return result
+
+
+@app.on_event("shutdown")
+async def _flush_otel_providers():
+    """Force-flush all OTEL providers on uvicorn shutdown.
+
+    BatchSpanProcessor and BatchLogRecordProcessor hold records in memory for
+    up to their export-interval (default 5 s) before sending.  Without an
+    explicit flush here, any records buffered in that window are silently
+    dropped when the process exits — they never reach the Kafka exporters.
+
+    This hook runs before Python's atexit handlers, giving the Kafka producer
+    time to complete delivery before the process tears down.
+    """
+    from opentelemetry import trace, metrics
+    from opentelemetry._logs import get_logger_provider
+
+    _log = logging.getLogger(__name__)
+
+    try:
+        trace.get_tracer_provider().force_flush(timeout_millis=10_000)
+        _log.debug("OTEL TracerProvider flushed on shutdown")
+    except Exception as exc:
+        _log.warning("OTEL TracerProvider flush failed: %s", exc)
+
+    try:
+        get_logger_provider().force_flush(timeout_millis=10_000)
+        _log.debug("OTEL LoggerProvider flushed on shutdown")
+    except Exception as exc:
+        _log.warning("OTEL LoggerProvider flush failed: %s", exc)
+
+    try:
+        metrics.get_meter_provider().shutdown()
+        _log.debug("OTEL MeterProvider shut down on shutdown")
+    except Exception as exc:
+        _log.warning("OTEL MeterProvider shutdown failed: %s", exc)
