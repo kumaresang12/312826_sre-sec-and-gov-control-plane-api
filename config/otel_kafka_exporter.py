@@ -210,7 +210,7 @@ class KafkaSpanExporter(SpanExporter):
             logger.error("Kafka span export failed: %s", exc)
             return SpanExportResult.FAILURE
 
-    def shutdown(self):
+    def shutdown(self, **kwargs):
         if self._producer:
             self._producer.flush(timeout=30)
 
@@ -250,7 +250,7 @@ class KafkaLogExporter(LogExporter):
             logger.error("Kafka log export failed: %s", exc)
             return LogExportResult.FAILURE
 
-    def shutdown(self):
+    def shutdown(self, **kwargs):
         if self._producer:
             self._producer.flush(timeout=30)
 
@@ -292,7 +292,7 @@ class KafkaMetricExporter(MetricExporter):
             logger.error("Kafka metric export failed: %s", exc)
             return MetricExportResult.FAILURE
 
-    def shutdown(self):
+    def shutdown(self, **kwargs):
         if self._producer:
             self._producer.flush(timeout=30)
 

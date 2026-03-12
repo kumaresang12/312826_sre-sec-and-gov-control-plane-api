@@ -69,6 +69,9 @@ os.environ.setdefault("OTEL_TRACES_EXPORTER", "kafka")
 os.environ.setdefault("OTEL_METRICS_EXPORTER", "kafka")
 os.environ.setdefault("OTEL_LOGS_EXPORTER", "kafka")
 
+#AWS X-Ray log correlation (optional, only needed if using ADOT / CloudWatch Logs Insights for log consumption)
+os.environ.setdefault("OTEL_XRAY_LOG_CORRELATION", "true")
+
 from app.main import app
 
 if __name__ == "__main__":
