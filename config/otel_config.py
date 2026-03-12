@@ -29,6 +29,12 @@ Kafka  (requires: pip install confluent-kafka)
   KAFKA_TOPIC_LOGS          Topic for log records                (default: otel-logs)
   KAFKA_TOPIC_METRICS       Topic for metrics                    (default: otel-metrics)
 
+AWS X-Ray log correlation  (requires OTEL_LOGS_EXPORTER to include at least one exporter)
+  OTEL_XRAY_LOG_CORRELATION Inject aws.xray.trace_id into every log record  (default: false)
+                            Set to true when ADOT / CloudWatch Logs Insights is a log consumer.
+                            Has no effect on other exporters (Kafka, OTLP, console) — they
+                            all receive the same enriched record without any breaking changes.
+
 Logging
   LOG_LEVEL                 Console log level (DEBUG, INFO …)    (default: INFO)
 
@@ -284,6 +290,48 @@ def init_otel():
 
     # ---- Logs -------------------------------------------------------------
     log_provider = LoggerProvider(resource=resource)
+
+    # ---- X-Ray log correlation (opt-in: OTEL_XRAY_LOG_CORRELATION=true) ---
+    # Adds aws.xray.trace_id to every log record so ADOT / CloudWatch Logs
+    # Insights can join logs to X-Ray traces.
+    #
+    # Off by default – set OTEL_XRAY_LOG_CORRELATION=true to enable.
+    # When disabled this block is never executed so there is zero overhead.
+    #
+    # When enabled the attribute is injected before any exporter processor
+    # queues the record, so every configured exporter (Kafka, OTLP, console)
+    # receives the enriched record automatically.  The standard trace_id field
+    # is never modified, so existing consumers are unaffected.
+    if os.getenv("OTEL_XRAY_LOG_CORRELATION", "false").lower() == "true":
+        from opentelemetry.sdk._logs import LogRecordProcessor as _LogRecordProcessor
+
+        class _XRayTraceIdProcessor(_LogRecordProcessor):
+            """Injects aws.xray.trace_id into every log record.
+
+            Converts the 32-hex OTEL trace ID to the X-Ray segment format:
+                1-{first 8 hex chars (epoch)}-{remaining 24 hex chars (unique)}
+            Records with no active trace (all-zero trace_id) are left unchanged.
+            """
+
+            def on_emit(self, log_data) -> None:
+                trace_id = log_data.log_record.trace_id
+                if trace_id and trace_id != 0:
+                    hex_id = format(trace_id, "032x")
+                    log_data.log_record.attributes["aws.xray.trace_id"] = (
+                        f"1-{hex_id[:8]}-{hex_id[8:]}"
+                    )
+
+            def shutdown(self) -> None:
+                pass
+
+            def force_flush(self, timeout_millis: int = 30000) -> bool:
+                return True
+
+        log_provider.add_log_record_processor(_XRayTraceIdProcessor())
+        logging.getLogger(__name__).info(
+            "X-Ray log correlation enabled (aws.xray.trace_id will be injected into log records)"
+        )
+
     log_exporters = _parse_exporters("OTEL_LOGS_EXPORTER")
     for name in log_exporters:
         if name == "console":
