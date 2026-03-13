@@ -261,6 +261,7 @@ class KafkaProducerAdapter:
             "linger.ms": p.get("lingerMs", 5),
             "batch.size": p.get("batchSize", 16384),
             "compression.type": p.get("compressionType", "snappy"),
+            "allow.auto.create.topics": False,
         }
 
         # ── SASL / SSL authentication ────────────────────────────────────
