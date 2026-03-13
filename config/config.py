@@ -71,6 +71,30 @@ CONFIG = {
     }
 }
 
+# Decision Audit Event Mapper configuration
+DECISION_AUDIT_MAPPER = {
+    "eventTypeBase": os.getenv("KAFKA_DECISION_AUDIT_EVENT_TYPE_BASE", "policy.decision.made"),
+    "eventVersion": os.getenv("KAFKA_DECISION_AUDIT_EVENT_VERSION", "1.0"),
+    "service": os.getenv("KAFKA_DECISION_AUDIT_SERVICE", "decision-service"),
+    "eventTypeSuffixes": {
+        "allow": ".allow",
+        "allow_waived": ".allow.waived",
+        "deny": ".denied",
+    },
+    "actorIdClaim": "preferred_username",
+    "resourceTypeDetection": [
+        {"requestField": "api", "type": "api", "resourceIdField": "uri", "actionField": "verb"},
+        {"requestField": "graphql", "type": "graphql", "resourceIdField": "operation", "actionField": "type"},
+    ],
+    "defaultValues": {
+        "tenant_id": "unknown",
+        "resource_type": "unknown",
+        "resource_id": "unknown",
+        "action": "unknown",
+        "region": "unknown",
+    },
+}
+
 # JWT Mapper configuration
 JWT_MAPPER = {
     "claimMappings": {
@@ -143,3 +167,13 @@ def get_jwt_mapper():
         Dictionary containing JWT mapper settings
     """
     return JWT_MAPPER
+
+
+def get_decision_audit_mapper():
+    """
+    Get Decision Audit Event mapper configuration.
+    
+    Returns:
+        Dictionary containing audit event mapper settings
+    """
+    return DECISION_AUDIT_MAPPER

@@ -40,6 +40,8 @@ os.environ.setdefault("KAFKA_PRODUCER_COMPRESSION_TYPE", "snappy")
 
 # Kafka audit topic
 os.environ.setdefault("KAFKA_AUDIT_TOPIC", "secgov.audit.events")
+os.environ.setdefault("KAFKA_DECISION_AUDIT_SERVICE", "decision-service")
+os.environ.setdefault("KAFKA_DECISION_AUDIT_EVENT_VERSION", "1.0")
 
 # Kafka OTEL topics
 os.environ.setdefault("KAFKA_TOPIC_TRACES", "otel-traces")

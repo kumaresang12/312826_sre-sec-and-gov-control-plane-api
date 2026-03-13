@@ -61,8 +61,8 @@ class TestKafkaProducerAdapter:
     @pytest.mark.asyncio
     async def test_create_returns_initialised_adapter(self):
         """create() should return a fully initialised adapter."""
-        with patch("data.kafkaProducerAdapter.ConfluentProducer") as MockProducer:
-            MockProducer.return_value.flush.return_value = 0
+        with patch("data.kafkaProducerAdapter.ConfluentProducer") as MP:
+            MP.return_value.flush.return_value = 0
             adapter = await KafkaProducerAdapter.create(config_override=MOCK_KAFKA_CONFIG)
 
             assert adapter._initialized is True
@@ -74,8 +74,8 @@ class TestKafkaProducerAdapter:
     async def test_create_with_default_config_override(self):
         """create() with minimal config should use defaults."""
         minimal_config = {"bootstrapServers": "127.0.0.1:9092"}
-        with patch("data.kafkaProducerAdapter.ConfluentProducer") as MockProducer:
-            MockProducer.return_value.flush.return_value = 0
+        with patch("data.kafkaProducerAdapter.ConfluentProducer") as MP:
+            MP.return_value.flush.return_value = 0
             adapter = await KafkaProducerAdapter.create(config_override=minimal_config)
 
             assert adapter._initialized is True
@@ -86,8 +86,8 @@ class TestKafkaProducerAdapter:
     @pytest.mark.asyncio
     async def test_get_instance_returns_singleton(self):
         """get_instance() should always return the same adapter."""
-        with patch("data.kafkaProducerAdapter.ConfluentProducer") as MockProducer:
-            MockProducer.return_value.flush.return_value = 0
+        with patch("data.kafkaProducerAdapter.ConfluentProducer") as MP:
+            MP.return_value.flush.return_value = 0
             adapter1 = await KafkaProducerAdapter.get_instance()
             adapter2 = await KafkaProducerAdapter.get_instance()
 
@@ -97,8 +97,8 @@ class TestKafkaProducerAdapter:
     @pytest.mark.asyncio
     async def test_get_instance_recreates_after_close(self):
         """get_instance() should create a new adapter after the previous one is closed."""
-        with patch("data.kafkaProducerAdapter.ConfluentProducer") as MockProducer:
-            MockProducer.return_value.flush.return_value = 0
+        with patch("data.kafkaProducerAdapter.ConfluentProducer") as MP:
+            MP.return_value.flush.return_value = 0
             adapter1 = await KafkaProducerAdapter.get_instance()
             adapter1.close()
 
@@ -289,12 +289,12 @@ class TestKafkaProducerAdapter:
         with patch("data.kafkaProducerAdapter.ConfluentProducer") as MockProducer:
             mock_producer = MockProducer.return_value
             mock_producer.produce.side_effect = BufferError("Queue full")
+            mock_producer.flush.return_value = 0
 
             adapter = await KafkaProducerAdapter.create(config_override=MOCK_KAFKA_CONFIG)
 
             with pytest.raises(KafkaProducerError, match="Failed to produce message"):
                 await adapter.send_message(topic="test-topic", value={"a": 1})
-            adapter._producer.flush.return_value = 0
             adapter.close()
 
     # ── close() ──────────────────────────────────────────────────────────────
@@ -404,8 +404,8 @@ class TestKafkaProducerAdapter:
     @pytest.mark.asyncio
     async def test_serialize_value_dict_to_json(self):
         """_serialize_value should JSON-encode dicts."""
-        with patch("data.kafkaProducerAdapter.ConfluentProducer") as MockProducer:
-            MockProducer.return_value.flush.return_value = 0
+        with patch("data.kafkaProducerAdapter.ConfluentProducer") as MP:
+            MP.return_value.flush.return_value = 0
             adapter = await KafkaProducerAdapter.create(config_override=MOCK_KAFKA_CONFIG)
             result = adapter._serialize_value({"key": "val"}, "t")
             assert json.loads(result) == {"key": "val"}
@@ -414,8 +414,8 @@ class TestKafkaProducerAdapter:
     @pytest.mark.asyncio
     async def test_serialize_value_string(self):
         """_serialize_value should UTF-8 encode strings."""
-        with patch("data.kafkaProducerAdapter.ConfluentProducer") as MockProducer:
-            MockProducer.return_value.flush.return_value = 0
+        with patch("data.kafkaProducerAdapter.ConfluentProducer") as MP:
+            MP.return_value.flush.return_value = 0
             adapter = await KafkaProducerAdapter.create(config_override=MOCK_KAFKA_CONFIG)
             result = adapter._serialize_value("hello", "t")
             assert result == b"hello"
@@ -424,8 +424,8 @@ class TestKafkaProducerAdapter:
     @pytest.mark.asyncio
     async def test_serialize_value_bytes_passthrough(self):
         """_serialize_value should return bytes as-is."""
-        with patch("data.kafkaProducerAdapter.ConfluentProducer") as MockProducer:
-            MockProducer.return_value.flush.return_value = 0
+        with patch("data.kafkaProducerAdapter.ConfluentProducer") as MP:
+            MP.return_value.flush.return_value = 0
             adapter = await KafkaProducerAdapter.create(config_override=MOCK_KAFKA_CONFIG)
             raw = b"\x00\x01"
             result = adapter._serialize_value(raw, "t")
@@ -437,8 +437,8 @@ class TestKafkaProducerAdapter:
         """_serialize_value should use str fallback for non-JSON-serialisable values."""
         from datetime import datetime, timezone
 
-        with patch("data.kafkaProducerAdapter.ConfluentProducer") as MockProducer:
-            MockProducer.return_value.flush.return_value = 0
+        with patch("data.kafkaProducerAdapter.ConfluentProducer") as MP:
+            MP.return_value.flush.return_value = 0
             adapter = await KafkaProducerAdapter.create(config_override=MOCK_KAFKA_CONFIG)
             dt = datetime(2026, 3, 4, tzinfo=timezone.utc)
             result = adapter._serialize_value({"ts": dt}, "t")
@@ -452,12 +452,13 @@ class TestKafkaProducerAdapter:
     async def test_create_with_avro_serialization(self):
         """create() with avro serialization should initialise the Schema Registry client."""
         avro_config = {**MOCK_KAFKA_CONFIG, "serialization": "avro"}
-        with patch("data.kafkaProducerAdapter.ConfluentProducer") as MockProducer, \
-             patch("confluent_kafka.schema_registry.SchemaRegistryClient") as MockSR:
-            MockProducer.return_value.flush.return_value = 0
+        mock_sr_module = MagicMock()
+        with patch("data.kafkaProducerAdapter.ConfluentProducer") as MP, \
+             patch.dict("sys.modules", {"confluent_kafka.schema_registry": mock_sr_module}):
+            MP.return_value.flush.return_value = 0
             adapter = await KafkaProducerAdapter.create(config_override=avro_config)
             assert adapter._serializer_type == "avro"
-            MockSR.assert_called_once_with({"url": "http://localhost:8081"})
+            mock_sr_module.SchemaRegistryClient.assert_called_once_with({"url": "http://localhost:8081"})
             adapter.close()
 
     @pytest.mark.asyncio
@@ -480,8 +481,8 @@ class TestKafkaProducerAdapter:
     @pytest.mark.asyncio
     async def test_serialize_avro_raises_without_sr_client(self):
         """_serialize_avro should raise if Schema Registry client is None."""
-        with patch("data.kafkaProducerAdapter.ConfluentProducer") as MockProducer:
-            MockProducer.return_value.flush.return_value = 0
+        with patch("data.kafkaProducerAdapter.ConfluentProducer") as MP:
+            MP.return_value.flush.return_value = 0
             adapter = await KafkaProducerAdapter.create(config_override=MOCK_KAFKA_CONFIG)
             adapter._serializer_type = "avro"
             adapter._schema_registry_client = None

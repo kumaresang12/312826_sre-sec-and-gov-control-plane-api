@@ -221,6 +221,8 @@ def evaluate_authorization(
     x_request_id: str = Header(..., alias="x-request-id"),
     token_payload: dict = Depends(verify_token)
 ):
+    logger.info(f"POST /v1/policies/decide - URL: {request.url}")
+    logger.debug(f"Headers: {dict(request.headers)}, Body: {auth_request.dict()}")
     
     # Set response headers
     response.headers["x-trace-id"] = x_trace_id
@@ -298,6 +300,8 @@ def evaluate_authorization(
 
 @app.get("/v1/policies/health")
 def health_check(request: Request):
+    logger.info(f"GET /v1/policies/health - URL: {request.url}")
+    logger.debug(f"Headers: {dict(request.headers)}")
     
     result = authorizationService.health_check_service()
     
