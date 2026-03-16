@@ -657,3 +657,66 @@ class TestAuthorizationService:
         assert 'tool' in result
         assert result['tool']['tool_id'] == 'tool-image-gen'
         assert result['tool']['action'] == 'execute'
+
+    def test_build_opa_input_fallback_with_classification_context(self):
+        """Test fallback OPA input building includes classification_context."""
+        from service.authorizationService import build_opa_input
+
+        mapped_claims = {
+            "tenant_id": "tenant_a",
+            "roles": ["admin"],
+            "azp": "marketplace-web-core",
+            "sub": "user-123"
+        }
+
+        request_data = {
+            "data": {
+                "api": {
+                    "uri": "/api/v1/marketplace/products/create",
+                    "verb": "POST"
+                },
+                "classification_context": {
+                    "data_class": "restricted"
+                }
+            }
+        }
+
+        with patch('service.authorizationService.load_jwt_mapper', return_value=None):
+            result = build_opa_input(mapped_claims, request_data, {})
+
+        assert 'classification_context' in result
+        assert result['classification_context']['data_class'] == 'restricted'
+
+    def test_build_opa_input_fallback_with_resource(self):
+        """Test fallback OPA input building includes resource context."""
+        from service.authorizationService import build_opa_input
+
+        mapped_claims = {
+            "tenant_id": "tenant_a",
+            "roles": ["admin"],
+            "azp": "marketplace-web-core",
+            "sub": "user-123"
+        }
+
+        request_data = {
+            "data": {
+                "api": {
+                    "uri": "/api/v1/marketplace/products/create",
+                    "verb": "POST"
+                },
+                "classification_context": {
+                    "data_class": "confidential"
+                },
+                "resource": {
+                    "target_region": "us-east-1"
+                }
+            }
+        }
+
+        with patch('service.authorizationService.load_jwt_mapper', return_value=None):
+            result = build_opa_input(mapped_claims, request_data, {})
+
+        assert 'resource' in result
+        assert result['resource']['target_region'] == 'us-east-1'
+        assert 'classification_context' in result
+        assert result['classification_context']['data_class'] == 'confidential'

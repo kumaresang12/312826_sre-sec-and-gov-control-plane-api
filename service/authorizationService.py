@@ -204,6 +204,10 @@ def build_opa_input(mapped_claims: Dict[str, Any], request_data: Dict[str, Any],
                 "tool_id": tool_data.get("tool_id"),
                 "action": tool_data.get("action")
             }
+        if "classification_context" in request_data.get("data", {}):
+            result["classification_context"] = request_data["data"]["classification_context"]
+        if "resource" in request_data.get("data", {}):
+            result["resource"] = request_data["data"]["resource"]
         return result
     
     # Use template mapping
