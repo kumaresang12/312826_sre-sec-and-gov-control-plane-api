@@ -464,3 +464,196 @@ class TestAuthorizationService:
         # aud should not be in result if it was None/missing
         if 'aud' in result['jwt']:
             assert result['jwt']['aud'] is not None
+
+    def test_build_opa_input_with_agent_context(self):
+        """Test building OPA input with agent context data."""
+        from service.authorizationService import map_jwt_claims, build_opa_input
+
+        jwt_payload = {
+            "azp": "canvas-web-core",
+            "aud": "canvas-backend-core",
+            "iss": "https://test.com/realms/tenant_a",
+            "region": "us-east-1",
+            "preferred_username": "admin_role_user",
+            "resource_access": {
+                "canvas-web-core": {"roles": ["admin"]}
+            }
+        }
+
+        request_data = {
+            "data": {
+                "region": "us-east-1",
+                "agent": {
+                    "agent_id": "canvas-design-assistant",
+                    "tools": ["tool-image-gen", "tool-color-palette"],
+                    "connectors": ["connector-asset-store"]
+                }
+            }
+        }
+
+        headers = {"x-trace-id": "trace-123", "x-request-id": "req-456"}
+
+        mapped = map_jwt_claims(jwt_payload)
+        result = build_opa_input(mapped, request_data, headers)
+
+        assert 'agent' in result
+        assert result['agent']['agent_id'] == 'canvas-design-assistant'
+        assert result['agent']['tools'] == ['tool-image-gen', 'tool-color-palette']
+        assert result['agent']['connectors'] == ['connector-asset-store']
+        assert result['region'] == 'us-east-1'
+
+    def test_build_opa_input_with_connector_context(self):
+        """Test building OPA input with connector context data."""
+        from service.authorizationService import map_jwt_claims, build_opa_input
+
+        jwt_payload = {
+            "azp": "canvas-web-core",
+            "iss": "https://test.com/realms/tenant_a",
+            "preferred_username": "admin_role_user",
+            "resource_access": {
+                "canvas-web-core": {"roles": ["admin"]}
+            }
+        }
+
+        request_data = {
+            "data": {
+                "region": "us-east-1",
+                "connector": {
+                    "connector_id": "connector-asset-store",
+                    "action": "read"
+                },
+                "classification_context": {
+                    "data_class": "confidential"
+                }
+            }
+        }
+
+        headers = {"x-trace-id": "trace-123", "x-request-id": "req-456"}
+
+        mapped = map_jwt_claims(jwt_payload)
+        result = build_opa_input(mapped, request_data, headers)
+
+        assert 'connector' in result
+        assert result['connector']['connector_id'] == 'connector-asset-store'
+        assert result['connector']['action'] == 'read'
+        assert result['classification_context']['data_class'] == 'confidential'
+
+    def test_build_opa_input_with_tool_context(self):
+        """Test building OPA input with tool context data."""
+        from service.authorizationService import map_jwt_claims, build_opa_input
+
+        jwt_payload = {
+            "azp": "canvas-web-core",
+            "iss": "https://test.com/realms/tenant_a",
+            "preferred_username": "admin_role_user",
+            "resource_access": {
+                "canvas-web-core": {"roles": ["admin"]}
+            }
+        }
+
+        request_data = {
+            "data": {
+                "region": "us-east-1",
+                "tool": {
+                    "tool_id": "tool-image-gen",
+                    "action": "execute"
+                },
+                "classification_context": {
+                    "data_class": "public"
+                }
+            }
+        }
+
+        headers = {"x-trace-id": "trace-123", "x-request-id": "req-456"}
+
+        mapped = map_jwt_claims(jwt_payload)
+        result = build_opa_input(mapped, request_data, headers)
+
+        assert 'tool' in result
+        assert result['tool']['tool_id'] == 'tool-image-gen'
+        assert result['tool']['action'] == 'execute'
+
+    def test_build_opa_input_fallback_with_agent(self):
+        """Test fallback OPA input building includes agent context."""
+        from service.authorizationService import build_opa_input
+
+        mapped_claims = {
+            "tenant_id": "tenant_a",
+            "roles": ["admin"],
+            "azp": "canvas-web-core",
+            "sub": "user-123"
+        }
+
+        request_data = {
+            "data": {
+                "agent": {
+                    "agent_id": "canvas-design-assistant",
+                    "source_agent_id": "orchestrator",
+                    "tools": ["tool-a"],
+                    "connectors": ["conn-a"]
+                }
+            }
+        }
+
+        with patch('service.authorizationService.load_jwt_mapper', return_value=None):
+            result = build_opa_input(mapped_claims, request_data, {})
+
+        assert 'agent' in result
+        assert result['agent']['agent_id'] == 'canvas-design-assistant'
+        assert result['agent']['source_agent_id'] == 'orchestrator'
+        assert result['agent']['tools'] == ['tool-a']
+        assert result['agent']['connectors'] == ['conn-a']
+
+    def test_build_opa_input_fallback_with_connector(self):
+        """Test fallback OPA input building includes connector context."""
+        from service.authorizationService import build_opa_input
+
+        mapped_claims = {
+            "tenant_id": "tenant_a",
+            "roles": ["admin"],
+            "azp": "canvas-web-core",
+            "sub": "user-123"
+        }
+
+        request_data = {
+            "data": {
+                "connector": {
+                    "connector_id": "connector-asset-store",
+                    "action": "write"
+                }
+            }
+        }
+
+        with patch('service.authorizationService.load_jwt_mapper', return_value=None):
+            result = build_opa_input(mapped_claims, request_data, {})
+
+        assert 'connector' in result
+        assert result['connector']['connector_id'] == 'connector-asset-store'
+        assert result['connector']['action'] == 'write'
+
+    def test_build_opa_input_fallback_with_tool(self):
+        """Test fallback OPA input building includes tool context."""
+        from service.authorizationService import build_opa_input
+
+        mapped_claims = {
+            "tenant_id": "tenant_a",
+            "roles": ["admin"],
+            "azp": "canvas-web-core",
+            "sub": "user-123"
+        }
+
+        request_data = {
+            "data": {
+                "tool": {
+                    "tool_id": "tool-image-gen",
+                    "action": "execute"
+                }
+            }
+        }
+
+        with patch('service.authorizationService.load_jwt_mapper', return_value=None):
+            result = build_opa_input(mapped_claims, request_data, {})
+
+        assert 'tool' in result
+        assert result['tool']['tool_id'] == 'tool-image-gen'
+        assert result['tool']['action'] == 'execute'

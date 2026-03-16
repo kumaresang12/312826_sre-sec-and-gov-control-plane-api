@@ -184,6 +184,26 @@ def build_opa_input(mapped_claims: Dict[str, Any], request_data: Dict[str, Any],
                 "type": request_data.get("data", {}).get("graphql", {}).get("type"),
                 "operation": request_data.get("data", {}).get("graphql", {}).get("operation")
             }
+        if "agent" in request_data.get("data", {}):
+            agent_data = request_data["data"]["agent"]
+            result["agent"] = {
+                "agent_id": agent_data.get("agent_id"),
+                "source_agent_id": agent_data.get("source_agent_id"),
+                "tools": agent_data.get("tools"),
+                "connectors": agent_data.get("connectors")
+            }
+        if "connector" in request_data.get("data", {}):
+            conn_data = request_data["data"]["connector"]
+            result["connector"] = {
+                "connector_id": conn_data.get("connector_id"),
+                "action": conn_data.get("action")
+            }
+        if "tool" in request_data.get("data", {}):
+            tool_data = request_data["data"]["tool"]
+            result["tool"] = {
+                "tool_id": tool_data.get("tool_id"),
+                "action": tool_data.get("action")
+            }
         return result
     
     # Use template mapping
@@ -218,7 +238,12 @@ def build_opa_input(mapped_claims: Dict[str, Any], request_data: Dict[str, Any],
             return obj
     
     opa_input = replace_placeholders(template, mapped_claims, request_data, headers)
-    
+
+    # If request body includes region, let it override the JWT-based region
+    request_region = request_data.get("data", {}).get("region")
+    if isinstance(request_region, str) and request_region.strip():
+        opa_input["region"] = request_region
+
     # Remove None values and empty objects to keep OPA input clean
     def clean_none_values(obj):
         if isinstance(obj, dict):
@@ -265,6 +290,7 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
                     "message": f"JWT missing required claims: {', '.join(missing_claims)}",
                     "source": "jwt_validation"
                 }],
+                "waivers_applied": [],
                 "tenant_id": mapped_claims.get("tenant_id", "unknown"),
                 "policy_version": "v1.0.0",
                 "timestamp": timestamp
@@ -287,6 +313,7 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
                     "message": "Failed to evaluate authorization policy",
                     "source": "opa"
                 }],
+                "waivers_applied": [],
                 "tenant_id": mapped_claims.get("tenant_id", "unknown"),
                 "policy_version": "v1.0.0",
                 "timestamp": timestamp
@@ -295,7 +322,8 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
         # Format response
         decision = "allow" if result.get("decision") == "allow" else "deny"
         reasons = result.get("reasons", [])
-        
+        waivers_applied = result.get("waivers_applied", [])
+
         if decision == "deny":
             # Use reasons from OPA result if available
             if not reasons and "reasons" not in result:
@@ -304,10 +332,11 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
                     "message": "Access denied by policy",
                     "source": "policy"
                 })
-        
+
         return {
             "decision": decision,
             "reasons": reasons,
+            "waivers_applied": waivers_applied,
             "tenant_id": mapped_claims.get("tenant_id", "unknown"),
             "policy_version": result.get("policy_version", "v1.0.0"),
             "timestamp": result.get("timestamp", timestamp)
@@ -322,6 +351,7 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
                 "message": "Internal server error during authorization",
                 "source": "system"
             }],
+            "waivers_applied": [],
             "tenant_id": "unknown",
             "policy_version": "v1.0.0",
             "timestamp": timestamp

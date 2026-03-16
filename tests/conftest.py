@@ -121,6 +121,7 @@ def sample_opa_response() -> Dict[str, Any]:
     return {
         "decision": "allow",
         "reasons": [],
+        "waivers_applied": [],
         "tenant_id": "tenant_a",
         "policy_version": "v1.0.0",
         "timestamp": 1738604399000000000
