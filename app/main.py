@@ -187,51 +187,192 @@ def evaluate_authorization(
     response.headers["x-trace-id"] = x_trace_id
     response.headers["x-request-id"] = x_request_id
     
-    # Validate that either api or graphql is present
-    if not auth_request.data:
+    # Validate that data is present and not empty
+    if auth_request.data is None:
         raise HTTPException(
             status_code=400,
             detail="Missing required field: data"
         )
-    
+
     has_api = "api" in auth_request.data
     has_graphql = "graphql" in auth_request.data
-    
-    if not has_api and not has_graphql:
+    has_agent = "agent" in auth_request.data
+    has_connector = "connector" in auth_request.data
+    has_tool = "tool" in auth_request.data
+
+    # At least one request context must be provided
+    if not any([has_api, has_graphql, has_agent, has_connector, has_tool]):
         raise HTTPException(
             status_code=400,
-            detail="Missing required field: either data.api or data.graphql must be provided"
+            detail="Missing required field: at least one of data.api, data.graphql, data.agent, data.connector, or data.tool must be provided"
         )
-    
+
+    # Validate region if present (string type)
+    if "region" in auth_request.data:
+        region_val = auth_request.data["region"]
+        if not isinstance(region_val, str) or not region_val.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid value: data.region must be a non-empty string"
+            )
+
     # Validate API request if present
     if has_api:
         api_data = auth_request.data["api"]
+        if not isinstance(api_data, dict):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid format: data.api must be an object"
+            )
         if "uri" not in api_data or "verb" not in api_data:
             raise HTTPException(
                 status_code=400,
                 detail="Missing required fields: data.api.uri and data.api.verb"
             )
-        
+        uri = api_data.get("uri", "")
+        if not isinstance(uri, str) or not uri.startswith("/"):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid value: data.api.uri must be a string starting with '/'"
+            )
         if api_data["verb"] not in ["GET", "POST", "PUT", "DELETE", "PATCH"]:
             raise HTTPException(
                 status_code=400,
                 detail="Invalid HTTP verb. Must be one of: GET, POST, PUT, DELETE, PATCH"
             )
-    
+
     # Validate GraphQL request if present
     if has_graphql:
         graphql_data = auth_request.data["graphql"]
+        if not isinstance(graphql_data, dict):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid format: data.graphql must be an object"
+            )
         if "type" not in graphql_data or "operation" not in graphql_data:
             raise HTTPException(
                 status_code=400,
                 detail="Missing required fields: data.graphql.type and data.graphql.operation"
             )
-        
         if graphql_data["type"] not in ["query", "mutation", "subscription"]:
             raise HTTPException(
                 status_code=400,
                 detail="Invalid GraphQL type. Must be one of: query, mutation, subscription"
             )
+        if not isinstance(graphql_data["operation"], str) or not graphql_data["operation"].strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid value: data.graphql.operation must be a non-empty string"
+            )
+
+    # Validate agent context if present
+    if has_agent:
+        agent_data = auth_request.data["agent"]
+        if not isinstance(agent_data, dict):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid format: data.agent must be an object"
+            )
+        if "agent_id" not in agent_data or not isinstance(agent_data["agent_id"], str) or not agent_data["agent_id"].strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Missing required field: data.agent.agent_id is required when agent context is provided"
+            )
+        if "source_agent_id" in agent_data:
+            if not isinstance(agent_data["source_agent_id"], str) or not agent_data["source_agent_id"].strip():
+                raise HTTPException(
+                    status_code=400,
+                    detail="Invalid value: data.agent.source_agent_id must be a non-empty string"
+                )
+        if "tools" in agent_data:
+            if not isinstance(agent_data["tools"], list):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Invalid format: data.agent.tools must be an array"
+                )
+            if any(not isinstance(t, str) or not t.strip() for t in agent_data["tools"]):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Invalid format: data.agent.tools items must be non-empty strings"
+                )
+        if "connectors" in agent_data:
+            if not isinstance(agent_data["connectors"], list):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Invalid format: data.agent.connectors must be an array"
+                )
+            if any(not isinstance(c, str) or not c.strip() for c in agent_data["connectors"]):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Invalid format: data.agent.connectors items must be non-empty strings"
+                )
+
+    # Validate connector context if present
+    if has_connector:
+        connector_data = auth_request.data["connector"]
+        if not isinstance(connector_data, dict):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid format: data.connector must be an object"
+            )
+        if "connector_id" not in connector_data or not isinstance(connector_data["connector_id"], str) or not connector_data["connector_id"].strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Missing required field: data.connector.connector_id is required when connector context is provided"
+            )
+        if "action" in connector_data and connector_data["action"] not in ["read", "write", "execute"]:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid action: data.connector.action must be one of: read, write, execute"
+            )
+
+    # Validate tool context if present
+    if has_tool:
+        tool_data = auth_request.data["tool"]
+        if not isinstance(tool_data, dict):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid format: data.tool must be an object"
+            )
+        if "tool_id" not in tool_data or not isinstance(tool_data["tool_id"], str) or not tool_data["tool_id"].strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Missing required field: data.tool.tool_id is required when tool context is provided"
+            )
+        if "action" in tool_data and tool_data["action"] not in ["read", "write", "execute"]:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid action: data.tool.action must be one of: read, write, execute"
+            )
+
+    # Validate classification_context if present
+    if "classification_context" in auth_request.data:
+        class_ctx = auth_request.data["classification_context"]
+        if not isinstance(class_ctx, dict):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid format: data.classification_context must be an object"
+            )
+        if "data_class" in class_ctx and class_ctx["data_class"] not in ["public", "confidential", "restricted"]:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid data classification: data.classification_context.data_class must be one of: public, confidential, restricted"
+            )
+
+    # Validate resource if present
+    if "resource" in auth_request.data:
+        resource_data = auth_request.data["resource"]
+        if not isinstance(resource_data, dict):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid format: data.resource must be an object"
+            )
+        if "target_region" in resource_data:
+            if not isinstance(resource_data["target_region"], str) or not resource_data["target_region"].strip():
+                raise HTTPException(
+                    status_code=400,
+                    detail="Invalid value: data.resource.target_region must be a non-empty string"
+                )
     
     # Build headers dict for trace context
     headers = {

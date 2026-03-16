@@ -1,0 +1,55 @@
+meta {
+  name: TC-API-409-AgentMissingAgentId
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{security_governance_api_url}}
+  body: json
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+body:json {
+  {
+    "data": {
+      "agent": {
+        "tools": ["tool-image-gen"]
+      }
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  const result = res.getBody();
+  
+  expect(res.status).to.equal(400);
+  expect(result.error).to.equal("BAD_REQUEST");
+  expect(result.message).to.include("agent_id");
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
