@@ -57,8 +57,7 @@ JWT_MAPPER = {
     "requiredClaims": [
         "roles",
         "azp",
-        "iss",
-        "region"
+        "iss"
     ],
     "defaultValues": {
         "tenant_id": "unknown"
@@ -78,6 +77,20 @@ JWT_MAPPER = {
             "graphql": {
                 "type": "{{request.data.graphql.type}}",
                 "operation": "{{request.data.graphql.operation}}"
+            },
+            "agent": {
+                "agent_id": "{{request.data.agent.agent_id}}",
+                "source_agent_id": "{{request.data.agent.source_agent_id}}",
+                "tools": "{{request.data.agent.tools}}",
+                "connectors": "{{request.data.agent.connectors}}"
+            },
+            "connector": {
+                "connector_id": "{{request.data.connector.connector_id}}",
+                "action": "{{request.data.connector.action}}"
+            },
+            "tool": {
+                "tool_id": "{{request.data.tool.tool_id}}",
+                "action": "{{request.data.tool.action}}"
             },
             "classification_context": "{{request.data.classification_context}}",
             "resource": "{{request.data.resource}}",

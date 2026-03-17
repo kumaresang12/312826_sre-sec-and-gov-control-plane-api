@@ -133,7 +133,10 @@ class TestConfig:
         assert 'roles' in required
         assert 'azp' in required
         assert 'iss' in required
-        assert 'region' in required
+        # 'region' is no longer required — it is provided via data.region in the
+        # request body for agent/connector/tool access, and optionally via JWT
+        # claim for API/GraphQL requests using hardcoded Keycloak client mappers.
+        assert 'region' not in required
         # Note: 'aud' is optional, not in requiredClaims
     
     def test_get_jwt_mapper_default_values(self):
@@ -157,6 +160,9 @@ class TestConfig:
         assert 'tenant_id' in opa_mapping['input']
         assert 'identity' in opa_mapping['input']
         assert 'api' in opa_mapping['input']
+        assert 'agent' in opa_mapping['input']
+        assert 'connector' in opa_mapping['input']
+        assert 'tool' in opa_mapping['input']
     
     def test_extract_dynamic_roles_from_azp_client(self):
         """Test extracting roles from azp-based client."""
