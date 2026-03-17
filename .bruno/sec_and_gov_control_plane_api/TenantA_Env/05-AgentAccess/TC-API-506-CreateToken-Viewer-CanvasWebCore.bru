@@ -19,12 +19,12 @@ body:form-urlencoded {
 }
 
 tests {
-  const body = res.getBody();
-
-  if (body.access_token) {
+  test("should return HTTP 200", function() {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("response should contain access_token", function() {
+    const body = res.getBody();
+    expect(body.access_token).to.be.a("string").and.not.be.empty;
     bru.setEnvVar("user_token", body.access_token);
-    console.log("Viewer canvas-web-core token saved");
-  } else {
-    console.log("No access token found in response");
-  }
+  });
 }

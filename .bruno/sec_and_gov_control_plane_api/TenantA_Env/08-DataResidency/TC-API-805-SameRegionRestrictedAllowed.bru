@@ -50,11 +50,12 @@ script:pre-request {
 }
 
 tests {
-  const result = res.getBody().result;
-
-  expect(res.getStatus()).to.equal(200);
-  expect(result.decision).to.equal("allow");
-  expect(result.reasons).to.deep.equal([]);
+  test("should return HTTP 200 allow", function() {
+    expect(res.getStatus()).to.equal(200);
+    const result = res.getBody().result;
+    expect(result.decision).to.equal("allow");
+    expect(result.reasons).to.deep.equal([]);
+  });
 }
 
 settings {
