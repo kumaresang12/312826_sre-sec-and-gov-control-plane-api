@@ -1,4 +1,5 @@
 from fastapi import FastAPI, Depends, HTTPException, Request, Header, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
@@ -50,6 +51,22 @@ async def custom_http_exception_handler(request: Request, exc: HTTPException):
     return JSONResponse(
         status_code=exc.status_code,
         content={"detail": exc.detail}
+    )
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    """Map Pydantic 422 validation errors to 400 BAD_REQUEST per API spec."""
+    message = "; ".join(
+        ".".join(str(l) for l in e["loc"]) + ": " + e["msg"]
+        for e in exc.errors()
+    )
+    return JSONResponse(
+        status_code=400,
+        content={
+            "error": "BAD_REQUEST",
+            "message": message,
+            "timestamp": int(time.time_ns())
+        }
     )
 
 def setup_app():
@@ -187,13 +204,6 @@ def evaluate_authorization(
     response.headers["x-trace-id"] = x_trace_id
     response.headers["x-request-id"] = x_request_id
     
-    # Validate that data is present and not empty
-    if auth_request.data is None:
-        raise HTTPException(
-            status_code=400,
-            detail="Missing required field: data"
-        )
-
     has_api = "api" in auth_request.data
     has_graphql = "graphql" in auth_request.data
     has_agent = "agent" in auth_request.data

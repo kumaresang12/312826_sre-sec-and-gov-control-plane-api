@@ -389,7 +389,7 @@ class TestInputValidation:
                 'opa': {'url': 'http://opa:8181', 'authzPolicy': '/v1/data/authz/decision'}
             }
             from app.main import app
-            return TestClient(app)
+            yield TestClient(app)
 
     @pytest.fixture
     def valid_token(self):

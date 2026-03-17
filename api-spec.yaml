@@ -400,7 +400,7 @@ paths:
                     result:
                       decision: "deny"
                       reasons:
-                        - code: "AGENT_CLIENT_NOT_AUTHORIZED"
+                        - code: "AGENT_INVALID_CLIENT"
                           message: "Client 'canvas-web-core' is not authorized to access agent 'canvas-design-assistant'"
                           source: "agent_access"
                           agent_id: "canvas-design-assistant"
@@ -415,7 +415,7 @@ paths:
                     result:
                       decision: "deny"
                       reasons:
-                        - code: "AGENT_TOOL_DENIED"
+                        - code: "AGENT_TOOL_ACCESS_DENIED"
                           message: "Tool 'tool-data-exporter' is not in the allowed tools list for agent 'canvas-design-assistant'"
                           source: "agent_access"
                           agent_id: "canvas-design-assistant"
@@ -779,6 +779,7 @@ components:
             - INVALID_AZP
             - INVALID_AUDIENCE
             - BACKEND_CLIENT_MISSING_AUDIENCE
+            - JWT_VALIDATION_FAILED
             # API
             - MISSING_API_URI
             - MISSING_API_ACTION
@@ -793,12 +794,12 @@ components:
             - AGENT_DISABLED
             - AGENT_JWT_REQUIRED
             - AGENT_AZP_REQUIRED
-            - AGENT_CLIENT_NOT_AUTHORIZED
+            - AGENT_INVALID_CLIENT
             # Agent — policy
-            - CALLING_AGENT_DENIED
-            - AGENT_ROLE_DENIED
-            - AGENT_TOOL_DENIED
-            - AGENT_CONNECTOR_DENIED
+            - CALLING_AGENT_NOT_ALLOWED
+            - AGENT_ROLE_ACCESS_DENIED
+            - AGENT_TOOL_ACCESS_DENIED
+            - AGENT_CONNECTOR_ACCESS_DENIED
             # Connector — gate
             - CONNECTOR_ID_REQUIRED
             - CONNECTOR_NOT_FOUND
