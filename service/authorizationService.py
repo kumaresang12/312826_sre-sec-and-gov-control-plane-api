@@ -243,11 +243,6 @@ def build_opa_input(mapped_claims: Dict[str, Any], request_data: Dict[str, Any],
     
     opa_input = replace_placeholders(template, mapped_claims, request_data, headers)
 
-    # If request body includes region, let it override the JWT-based region
-    request_region = request_data.get("data", {}).get("region")
-    if isinstance(request_region, str) and request_region.strip():
-        opa_input["region"] = request_region
-
     # Remove None values and empty objects to keep OPA input clean
     def clean_none_values(obj):
         if isinstance(obj, dict):

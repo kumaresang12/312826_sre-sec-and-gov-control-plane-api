@@ -169,7 +169,6 @@ paths:
                 summary: AI agent access with tool and connector scope
                 value:
                   data:
-                    region: "us-east-1"
                     agent:
                       agent_id: "canvas-design-assistant"
                       tools: ["tool-image-gen", "tool-color-palette"]
@@ -179,7 +178,6 @@ paths:
                 summary: Agent-to-agent call (source_agent_id present)
                 value:
                   data:
-                    region: "us-east-1"
                     agent:
                       agent_id: "canvas-design-assistant"
                       source_agent_id: "research-orchestrator"
@@ -190,7 +188,6 @@ paths:
                 summary: Data connector access with classification context
                 value:
                   data:
-                    region: "us-east-1"
                     connector:
                       connector_id: "connector-asset-store"
                       action: "read"
@@ -201,7 +198,6 @@ paths:
                 summary: Connector access where a waiver overrides a classification denial
                 value:
                   data:
-                    region: "us-east-1"
                     connector:
                       connector_id: "connector-restricted-source"
                       action: "read"
@@ -212,7 +208,6 @@ paths:
                 summary: Tool access with action and classification context
                 value:
                   data:
-                    region: "us-east-1"
                     tool:
                       tool_id: "tool-image-gen"
                       action: "execute"
@@ -558,21 +553,14 @@ components:
       required:
         - data
       description: |
-        Authorization request body. The `tenant_id`, `roles`, `azp`, and `aud` are
-        extracted server-side from the Bearer JWT; they are not required in the body.
+        Authorization request body. The `tenant_id`, `roles`, `azp`, `aud`, and `region`
+        are all extracted server-side from the Bearer JWT; they are not required in the body.
         Include only the context keys relevant to your request — any omitted module
         is skipped (pass-through semantics).
       properties:
         data:
           type: object
           properties:
-            region:
-              type: string
-              description: |
-                Deployment region of the caller. Required when using connector, tool,
-                or data residency checks.
-              example: "us-east-1"
-
             api:
               type: object
               description: REST API request details. Activates api_access and jwt_validation modules.

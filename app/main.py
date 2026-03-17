@@ -217,15 +217,6 @@ def evaluate_authorization(
             detail="Missing required field: at least one of data.api, data.graphql, data.agent, data.connector, or data.tool must be provided"
         )
 
-    # Validate region if present (string type)
-    if "region" in auth_request.data:
-        region_val = auth_request.data["region"]
-        if not isinstance(region_val, str) or not region_val.strip():
-            raise HTTPException(
-                status_code=400,
-                detail="Invalid value: data.region must be a non-empty string"
-            )
-
     # Validate API request if present
     if has_api:
         api_data = auth_request.data["api"]

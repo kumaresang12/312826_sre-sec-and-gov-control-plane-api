@@ -702,29 +702,6 @@ class TestInputValidation:
         assert "waivers_applied" in result
         assert isinstance(result["waivers_applied"], list)
 
-    # ── Region validation ────────────────────────────────────────────────────
-
-    def test_region_non_string_returns_400(self, client, valid_token, trace_headers, authed_decode):
-        """data.region as non-string → 400."""
-        body = {"data": {"api": {"uri": "/api/v1/users", "verb": "GET"}, "region": 123}}
-        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
-        assert resp.status_code == 400
-        assert "region" in resp.json()["message"]
-
-    def test_region_empty_string_returns_400(self, client, valid_token, trace_headers, authed_decode):
-        """data.region as empty string → 400."""
-        body = {"data": {"api": {"uri": "/api/v1/users", "verb": "GET"}, "region": ""}}
-        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
-        assert resp.status_code == 400
-        assert "region" in resp.json()["message"]
-
-    def test_region_whitespace_only_returns_400(self, client, valid_token, trace_headers, authed_decode):
-        """data.region as whitespace-only string → 400."""
-        body = {"data": {"api": {"uri": "/api/v1/users", "verb": "GET"}, "region": "   "}}
-        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
-        assert resp.status_code == 400
-        assert "region" in resp.json()["message"]
-
     # ── Resource validation ──────────────────────────────────────────────────
 
     def test_resource_non_object_returns_400(self, client, valid_token, trace_headers, authed_decode):
