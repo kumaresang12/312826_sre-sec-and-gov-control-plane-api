@@ -22,7 +22,6 @@ auth:bearer {
 body:json {
   {
     "data": {
-      "region": "us-east-1",
       "agent": {
         "agent_id": "canvas-design-assistant"
       }
@@ -38,7 +37,7 @@ script:pre-request {
       return v.toString(16);
     });
   }
-
+  
   bru.setEnvVar("generated_uuid", uuidv4());
 }
 
