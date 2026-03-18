@@ -783,7 +783,8 @@ components:
             - AGENT_JWT_REQUIRED
             - AGENT_AZP_REQUIRED
             - AGENT_INVALID_CLIENT
-            # Agent — policy
+            # Agent — policy (waiverable)
+            - AGENT_REGION_DENIED
             - CALLING_AGENT_NOT_ALLOWED
             - AGENT_ROLE_ACCESS_DENIED
             - AGENT_TOOL_ACCESS_DENIED
@@ -906,7 +907,7 @@ components:
         policy:
           type: string
           description: Policy module where the waiver was applied
-          enum: [connector_access, tool_access]
+          enum: [connector_access, tool_access, agent_access]
           example: "connector_access"
 
         waiver_id:
