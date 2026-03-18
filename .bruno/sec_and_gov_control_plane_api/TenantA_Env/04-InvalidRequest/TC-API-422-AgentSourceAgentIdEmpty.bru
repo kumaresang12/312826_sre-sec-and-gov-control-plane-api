@@ -1,7 +1,7 @@
 meta {
-  name: TC-API-415-RegionEmptyString
+  name: TC-API-422-AgentSourceAgentIdEmpty
   type: http
-  seq: 15
+  seq: 22
 }
 
 post {
@@ -22,11 +22,10 @@ auth:bearer {
 body:json {
   {
     "data": {
-      "api": {
-        "uri": "/api/v1/users",
-        "verb": "GET"
-      },
-      "region": ""
+      "agent": {
+        "agent_id": "canvas-design-assistant",
+        "source_agent_id": ""
+      }
     }
   }
 }
@@ -44,11 +43,11 @@ script:pre-request {
 }
 
 tests {
-  test("should return HTTP 400 BAD_REQUEST empty region", function() {
+  test("should return HTTP 400 BAD_REQUEST empty source_agent_id", function() {
     expect(res.getStatus()).to.equal(400);
     const body = res.getBody();
     expect(body.error).to.equal("BAD_REQUEST");
-    expect(body.message).to.include("region");
+    expect(body.message).to.include("source_agent_id");
   });
 }
 

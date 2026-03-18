@@ -22,7 +22,6 @@ auth:bearer {
 body:json {
   {
     "data": {
-      "region": "us-west-2",
       "api": {
         "uri": "/api/v1/marketplace/products/list",
         "verb": "GET"
@@ -42,7 +41,7 @@ script:pre-request {
       return v.toString(16);
     });
   }
-
+  
   bru.setEnvVar("generated_uuid", uuidv4());
 }
 

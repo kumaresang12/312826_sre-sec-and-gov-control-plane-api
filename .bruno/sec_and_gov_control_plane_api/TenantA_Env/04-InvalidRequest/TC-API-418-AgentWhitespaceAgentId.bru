@@ -1,7 +1,7 @@
 meta {
-  name: TC-API-420-AgentToolsNonStringItem
+  name: TC-API-418-AgentWhitespaceAgentId
   type: http
-  seq: 20
+  seq: 18
 }
 
 post {
@@ -23,8 +23,7 @@ body:json {
   {
     "data": {
       "agent": {
-        "agent_id": "canvas-design-assistant",
-        "tools": ["tool-image-gen", 123]
+        "agent_id": "   "
       }
     }
   }
@@ -43,11 +42,11 @@ script:pre-request {
 }
 
 tests {
-  test("should return HTTP 400 BAD_REQUEST tools non-string item", function() {
+  test("should return HTTP 400 BAD_REQUEST whitespace agent_id", function() {
     expect(res.getStatus()).to.equal(400);
     const body = res.getBody();
     expect(body.error).to.equal("BAD_REQUEST");
-    expect(body.message).to.include("tools");
+    expect(body.message).to.include("agent_id");
   });
 }
 
