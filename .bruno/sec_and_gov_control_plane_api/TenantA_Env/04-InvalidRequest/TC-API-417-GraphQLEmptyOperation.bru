@@ -1,7 +1,7 @@
 meta {
-  name: TC-API-419-AgentWhitespaceAgentId
+  name: TC-API-417-GraphQLEmptyOperation
   type: http
-  seq: 19
+  seq: 17
 }
 
 post {
@@ -22,8 +22,9 @@ auth:bearer {
 body:json {
   {
     "data": {
-      "agent": {
-        "agent_id": "   "
+      "graphql": {
+        "type": "query",
+        "operation": ""
       }
     }
   }
@@ -42,11 +43,11 @@ script:pre-request {
 }
 
 tests {
-  test("should return HTTP 400 BAD_REQUEST whitespace agent_id", function() {
+  test("should return HTTP 400 BAD_REQUEST empty graphql operation", function() {
     expect(res.getStatus()).to.equal(400);
     const body = res.getBody();
     expect(body.error).to.equal("BAD_REQUEST");
-    expect(body.message).to.include("agent_id");
+    expect(body.message).to.include("operation");
   });
 }
 
