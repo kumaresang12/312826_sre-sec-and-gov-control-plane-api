@@ -8,6 +8,7 @@ A JWT-based authorization API that evaluates access decisions using configurable
 - **OPA Policy Evaluation**: Authorization decisions via Open Policy Agent
 - **Health Monitoring**: Service health check with dependency status
 - **Security Headers**: Optional response security headers middleware
+- **Evidence Pack Streaming**: Stream evidence pack ZIP files to AWS S3 for compliance audits
 
 ## Quick Start
 
@@ -64,3 +65,55 @@ curl "http://localhost:8003/v1/policies/health"
 ### Keycloak Settings
 - `url`: Keycloak server URL
 - `realm`: Keycloak realm name
+
+## Evidence Pack Streaming
+
+This service includes functionality for streaming evidence pack ZIP files to AWS S3. Evidence packs contain compliance audit data organized by control sets and control IDs.
+
+**Supported Formats:**
+- **CSV**: Audit log exports for compliance verification
+- **JSON**: Machine-readable evidence for integration with external GRC tools  
+- **PDF**: Customer-facing compliance reports and documentation
+
+**Quick Example:**
+```python
+from app.config import get_config
+from data.storage.s3 import S3StorageAdapter
+
+config = get_config()
+storage = S3StorageAdapter(config["aws"]["s3"])
+
+# Upload CSV audit log
+url = storage.zipUploadStreaming(
+    pack_id="c8e6d9e4-d96c-4f11-95d0-366a3010d84c",
+    control_set_name="SOC",
+    control_id="AC-01",
+    file_name="audit_events.csv",
+    file_content=b"timestamp,user,action\n..."
+)
+
+# Upload JSON for GRC tools
+url = storage.zipUploadStreaming(
+    pack_id="c8e6d9e4-d96c-4f11-95d0-366a3010d84c",
+    control_set_name="SOC",
+    control_id="AC-01",
+    file_name="evidence.json",
+    file_content=b'{"type": "audit_event", "pattern": "policy.decision.made"}'
+)
+
+# Upload PDF compliance report
+url = storage.zipUploadStreaming(
+    pack_id="c8e6d9e4-d96c-4f11-95d0-366a3010d84c",
+    control_set_name="SOC",
+    control_id="AC-01",
+    file_name="report.pdf",
+    file_content=pdf_bytes
+)
+```
+
+📖 **[Complete Evidence Pack Streaming Documentation](docs/evidence-pack-streaming.md)**
+
+## Documentation
+
+- [Evidence Pack Streaming Guide](docs/evidence-pack-streaming.md) - Complete guide for S3 streaming
+- [Bruno Collection Local Testing](docs/bruno-collection-local-testing.md) - API testing guide

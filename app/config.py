@@ -37,6 +37,14 @@ CONFIG = {
                 "X-XSS-Protection": "1"
             }
         }
+    },
+    "aws": {
+        "s3": {
+            "bucketName": os.getenv("AWS_S3_BUCKET_NAME", "test-bucket"),
+            "region": os.getenv("AWS_REGION", "us-east-1"),
+            "accessKeyId": os.getenv("AWS_ACCESS_KEY_ID", ""),
+            "secretAccessKey": os.getenv("AWS_SECRET_ACCESS_KEY", "")
+        }
     }
 }
 
