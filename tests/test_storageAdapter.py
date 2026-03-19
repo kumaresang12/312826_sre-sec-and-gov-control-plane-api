@@ -13,7 +13,6 @@ class ConcreteStorageAdapter(StorageAdapter):
     Concrete implementation of StorageAdapter for testing.
     All methods raise NotImplementedError as expected for abstract methods.
     """
-
     @property
     def streaming(self) -> bool:
         return True
