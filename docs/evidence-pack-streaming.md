@@ -389,7 +389,7 @@ class StorageAdapter(ABC):
             FileNotFoundError: If ZIP or file doesn't exist
         """
 ```
-```
+
 
 ### S3StorageAdapter
 

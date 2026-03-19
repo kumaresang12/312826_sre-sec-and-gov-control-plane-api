@@ -19,16 +19,17 @@ def _sanitize_zip_path(file_path: str) -> str:
     """
     Sanitize and validate a file path for safe use in ZIP archives.
     
-    This prevents path traversal attacks (zip-slip) by:
+    This prevents path traversal and zip-slip attacks by:
     - Removing leading/trailing slashes and whitespace
     - Rejecting paths with '..' segments (path traversal)
     - Rejecting paths with '.' segments (current directory)
+    - Rejecting absolute paths (drive letters, UNC paths, colons)
     - Normalizing path separators to forward slashes
     - Rejecting empty paths and empty path components
     
-    Note: ZIP archive entry names are not filesystem paths, so we don't
-    check for "absolute" filesystem paths like C:\ or /tmp. We only validate
-    that the entry name is safe to extract.
+    Security: ZIP entry names are strings, but some unzip tools may interpret
+    Windows-style absolute paths (e.g., "C:/file.txt", "//server/share") as
+    filesystem paths, potentially extracting files outside the intended directory.
     
     Args:
         file_path: The file path to sanitize
@@ -42,14 +43,26 @@ def _sanitize_zip_path(file_path: str) -> str:
     if not file_path or not file_path.strip():
         raise ValueError("file_path cannot be empty")
     
-    # Remove leading/trailing whitespace and slashes
-    path = file_path.strip().strip('/')
+    # Remove leading/trailing whitespace
+    path = file_path.strip()
+    
+    # Normalize path separators to forward slash BEFORE stripping slashes
+    path = path.replace('\\', '/')
+    
+    # Remove leading/trailing slashes
+    path = path.strip('/')
     
     if not path:
         raise ValueError("file_path cannot be empty after normalization")
     
-    # Normalize path separators to forward slash
-    path = path.replace('\\', '/')
+    # Reject paths that could be interpreted as absolute on Windows
+    # Check for drive letters (C:, D:, etc.) and colons in general
+    if ':' in path:
+        raise ValueError(f"Absolute paths with drive letters or colons are not allowed: {file_path}")
+    
+    # Check for UNC paths (//server/share)
+    if path.startswith('//'):
+        raise ValueError(f"UNC paths (//server/share) are not allowed: {file_path}")
     
     # Split path and check each component
     components = path.split('/')
