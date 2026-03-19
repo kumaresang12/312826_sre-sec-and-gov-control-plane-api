@@ -39,11 +39,11 @@ Evidence packs are organized hierarchically with three supported formats:
 
 ```
 evidence-pack-{pack_id}.zip
-├── control-set-{control_set_name}_control-id-{control_id}/
+├── control-{control_id}/
 │   ├── audit_logs.csv              # Audit log exports
 │   ├── evidence_config.json        # GRC tool integration data
 │   └── compliance_report.pdf       # Customer-facing reports
-└── control-set-{control_set_name}_control-id-{another_control_id}/
+└── control-{another_control_id}/
     ├── event_logs.csv
     └── control_report.pdf
 ```
@@ -51,14 +51,14 @@ evidence-pack-{pack_id}.zip
 **Example Evidence Pack:**
 ```
 evidence-pack-2024-Q1-audit.zip
-├── control-set-SOC_control-id-AC-01/
+├── control-AC-01/
 │   ├── audit_events.csv                    # CSV: Audit log export
 │   ├── evidence_config.json                # JSON: GRC integration
 │   └── access_control_report.pdf           # PDF: Compliance report
-├── control-set-SOC_control-id-REC-02/
+├── control-REC-02/
 │   ├── recovery_audit.csv                  # CSV: Recovery events
 │   └── disaster_recovery_plan.pdf          # PDF: DR documentation
-└── control-set-PCI_control-id-DSS-01/
+└── control-DSS-01/
     ├── security_events.csv                 # CSV: Security audit logs
     ├── encryption_evidence.json            # JSON: Technical evidence
     └── pci_compliance_report.pdf           # PDF: PCI certification
@@ -125,9 +125,7 @@ csv_data = b"timestamp,user,action,resource,decision\n2024-03-18T10:15:30Z,user1
 
 url = storage.zipUploadStreaming(
     pack_id="2024-Q1-audit",
-    control_set_name="SOC",
-    control_id="AC-01",
-    file_name="audit_events.csv",
+    file_path="control-AC-01/audit_events.csv",
     file_content=csv_data
 )
 
@@ -152,9 +150,7 @@ json_bytes = json.dumps(evidence_config, indent=2).encode('utf-8')
 
 url = storage.zipUploadStreaming(
     pack_id="2024-Q1-audit",
-    control_set_name="SOC",
-    control_id="AC-01",
-    file_name="evidence_config.json",
+    file_path="control-AC-01/evidence_config.json",
     file_content=json_bytes
 )
 ```
@@ -177,9 +173,7 @@ pdf_bytes = pdf_buffer.getvalue()
 
 url = storage.zipUploadStreaming(
     pack_id="2024-Q1-audit",
-    control_set_name="SOC",
-    control_id="AC-01",
-    file_name="access_control_report.pdf",
+    file_path="control-AC-01/access_control_report.pdf",
     file_content=pdf_bytes
 )
 ```
@@ -193,9 +187,7 @@ pack_id = "2024-Q1-audit"
 # 1. CSV audit log
 storage.zipUploadStreaming(
     pack_id=pack_id,
-    control_set_name="SOC",
-    control_id="AC-01",
-    file_name="audit_events.csv",
+    file_path="control-AC-01/audit_events.csv",
     file_content=b"timestamp,user,action\n..."
 )
 
@@ -208,18 +200,14 @@ evidence_with_filter = {
 }
 storage.zipUploadStreaming(
     pack_id=pack_id,
-    control_set_name="SOC",
-    control_id="AC-01",
-    file_name="cross_region_denials.json",
+    file_path="control-AC-01/cross_region_denials.json",
     file_content=json.dumps(evidence_with_filter).encode('utf-8')
 )
 
 # 3. PDF compliance report
 storage.zipUploadStreaming(
     pack_id=pack_id,
-    control_set_name="SOC",
-    control_id="AC-01",
-    file_name="soc2_compliance.pdf",
+    file_path="control-AC-01/soc2_compliance.pdf",
     file_content=pdf_bytes
 )
 ```
@@ -230,9 +218,7 @@ storage.zipUploadStreaming(
 # Add files for different control
 url = storage.zipUploadStreaming(
     pack_id="2024-Q1-audit",
-    control_set_name="SOC",
-    control_id="REC-02",
-    file_name="recovery_audit.csv",
+    file_path="control-REC-02/recovery_audit.csv",
     file_content=b"timestamp,system,status\n2024-01-15,backup-1,success"
 )
 
@@ -246,9 +232,7 @@ print(f"File added to: {url}")
 # Add file from different control set to same pack
 url = storage.zipUploadStreaming(
     pack_id="2024-Q1-audit",
-    control_set_name="PCI",  # Different control set
-    control_id="DSS-01",
-    file_name="data_security_audit.csv",
+    file_path="control-DSS-01/data_security_audit.csv",
     file_content=b"timestamp,event,encrypted\n2024-01-15,access,true"
 )
 ```
@@ -266,9 +250,7 @@ import io
 # Download CSV audit log export
 csv_bytes = storage.zipDownloadStreaming(
     pack_id="2024-Q1-audit",
-    control_set_name="SOC",
-    control_id="AC-01",
-    file_name="audit_events.csv"
+    file_path="control-AC-01/audit_events.csv"
 )
 
 # Parse as CSV
@@ -288,9 +270,7 @@ import json
 # Download JSON evidence configuration
 json_bytes = storage.zipDownloadStreaming(
     pack_id="2024-Q1-audit",
-    control_set_name="SOC",
-    control_id="AC-01",
-    file_name="evidence_config.json"
+    file_path="control-AC-01/evidence_config.json"
 )
 
 # Parse and use in GRC tool integration
@@ -313,9 +293,7 @@ if 'filter' in evidence_data:
 # Download PDF compliance report for customer
 pdf_bytes = storage.zipDownloadStreaming(
     pack_id="2024-Q1-audit",
-    control_set_name="SOC",
-    control_id="AC-01",
-    file_name="access_control_report.pdf"
+    file_path="control-AC-01/access_control_report.pdf"
 )
 
 # Save for customer delivery
@@ -331,22 +309,23 @@ with open("SOC2_AC-01_Compliance_Report.pdf", "wb") as f:
 ```python
 # Download all evidence types for a control
 pack_id = "2024-Q1-audit"
-control_set = "SOC"
-control_id = "AC-01"
 
 # CSV audit logs
 csv_data = storage.zipDownloadStreaming(
-    pack_id, control_set, control_id, "audit_events.csv"
+    pack_id=pack_id,
+    file_path="control-AC-01/audit_events.csv"
 )
 
 # JSON evidence
 json_data = storage.zipDownloadStreaming(
-    pack_id, control_set, control_id, "evidence_config.json"
+    pack_id=pack_id,
+    file_path="control-AC-01/evidence_config.json"
 )
 
 # PDF report
 pdf_data = storage.zipDownloadStreaming(
-    pack_id, control_set, control_id, "compliance_report.pdf"
+    pack_id=pack_id,
+    file_path="control-AC-01/compliance_report.pdf"
 )
 
 # Process all formats
@@ -376,9 +355,7 @@ class StorageAdapter(ABC):
         
     def zipUploadStreaming(
         pack_id: str,
-        control_set_name: str,
-        control_id: str,
-        file_name: str,
+        file_path: str,
         file_content: bytes
     ) -> str:
         """
@@ -386,9 +363,8 @@ class StorageAdapter(ABC):
         
         Args:
             pack_id: Unique identifier for evidence pack
-            control_set_name: Control set (e.g., "SOC", "PCI", "HIPAA")
-            control_id: Control identifier (e.g., "AC-01", "REC-02")
-            file_name: Name of file to add (e.g., "audit.csv")
+            file_path: Full path of the file within the zip
+                      (e.g., "control-AC-01/audit.csv")
             file_content: Binary content of file
             
         Returns:
@@ -397,18 +373,14 @@ class StorageAdapter(ABC):
         
     def zipDownloadStreaming(
         pack_id: str,
-        control_set_name: str,
-        control_id: str,
-        file_name: str
+        file_path: str
     ) -> bytes:
         """
         Download specific file from ZIP archive.
         
         Args:
             pack_id: Unique identifier for evidence pack
-            control_set_name: Control set name
-            control_id: Control identifier
-            file_name: Name of file to extract
+            file_path: Full path of the file within the zip
             
         Returns:
             Binary content of the file
@@ -416,6 +388,7 @@ class StorageAdapter(ABC):
         Raises:
             FileNotFoundError: If ZIP or file doesn't exist
         """
+```
 ```
 
 ### S3StorageAdapter
@@ -507,9 +480,7 @@ def test_upload_and_download():
         # Mock S3 operations...
         url = adapter.zipUploadStreaming(
             pack_id="test-pack",
-            control_set_name="SOC",
-            control_id="AC-01",
-            file_name="test.csv",
+            file_path="control-AC-01/test.csv",
             file_content=b"test,data"
         )
         
@@ -572,15 +543,39 @@ The adapter pattern allows:
 - Testability through mocking
 - Configuration-driven storage selection
 
-### File Naming Convention
+### File Path Structure
 
-Format: `control-set-{control_set_name}_control-id-{control_id}/{file_name}`
+The `file_path` parameter gives you complete control over the internal structure of the ZIP archive. You can organize files however you prefer.
 
-**Benefits**:
-- Clear hierarchical structure
+**Recommended Format**: `control-{control_id}/{file_name}`
+
+**Example**:
+```python
+storage.zipUploadStreaming(
+    pack_id="2024-Q1-audit",
+    file_path="control-AC-01/audit_events.csv",
+    file_content=csv_data
+)
+```
+
+**Benefits of this structure**:
+- Clear hierarchical organization
 - Easy to navigate manually
 - Supports multiple control sets in one pack
 - Prevents file name conflicts
+- Consistent with compliance documentation standards
+
+**Alternative structures are also supported**:
+```python
+# Flat structure
+file_path="audit_events.csv"
+
+# Nested directories
+file_path="2024/Q1/control-AC-01/audit_events.csv"
+
+# Custom hierarchy
+file_path="compliance/soc2/access-control/logs.csv"
+```
 
 ## Troubleshooting
 

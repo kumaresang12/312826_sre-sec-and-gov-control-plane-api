@@ -358,7 +358,7 @@ class TestS3StorageAdapterZipUploadStreaming:
                 file_content=b"test"
             )
     
-    def test_upload_validates_control_id(self, adapter):
+    def test_upload_validates_file_path(self, adapter):
         """Test that upload validates file_path parameter."""
         with pytest.raises(ValueError, match="file_path is required"):
             adapter.zipUploadStreaming(
@@ -428,7 +428,7 @@ class TestS3StorageAdapterZipDownloadStreaming:
                 file_path="control-AC-01/test.csv"
             )
     
-    def test_download_validates_control_id(self, adapter):
+    def test_download_validates_file_path(self, adapter):
         """Test that download validates file_path parameter."""
         with pytest.raises(ValueError, match="file_path is required"):
             adapter.zipDownloadStreaming(

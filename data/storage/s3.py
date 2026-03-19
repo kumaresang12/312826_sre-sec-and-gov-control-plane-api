@@ -6,7 +6,6 @@ for streaming zip file operations.
 """
 import io
 import logging
-import os
 import zipfile
 from typing import Dict, Any
 import boto3

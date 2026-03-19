@@ -31,10 +31,6 @@ os.environ.setdefault("OPA_POLICY_VERSION", "v1.0.0")
 os.environ.setdefault("CORS_ORIGINS", '["http://localhost:3000", "http://127.0.0.1:3000"]')
 os.environ.setdefault("ENABLE_SECURITY_HEADERS", "true")
 
-# Update local development AWS S3 Bucket Configs
-os.environ.setdefault("AWS_S3_BUCKET_NAME", "<bucket_name>")
-os.environ.setdefault("AWS_REGION", "<region_name>")
-
 from app.main import app
 
 if __name__ == "__main__":

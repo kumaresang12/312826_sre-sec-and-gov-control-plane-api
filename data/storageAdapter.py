@@ -8,8 +8,6 @@ The adapter pattern allows for different storage backend implementations
 (S3, Azure Blob, GCS, etc.) while maintaining a consistent interface.
 """
 from abc import ABC, abstractmethod
-from typing import Optional
-
 
 class StorageAdapter(ABC):
     """

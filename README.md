@@ -86,27 +86,21 @@ storage = S3StorageAdapter(config["aws"]["s3"])
 # Upload CSV audit log
 url = storage.zipUploadStreaming(
     pack_id="c8e6d9e4-d96c-4f11-95d0-366a3010d84c",
-    control_set_name="SOC",
-    control_id="AC-01",
-    file_name="audit_events.csv",
+    file_path="control-AC-01/audit_events.csv",
     file_content=b"timestamp,user,action\n..."
 )
 
 # Upload JSON for GRC tools
 url = storage.zipUploadStreaming(
     pack_id="c8e6d9e4-d96c-4f11-95d0-366a3010d84c",
-    control_set_name="SOC",
-    control_id="AC-01",
-    file_name="evidence.json",
+    file_path="control-AC-01/evidence.json",
     file_content=b'{"type": "audit_event", "pattern": "policy.decision.made"}'
 )
 
 # Upload PDF compliance report
 url = storage.zipUploadStreaming(
     pack_id="c8e6d9e4-d96c-4f11-95d0-366a3010d84c",
-    control_set_name="SOC",
-    control_id="AC-01",
-    file_name="report.pdf",
+    file_path="control-AC-01/report.pdf",
     file_content=pdf_bytes
 )
 ```
