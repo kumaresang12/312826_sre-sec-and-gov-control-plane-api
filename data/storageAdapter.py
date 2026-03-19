@@ -44,27 +44,19 @@ class StorageAdapter(ABC):
     def zipUploadStreaming(
         self,
         pack_id: str,
-        control_set_name: str,
-        control_id: str,
-        file_name: str,
+        file_path: str,
         file_content: bytes
     ) -> str:
         """
         Upload a file to a zip archive using streaming.
         
         This method either creates a new zip file or appends to an existing one.
-        Supports PDF (compliance reports), CSV (audit log exports), and JSON (GRC integration).
-        The zip structure follows: evidence-pack-{pack_id}.zip containing
-        folders named: control-set-{control_set_name}_control-id-{control_id}/
+        The caller specifies the complete file path within the zip, providing
+        full control over the directory structure.
         
         Args:
             pack_id: Unique identifier for the evidence pack
-            control_set_name: Name of the control set (e.g., "SOC", "PCI")
-            control_id: Control identifier (e.g., "AC-01", "REC-02")
-            file_name: Name of the file to add:
-                      - "*.csv" for audit log exports
-                      - "*.json" for machine-readable GRC integration
-                      - "*.pdf" for customer-facing compliance reports
+            file_path: Full path of the file within the zip (e.g., "control-AC-01/audit.json")
             file_content: Binary content of the file
             
         Returns:
@@ -89,22 +81,18 @@ class StorageAdapter(ABC):
     def zipDownloadStreaming(
         self,
         pack_id: str,
-        control_set_name: str,
-        control_id: str,
-        file_name: str
+        file_path: str
     ) -> bytes:
         """
         Download a specific file from a zip archive using streaming.
         
-        This method extracts and returns a single file from the zip without
-        loading the entire archive into memory unnecessarily.
-        Supports PDF, CSV, and JSON formats.
+        This method extracts and returns a single file from the zip archive.
+        Note: Current implementations download the entire zip file into memory
+        before extracting the requested file.
         
         Args:
             pack_id: Unique identifier for the evidence pack
-            control_set_name: Name of the control set (e.g., "SOC", "PCI")
-            control_id: Control identifier (e.g., "AC-01", "REC-02")
-            file_name: Name of the file to extract (CSV, JSON, or PDF)
+            file_path: Full path of the file within the zip
             
         Returns:
             bytes: Binary content of the requested file

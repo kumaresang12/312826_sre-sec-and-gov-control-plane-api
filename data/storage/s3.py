@@ -6,13 +6,63 @@ for streaming zip file operations.
 """
 import io
 import logging
+import os
 import zipfile
-from typing import Optional, Dict, Any
+from typing import Dict, Any
 import boto3
 from botocore.exceptions import ClientError, NoCredentialsError
 from data.storageAdapter import StorageAdapter
 
 logger = logging.getLogger(__name__)
+
+
+def _sanitize_zip_path(file_path: str) -> str:
+    """
+    Sanitize and validate a file path for safe use in ZIP archives.
+    
+    This prevents path traversal attacks (zip-slip) by:
+    - Removing leading/trailing slashes and whitespace
+    - Rejecting paths with '..' segments (path traversal)
+    - Rejecting paths with '.' segments (current directory)
+    - Normalizing path separators to forward slashes
+    - Rejecting empty paths and empty path components
+    
+    Note: ZIP archive entry names are not filesystem paths, so we don't
+    check for "absolute" filesystem paths like C:\ or /tmp. We only validate
+    that the entry name is safe to extract.
+    
+    Args:
+        file_path: The file path to sanitize
+        
+    Returns:
+        str: The sanitized path
+        
+    Raises:
+        ValueError: If the path is invalid or unsafe
+    """
+    if not file_path or not file_path.strip():
+        raise ValueError("file_path cannot be empty")
+    
+    # Remove leading/trailing whitespace and slashes
+    path = file_path.strip().strip('/')
+    
+    if not path:
+        raise ValueError("file_path cannot be empty after normalization")
+    
+    # Normalize path separators to forward slash
+    path = path.replace('\\', '/')
+    
+    # Split path and check each component
+    components = path.split('/')
+    for component in components:
+        if not component or component.strip() == '':
+            raise ValueError(f"Empty path component in: {file_path}")
+        if component == '..':
+            raise ValueError(f"Path traversal (..) is not allowed: {file_path}")
+        if component == '.':
+            raise ValueError(f"Current directory (.) references are not allowed: {file_path}")
+    
+    return path
 
 
 class S3StorageAdapter(StorageAdapter):
@@ -99,38 +149,7 @@ class S3StorageAdapter(StorageAdapter):
         """
         return f"evidence-pack-{pack_id}.zip"
     
-    def _get_folder_path(self, control_set_name: str, control_id: str) -> str:
-        """
-        Generate the folder path within the zip file.
-        
-        Args:
-            control_set_name: Name of the control set (e.g., "SOC", "PCI")
-            control_id: Control identifier (e.g., "AC-01")
-            
-        Returns:
-            str: Folder path within the zip
-        """
-        return f"control-set-{control_set_name}_control-id-{control_id}/"
-    
-    def _get_file_path_in_zip(
-        self,
-        control_set_name: str,
-        control_id: str,
-        file_name: str
-    ) -> str:
-        """
-        Generate the full path for a file within the zip.
-        
-        Args:
-            control_set_name: Name of the control set
-            control_id: Control identifier
-            file_name: Name of the file
-            
-        Returns:
-            str: Full path of the file within the zip
-        """
-        folder = self._get_folder_path(control_set_name, control_id)
-        return f"{folder}{file_name}"
+
     
     def _zip_exists(self, zip_key: str) -> bool:
         """
@@ -185,10 +204,11 @@ class S3StorageAdapter(StorageAdapter):
         """
         try:
             zip_buffer.seek(0)
+            # Use the buffer directly instead of getvalue() to avoid extra memory copy
             self.s3_client.put_object(
                 Bucket=self.bucket_name,
                 Key=zip_key,
-                Body=zip_buffer.getvalue(),
+                Body=zip_buffer,
                 ContentType='application/zip'
             )
             logger.info(f"Uploaded zip file: {zip_key}")
@@ -198,18 +218,14 @@ class S3StorageAdapter(StorageAdapter):
     
     def _create_new_zip(
         self,
-        control_set_name: str,
-        control_id: str,
-        file_name: str,
+        file_path: str,
         file_content: bytes
     ) -> io.BytesIO:
         """
         Create a new zip file with a single file.
         
         Args:
-            control_set_name: Name of the control set
-            control_id: Control identifier
-            file_name: Name of the file to add
+            file_path: Full path of the file within the zip
             file_content: Binary content of the file
             
         Returns:
@@ -217,7 +233,6 @@ class S3StorageAdapter(StorageAdapter):
         """
         zip_buffer = io.BytesIO()
         with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
-            file_path = self._get_file_path_in_zip(control_set_name, control_id, file_name)
             zip_file.writestr(file_path, file_content)
             logger.info(f"Created new zip with file: {file_path}")
         return zip_buffer
@@ -225,23 +240,22 @@ class S3StorageAdapter(StorageAdapter):
     def _add_file_to_zip(
         self,
         existing_zip_buffer: io.BytesIO,
-        control_set_name: str,
-        control_id: str,
-        file_name: str,
+        file_path: str,
         file_content: bytes
-    ) -> io.BytesIO:
+    ) -> tuple[io.BytesIO, bool]:
         """
         Add a file to an existing zip file.
         
+        If the file already exists, it will NOT be replaced. The original zip
+        is returned unchanged and a warning is logged.
+        
         Args:
             existing_zip_buffer: Buffer containing the existing zip
-            control_set_name: Name of the control set
-            control_id: Control identifier
-            file_name: Name of the file to add
+            file_path: Full path of the file within the zip
             file_content: Binary content of the file
             
         Returns:
-            io.BytesIO: Buffer containing the updated zip file
+            tuple: (Buffer containing the zip file, whether file was added)
         """
         # Create a new zip buffer for the output
         new_zip_buffer = io.BytesIO()
@@ -249,57 +263,69 @@ class S3StorageAdapter(StorageAdapter):
         # Read existing zip and copy all files to new zip
         existing_zip_buffer.seek(0)
         with zipfile.ZipFile(existing_zip_buffer, 'r') as existing_zip:
+            existing_files = existing_zip.namelist()
+            
+            # Check if file already exists during the read
+            if file_path in existing_files:
+                logger.warning(
+                    f"File already exists in zip, skipping upload: {file_path}"
+                )
+                return existing_zip_buffer, False
+            
+            # File doesn't exist, create new zip with all files + new file
             with zipfile.ZipFile(new_zip_buffer, 'w', zipfile.ZIP_DEFLATED) as new_zip:
                 # Copy all existing files
-                for item in existing_zip.namelist():
+                for item in existing_files:
                     data = existing_zip.read(item)
                     new_zip.writestr(item, data)
                 
                 # Add the new file
-                file_path = self._get_file_path_in_zip(control_set_name, control_id, file_name)
                 new_zip.writestr(file_path, file_content)
-                logger.info(f"Added file to zip: {file_path}")
+                logger.info(f"Added new file to zip: {file_path}")
         
-        return new_zip_buffer
+        return new_zip_buffer, True
     
     def zipUploadStreaming(
         self,
         pack_id: str,
-        control_set_name: str,
-        control_id: str,
-        file_name: str,
+        file_path: str,
         file_content: bytes
     ) -> str:
         """
         Upload a file to a zip archive in S3 using streaming.
         
         This method either creates a new zip file or appends to an existing one.
-        Generates exportable representations in multiple formats:
-        - PDF: Customer-facing compliance reports
-        - CSV: Audit log exports
-        - JSON: Machine-readable integration with external GRC tools
+        The caller specifies the complete file path within the zip, providing
+        flexibility in organizing the evidence pack structure.
         
-        The implementation downloads the existing zip (if any), adds the new file,
-        and re-uploads the modified zip.
+        If a file with the same path already exists, it will NOT be overwritten.
+        A warning will be logged and the existing zip will remain unchanged.
         
         Examples:
-            # CSV audit log export
-            storage.zipUploadStreaming(..., file_name="audit_events.csv", 
-                                      file_content=b"timestamp,user,action\n...")
+            # Evidence with custom structure
+            storage.zipUploadStreaming(
+                pack_id="abc-123",
+                file_path="control-REC-01/audit_events.json",
+                file_content=b'{"timestamp": "2026-03-19", ...}'
+            )
             
-            # JSON for GRC tool integration
-            storage.zipUploadStreaming(..., file_name="evidence_config.json", 
-                                      file_content=b'{"type": "audit_event"}')
+            # Nested directory structure
+            storage.zipUploadStreaming(
+                pack_id="abc-123",
+                file_path="controls/AC-01/evidence/test_result.json",
+                file_content=b'{"test": "passed"}'
+            )
             
-            # PDF compliance report
-            storage.zipUploadStreaming(..., file_name="compliance_report.pdf", 
-                                      file_content=pdf_bytes)
+            # Simple flat structure
+            storage.zipUploadStreaming(
+                pack_id="abc-123",
+                file_path="compliance_report.pdf",
+                file_content=pdf_bytes
+            )
         
         Args:
             pack_id: Unique identifier for the evidence pack
-            control_set_name: Name of the control set (e.g., "SOC", "PCI")
-            control_id: Control identifier (e.g., "AC-01", "REC-02")
-            file_name: Name of the file to add (*.csv, *.json, or *.pdf)
+            file_path: Full path of the file within the zip (e.g., "control-AC-01/audit.json")
             file_content: Binary content of the file
             
         Returns:
@@ -312,82 +338,130 @@ class S3StorageAdapter(StorageAdapter):
         # Validate inputs
         if not pack_id:
             raise ValueError("pack_id is required")
-        if not control_set_name:
-            raise ValueError("control_set_name is required")
-        if not control_id:
-            raise ValueError("control_id is required")
-        if not file_name:
-            raise ValueError("file_name is required")
+        if not file_path:
+            raise ValueError("file_path is required")
         if not isinstance(file_content, bytes):
             raise ValueError("file_content must be bytes")
+        
+        # Sanitize and validate file path for security
+        file_path = _sanitize_zip_path(file_path)
         
         zip_key = self._get_zip_key(pack_id)
         
         try:
             # Check if zip already exists
             if self._zip_exists(zip_key):
-                logger.info(f"Zip file exists, appending to: {zip_key}")
+                logger.info(f"Zip file exists, adding/updating file: {zip_key}")
                 existing_zip = self._download_zip(zip_key)
-                zip_buffer = self._add_file_to_zip(
+                
+                zip_buffer, modified = self._add_file_to_zip(
                     existing_zip,
-                    control_set_name,
-                    control_id,
-                    file_name,
+                    file_path,
                     file_content
                 )
+                
+                # Upload modified zip
+                if modified:
+                    self._upload_zip(zip_key, zip_buffer)
             else:
                 logger.info(f"Creating new zip file: {zip_key}")
                 zip_buffer = self._create_new_zip(
-                    control_set_name,
-                    control_id,
-                    file_name,
+                    file_path,
                     file_content
                 )
-            
-            # Upload the zip file
-            self._upload_zip(zip_key, zip_buffer)
+                # Upload the new zip file
+                self._upload_zip(zip_key, zip_buffer)
             
             # Generate S3 URL
             s3_url = f"s3://{self.bucket_name}/{zip_key}"
             
-            logger.info(f"Successfully uploaded file to zip: {s3_url}")
+            logger.info(f"Successfully processed file for zip: {s3_url} (path: {file_path})")
             return s3_url
             
         except Exception as e:
-            logger.error(f"Failed to upload file to zip: {str(e)}")
+            logger.error(f"Failed to upload file '{file_path}' to zip: {str(e)}")
+            raise
+    
+    def listFilesInZip(self, pack_id: str) -> list:
+        """
+        List all files in a zip archive.
+        
+        This method downloads the zip and returns a list of all file paths
+        contained within it, keeping operations in memory.
+        
+        Example:
+            files = storage.listFilesInZip(pack_id="abc-123")
+            # Returns: ['control-AC-01/audit.json', 'control-AC-01/test.json', ...]
+            
+            # Then download specific files
+            for file_path in files:
+                content = storage.zipDownloadStreaming(pack_id="abc-123", file_path=file_path)
+        
+        Args:
+            pack_id: Unique identifier for the evidence pack
+            
+        Returns:
+            list: List of file paths in the zip
+            
+        Raises:
+            FileNotFoundError: If the zip does not exist
+            ClientError: If S3 operation fails
+        """
+        # Validate inputs
+        if not pack_id:
+            raise ValueError("pack_id is required")
+        
+        zip_key = self._get_zip_key(pack_id)
+        
+        try:
+            # Check if zip exists
+            if not self._zip_exists(zip_key):
+                raise FileNotFoundError(f"Zip file not found: {zip_key}")
+            
+            # Download the zip file
+            zip_buffer = self._download_zip(zip_key)
+            
+            # List all files
+            zip_buffer.seek(0)
+            with zipfile.ZipFile(zip_buffer, 'r') as zip_file:
+                file_list = zip_file.namelist()
+                logger.info(f"Listed {len(file_list)} files in zip: {zip_key}")
+                return file_list
+                
+        except FileNotFoundError:
+            raise
+        except Exception as e:
+            logger.error(f"Failed to list files in zip: {str(e)}")
             raise
     
     def zipDownloadStreaming(
         self,
         pack_id: str,
-        control_set_name: str,
-        control_id: str,
-        file_name: str
+        file_path: str
     ) -> bytes:
         """
-        Download a specific file from a zip archive in S3 using streaming.
+        Download a specific file from a zip archive in S3.
         
-        This method downloads the zip file and extracts only the requested file,
-        keeping operations in memory to avoid disk I/O.
-        Supports PDF, CSV, and JSON formats.
+        This method downloads the entire zip file into memory, then extracts
+        the requested file. All operations are performed in-memory to avoid disk I/O.
         
         Examples:
-            # CSV audit log
-            csv_bytes = storage.zipDownloadStreaming(..., file_name="audit_events.csv")
-            csv_text = csv_bytes.decode('utf-8')
-            
-            # JSON GRC data
-            json_bytes = storage.zipDownloadStreaming(..., file_name="evidence.json")
+            # Download evidence file
+            json_bytes = storage.zipDownloadStreaming(
+                pack_id="abc-123",
+                file_path="control-REC-01/audit_events.json"
+            )
             data = json.loads(json_bytes.decode('utf-8'))
             
-            # PDF compliance report
-            pdf_bytes = storage.zipDownloadStreaming(..., file_name="report.pdf")
+            # Download nested file
+            pdf_bytes = storage.zipDownloadStreaming(
+                pack_id="abc-123",
+                file_path="controls/AC-01/evidence/report.pdf"
+            )
         
         Args:
             pack_id: Unique identifier for the evidence pack
-            control_set_name: Name of the control set (e.g., "SOC", "PCI")
-            control_id: Control identifier (e.g., "AC-01", "REC-02")
-            file_name: Name of the file to extract (*.csv, *.json, or *.pdf)
+            file_path: Full path of the file within the zip
             
         Returns:
             bytes: Binary content of the requested file
@@ -400,12 +474,11 @@ class S3StorageAdapter(StorageAdapter):
         # Validate inputs
         if not pack_id:
             raise ValueError("pack_id is required")
-        if not control_set_name:
-            raise ValueError("control_set_name is required")
-        if not control_id:
-            raise ValueError("control_id is required")
-        if not file_name:
-            raise ValueError("file_name is required")
+        if not file_path:
+            raise ValueError("file_path is required")
+        
+        # Sanitize and validate file path for security
+        file_path = _sanitize_zip_path(file_path)
         
         zip_key = self._get_zip_key(pack_id)
         
@@ -418,8 +491,6 @@ class S3StorageAdapter(StorageAdapter):
             zip_buffer = self._download_zip(zip_key)
             
             # Extract the requested file
-            file_path = self._get_file_path_in_zip(control_set_name, control_id, file_name)
-            
             zip_buffer.seek(0)
             with zipfile.ZipFile(zip_buffer, 'r') as zip_file:
                 if file_path not in zip_file.namelist():
@@ -434,7 +505,7 @@ class S3StorageAdapter(StorageAdapter):
         except FileNotFoundError:
             raise
         except Exception as e:
-            logger.error(f"Failed to download file from zip: {str(e)}")
+            logger.error(f"Failed to download file '{file_path}' from zip: {str(e)}")
             raise
     
     def get_s3_url(self, pack_id: str) -> str:

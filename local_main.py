@@ -31,6 +31,10 @@ os.environ.setdefault("OPA_POLICY_VERSION", "v1.0.0")
 os.environ.setdefault("CORS_ORIGINS", '["http://localhost:3000", "http://127.0.0.1:3000"]')
 os.environ.setdefault("ENABLE_SECURITY_HEADERS", "true")
 
+# Update local development AWS S3 Bucket Configs
+os.environ.setdefault("AWS_S3_BUCKET_NAME", "<bucket_name>")
+os.environ.setdefault("AWS_REGION", "<region_name>")
+
 from app.main import app
 
 if __name__ == "__main__":
@@ -41,6 +45,8 @@ if __name__ == "__main__":
     print(f"OPA URL: {os.environ.get('OPA_URL')}")
     print(f"Keycloak: {os.environ.get('KEYCLOAK_URL')}")
     print(f"Log Level: {os.environ.get('LOG_LEVEL')}")
+    print(f"S3 Bucket: {os.environ.get('AWS_S3_BUCKET_NAME')}")
+    print(f"AWS Region: {os.environ.get('AWS_REGION')}")
     print("=" * 60)
     print("\nMake sure OPA port-forward is running:")
     print("  kubectl port-forward service/opa 8181:8181 -n opa")

@@ -7,9 +7,9 @@ and edge cases to achieve 80%+ code coverage.
 import io
 import zipfile
 import pytest
-from unittest.mock import Mock, patch, MagicMock
+from unittest.mock import Mock, patch
 from botocore.exceptions import ClientError, NoCredentialsError
-from data.storage.s3 import S3StorageAdapter
+from data.storage.s3 import S3StorageAdapter, _sanitize_zip_path
 
 
 class TestS3StorageAdapterInitialization:
@@ -89,6 +89,70 @@ class TestS3StorageAdapterNotImplementedMethods:
             adapter.zipDownload()
 
 
+class TestPathSanitization:
+    """Test suite for path sanitization function."""
+    
+    def test_sanitize_valid_simple_path(self):
+        """Test sanitizing a valid simple file path."""
+        result = _sanitize_zip_path("control-AC-01/test.csv")
+        assert result == "control-AC-01/test.csv"
+    
+    def test_sanitize_path_with_leading_slash(self):
+        """Test sanitizing path with leading slash."""
+        result = _sanitize_zip_path("/control-AC-01/test.csv")
+        assert result == "control-AC-01/test.csv"
+    
+    def test_sanitize_path_with_trailing_slash(self):
+        """Test sanitizing path with trailing slash."""
+        result = _sanitize_zip_path("control-AC-01/test.csv/")
+        assert result == "control-AC-01/test.csv"
+    
+    def test_sanitize_path_with_backslashes(self):
+        """Test sanitizing path with Windows-style backslashes."""
+        result = _sanitize_zip_path("control-AC-01\\test.csv")
+        assert result == "control-AC-01/test.csv"
+    
+    def test_sanitize_path_with_whitespace(self):
+        """Test sanitizing path with leading/trailing whitespace."""
+        result = _sanitize_zip_path("  control-AC-01/test.csv  ")
+        assert result == "control-AC-01/test.csv"
+    
+    def test_sanitize_rejects_empty_path(self):
+        """Test that empty path raises ValueError."""
+        with pytest.raises(ValueError, match="file_path cannot be empty"):
+            _sanitize_zip_path("")
+    
+    def test_sanitize_rejects_whitespace_only_path(self):
+        """Test that whitespace-only path raises ValueError."""
+        with pytest.raises(ValueError, match="file_path cannot be empty"):
+            _sanitize_zip_path("   ")
+    
+    def test_sanitize_rejects_path_traversal_dotdot(self):
+        """Test that path with .. is rejected."""
+        with pytest.raises(ValueError, match="Path traversal"):
+            _sanitize_zip_path("control-AC-01/../secret.csv")
+    
+    def test_sanitize_rejects_path_with_dot_component(self):
+        """Test that path with . component is rejected."""
+        with pytest.raises(ValueError, match="Current directory"):
+            _sanitize_zip_path("./control-AC-01/test.csv")
+    
+    def test_sanitize_rejects_empty_path_component(self):
+        """Test that path with empty component (double slash) is rejected."""
+        with pytest.raises(ValueError, match="Empty path component"):
+            _sanitize_zip_path("control-AC-01//test.csv")
+    
+    def test_sanitize_nested_path(self):
+        """Test sanitizing deeply nested path."""
+        result = _sanitize_zip_path("controls/AC-01/evidence/reports/audit.json")
+        assert result == "controls/AC-01/evidence/reports/audit.json"
+    
+    def test_sanitize_path_with_special_characters(self):
+        """Test sanitizing path with special characters."""
+        result = _sanitize_zip_path("control-AC-01/test-file_2024.csv")
+        assert result == "control-AC-01/test-file_2024.csv"
+
+
 class TestS3StorageAdapterHelperMethods:
     """Test suite for helper methods."""
     
@@ -103,16 +167,6 @@ class TestS3StorageAdapterHelperMethods:
         """Test zip key generation."""
         key = adapter._get_zip_key("pack123")
         assert key == "evidence-pack-pack123.zip"
-    
-    def test_get_folder_path(self, adapter):
-        """Test folder path generation."""
-        path = adapter._get_folder_path("SOC", "AC-01")
-        assert path == "control-set-SOC_control-id-AC-01/"
-    
-    def test_get_file_path_in_zip(self, adapter):
-        """Test file path generation within zip."""
-        path = adapter._get_file_path_in_zip("SOC", "AC-01", "test.csv")
-        assert path == "control-set-SOC_control-id-AC-01/test.csv"
     
     def test_zip_exists_returns_true(self, adapter):
         """Test that _zip_exists returns True when file exists."""
@@ -198,8 +252,9 @@ class TestS3StorageAdapterHelperMethods:
     def test_create_new_zip(self, adapter):
         """Test creating a new zip file with a single file."""
         file_content = b"test,data,here"
+        file_path = "control-AC-01/test.csv"
         
-        result = adapter._create_new_zip("SOC", "AC-01", "test.csv", file_content)
+        result = adapter._create_new_zip(file_path, file_content)
         
         assert isinstance(result, io.BytesIO)
         
@@ -208,7 +263,7 @@ class TestS3StorageAdapterHelperMethods:
         with zipfile.ZipFile(result, 'r') as zf:
             files = zf.namelist()
             assert len(files) == 1
-            assert "control-set-SOC_control-id-AC-01/test.csv" in files
+            assert file_path in files
             assert zf.read(files[0]) == file_content
     
     def test_add_file_to_zip(self, adapter):
@@ -216,29 +271,29 @@ class TestS3StorageAdapterHelperMethods:
         # Create an existing zip with one file
         existing_zip = io.BytesIO()
         with zipfile.ZipFile(existing_zip, 'w') as zf:
-            zf.writestr("control-set-SOC_control-id-AC-01/file1.csv", b"data1")
+            zf.writestr("control-AC-01/file1.csv", b"data1")
         
         # Add a new file
         new_file_content = b"data2"
-        result = adapter._add_file_to_zip(
+        new_file_path = "control-REC-02/file2.csv"
+        result, modified = adapter._add_file_to_zip(
             existing_zip,
-            "SOC",
-            "REC-02",
-            "file2.csv",
+            new_file_path,
             new_file_content
         )
         
         assert isinstance(result, io.BytesIO)
+        assert modified is True
         
         # Verify zip contents
         result.seek(0)
         with zipfile.ZipFile(result, 'r') as zf:
             files = zf.namelist()
             assert len(files) == 2
-            assert "control-set-SOC_control-id-AC-01/file1.csv" in files
-            assert "control-set-SOC_control-id-REC-02/file2.csv" in files
-            assert zf.read("control-set-SOC_control-id-AC-01/file1.csv") == b"data1"
-            assert zf.read("control-set-SOC_control-id-REC-02/file2.csv") == new_file_content
+            assert "control-AC-01/file1.csv" in files
+            assert new_file_path in files
+            assert zf.read("control-AC-01/file1.csv") == b"data1"
+            assert zf.read(new_file_path) == new_file_content
 
 
 class TestS3StorageAdapterZipUploadStreaming:
@@ -261,16 +316,14 @@ class TestS3StorageAdapterZipUploadStreaming:
         
         result = adapter.zipUploadStreaming(
             pack_id="pack123",
-            control_set_name="SOC",
-            control_id="AC-01",
-            file_name="test.csv",
+            file_path="control-AC-01/test.csv",
             file_content=b"test data"
         )
         
         assert result == "s3://test-bucket/evidence-pack-pack123.zip"
         adapter._zip_exists.assert_called_once()
         adapter._create_new_zip.assert_called_once_with(
-            "SOC", "AC-01", "test.csv", b"test data"
+            "control-AC-01/test.csv", b"test data"
         )
         adapter._upload_zip.assert_called_once()
     
@@ -279,14 +332,12 @@ class TestS3StorageAdapterZipUploadStreaming:
         existing_zip = io.BytesIO(b"existing zip")
         adapter._zip_exists = Mock(return_value=True)
         adapter._download_zip = Mock(return_value=existing_zip)
-        adapter._add_file_to_zip = Mock(return_value=io.BytesIO(b"updated zip"))
+        adapter._add_file_to_zip = Mock(return_value=(io.BytesIO(b"updated zip"), True))
         adapter._upload_zip = Mock()
         
         result = adapter.zipUploadStreaming(
             pack_id="pack123",
-            control_set_name="SOC",
-            control_id="REC-02",
-            file_name="test2.csv",
+            file_path="control-REC-02/test2.csv",
             file_content=b"test data 2"
         )
         
@@ -294,7 +345,7 @@ class TestS3StorageAdapterZipUploadStreaming:
         adapter._zip_exists.assert_called_once()
         adapter._download_zip.assert_called_once()
         adapter._add_file_to_zip.assert_called_once_with(
-            existing_zip, "SOC", "REC-02", "test2.csv", b"test data 2"
+            existing_zip, "control-REC-02/test2.csv", b"test data 2"
         )
         adapter._upload_zip.assert_called_once()
     
@@ -303,53 +354,26 @@ class TestS3StorageAdapterZipUploadStreaming:
         with pytest.raises(ValueError, match="pack_id is required"):
             adapter.zipUploadStreaming(
                 pack_id="",
-                control_set_name="SOC",
-                control_id="AC-01",
-                file_name="test.csv",
-                file_content=b"test"
-            )
-    
-    def test_upload_validates_control_set_name(self, adapter):
-        """Test that upload validates control_set_name parameter."""
-        with pytest.raises(ValueError, match="control_set_name is required"):
-            adapter.zipUploadStreaming(
-                pack_id="pack123",
-                control_set_name="",
-                control_id="AC-01",
-                file_name="test.csv",
+                file_path="control-AC-01/test.csv",
                 file_content=b"test"
             )
     
     def test_upload_validates_control_id(self, adapter):
-        """Test that upload validates control_id parameter."""
-        with pytest.raises(ValueError, match="control_id is required"):
+        """Test that upload validates file_path parameter."""
+        with pytest.raises(ValueError, match="file_path is required"):
             adapter.zipUploadStreaming(
                 pack_id="pack123",
-                control_set_name="SOC",
-                control_id="",
-                file_name="test.csv",
+                file_path="",
                 file_content=b"test"
             )
     
-    def test_upload_validates_file_name(self, adapter):
-        """Test that upload validates file_name parameter."""
-        with pytest.raises(ValueError, match="file_name is required"):
-            adapter.zipUploadStreaming(
-                pack_id="pack123",
-                control_set_name="SOC",
-                control_id="AC-01",
-                file_name="",
-                file_content=b"test"
-            )
-    
+
     def test_upload_validates_file_content_type(self, adapter):
         """Test that upload validates file_content is bytes."""
         with pytest.raises(ValueError, match="file_content must be bytes"):
             adapter.zipUploadStreaming(
                 pack_id="pack123",
-                control_set_name="SOC",
-                control_id="AC-01",
-                file_name="test.csv",
+                file_path="control-AC-01/test.csv",
                 file_content="not bytes"
             )
     
@@ -360,9 +384,7 @@ class TestS3StorageAdapterZipUploadStreaming:
         with pytest.raises(Exception, match="S3 error"):
             adapter.zipUploadStreaming(
                 pack_id="pack123",
-                control_set_name="SOC",
-                control_id="AC-01",
-                file_name="test.csv",
+                file_path="control-AC-01/test.csv",
                 file_content=b"test"
             )
 
@@ -384,16 +406,14 @@ class TestS3StorageAdapterZipDownloadStreaming:
         # Create a zip with a file
         zip_buffer = io.BytesIO()
         with zipfile.ZipFile(zip_buffer, 'w') as zf:
-            zf.writestr("control-set-SOC_control-id-AC-01/test.csv", b"file content")
+            zf.writestr("control-AC-01/test.csv", b"file content")
         
         adapter._zip_exists = Mock(return_value=True)
         adapter._download_zip = Mock(return_value=zip_buffer)
         
         result = adapter.zipDownloadStreaming(
             pack_id="pack123",
-            control_set_name="SOC",
-            control_id="AC-01",
-            file_name="test.csv"
+            file_path="control-AC-01/test.csv"
         )
         
         assert result == b"file content"
@@ -405,41 +425,18 @@ class TestS3StorageAdapterZipDownloadStreaming:
         with pytest.raises(ValueError, match="pack_id is required"):
             adapter.zipDownloadStreaming(
                 pack_id="",
-                control_set_name="SOC",
-                control_id="AC-01",
-                file_name="test.csv"
-            )
-    
-    def test_download_validates_control_set_name(self, adapter):
-        """Test that download validates control_set_name parameter."""
-        with pytest.raises(ValueError, match="control_set_name is required"):
-            adapter.zipDownloadStreaming(
-                pack_id="pack123",
-                control_set_name="",
-                control_id="AC-01",
-                file_name="test.csv"
+                file_path="control-AC-01/test.csv"
             )
     
     def test_download_validates_control_id(self, adapter):
-        """Test that download validates control_id parameter."""
-        with pytest.raises(ValueError, match="control_id is required"):
+        """Test that download validates file_path parameter."""
+        with pytest.raises(ValueError, match="file_path is required"):
             adapter.zipDownloadStreaming(
                 pack_id="pack123",
-                control_set_name="SOC",
-                control_id="",
-                file_name="test.csv"
+                file_path=""
             )
     
-    def test_download_validates_file_name(self, adapter):
-        """Test that download validates file_name parameter."""
-        with pytest.raises(ValueError, match="file_name is required"):
-            adapter.zipDownloadStreaming(
-                pack_id="pack123",
-                control_set_name="SOC",
-                control_id="AC-01",
-                file_name=""
-            )
-    
+
     def test_download_raises_error_when_zip_not_found(self, adapter):
         """Test that download raises FileNotFoundError when zip doesn't exist."""
         adapter._zip_exists = Mock(return_value=False)
@@ -447,9 +444,7 @@ class TestS3StorageAdapterZipDownloadStreaming:
         with pytest.raises(FileNotFoundError, match="Zip file not found"):
             adapter.zipDownloadStreaming(
                 pack_id="pack123",
-                control_set_name="SOC",
-                control_id="AC-01",
-                file_name="test.csv"
+                file_path="control-AC-01/test.csv"
             )
     
     def test_download_raises_error_when_file_not_in_zip(self, adapter):
@@ -457,7 +452,7 @@ class TestS3StorageAdapterZipDownloadStreaming:
         # Create a zip without the requested file
         zip_buffer = io.BytesIO()
         with zipfile.ZipFile(zip_buffer, 'w') as zf:
-            zf.writestr("control-set-SOC_control-id-OTHER/other.csv", b"other content")
+            zf.writestr("control-OTHER/other.csv", b"other content")
         
         adapter._zip_exists = Mock(return_value=True)
         adapter._download_zip = Mock(return_value=zip_buffer)
@@ -465,9 +460,7 @@ class TestS3StorageAdapterZipDownloadStreaming:
         with pytest.raises(FileNotFoundError, match="File not found in zip"):
             adapter.zipDownloadStreaming(
                 pack_id="pack123",
-                control_set_name="SOC",
-                control_id="AC-01",
-                file_name="test.csv"
+                file_path="control-AC-01/test.csv"
             )
     
     def test_download_handles_s3_errors(self, adapter):
@@ -478,9 +471,7 @@ class TestS3StorageAdapterZipDownloadStreaming:
         with pytest.raises(Exception, match="S3 error"):
             adapter.zipDownloadStreaming(
                 pack_id="pack123",
-                control_set_name="SOC",
-                control_id="AC-01",
-                file_name="test.csv"
+                file_path="control-AC-01/test.csv"
             )
 
 
@@ -526,7 +517,11 @@ class TestS3StorageAdapterIntegration:
             return {'Body': io.BytesIO(stored_zip[Key])}
         
         def mock_put_object(Bucket, Key, Body, ContentType):
-            stored_zip[Key] = Body
+            if isinstance(Body, io.BytesIO):
+                Body.seek(0)
+                stored_zip[Key] = Body.read()
+            else:
+                stored_zip[Key] = Body
         
         adapter.s3_client.head_object = Mock(side_effect=mock_head_object)
         adapter.s3_client.get_object = Mock(side_effect=mock_get_object)
@@ -535,9 +530,7 @@ class TestS3StorageAdapterIntegration:
         # Upload first file
         url1 = adapter.zipUploadStreaming(
             pack_id="pack123",
-            control_set_name="SOC",
-            control_id="AC-01",
-            file_name="ac1.csv",
+            file_path="control-AC-01/ac1.csv",
             file_content=b"access control data"
         )
         assert "evidence-pack-pack123.zip" in url1
@@ -545,9 +538,7 @@ class TestS3StorageAdapterIntegration:
         # Upload second file
         url2 = adapter.zipUploadStreaming(
             pack_id="pack123",
-            control_set_name="SOC",
-            control_id="REC-02",
-            file_name="rec2.csv",
+            file_path="control-REC-02/rec2.csv",
             file_content=b"recovery data"
         )
         assert url1 == url2  # Same zip file
@@ -555,23 +546,19 @@ class TestS3StorageAdapterIntegration:
         # Download first file
         content1 = adapter.zipDownloadStreaming(
             pack_id="pack123",
-            control_set_name="SOC",
-            control_id="AC-01",
-            file_name="ac1.csv"
+            file_path="control-AC-01/ac1.csv"
         )
         assert content1 == b"access control data"
         
         # Download second file
         content2 = adapter.zipDownloadStreaming(
             pack_id="pack123",
-            control_set_name="SOC",
-            control_id="REC-02",
-            file_name="rec2.csv"
+            file_path="control-REC-02/rec2.csv"
         )
         assert content2 == b"recovery data"
     
     def test_multiple_control_sets_in_same_pack(self, adapter):
-        """Test adding files from different control sets to same pack."""
+        """Test adding files from different controls to same pack."""
         stored_zip = {}
         
         def mock_head_object(Bucket, Key):
@@ -583,27 +570,27 @@ class TestS3StorageAdapterIntegration:
             return {'Body': io.BytesIO(stored_zip[Key])}
         
         def mock_put_object(Bucket, Key, Body, ContentType):
-            stored_zip[Key] = Body
+            if isinstance(Body, io.BytesIO):
+                Body.seek(0)
+                stored_zip[Key] = Body.read()
+            else:
+                stored_zip[Key] = Body
         
         adapter.s3_client.head_object = Mock(side_effect=mock_head_object)
         adapter.s3_client.get_object = Mock(side_effect=mock_get_object)
         adapter.s3_client.put_object = Mock(side_effect=mock_put_object)
         
-        # Upload from SOC control set
+        # Upload from AC-01 control
         adapter.zipUploadStreaming(
             pack_id="pack456",
-            control_set_name="SOC",
-            control_id="AC-01",
-            file_name="soc_file.csv",
+            file_path="control-AC-01/soc_file.csv",
             file_content=b"SOC data"
         )
         
-        # Upload from PCI control set
+        # Upload from DSS-01 control
         adapter.zipUploadStreaming(
             pack_id="pack456",
-            control_set_name="PCI",
-            control_id="DSS-01",
-            file_name="pci_file.csv",
+            file_path="control-DSS-01/pci_file.csv",
             file_content=b"PCI data"
         )
         
@@ -612,8 +599,8 @@ class TestS3StorageAdapterIntegration:
         zip_buffer = io.BytesIO(stored_zip[zip_key])
         with zipfile.ZipFile(zip_buffer, 'r') as zf:
             files = zf.namelist()
-            assert "control-set-SOC_control-id-AC-01/soc_file.csv" in files
-            assert "control-set-PCI_control-id-DSS-01/pci_file.csv" in files
+            assert "control-AC-01/soc_file.csv" in files
+            assert "control-DSS-01/pci_file.csv" in files
     
     def test_multiple_file_types_in_same_pack(self, adapter):
         """Test adding different file types (CSV, JSON, PDF) to same pack."""
@@ -628,7 +615,11 @@ class TestS3StorageAdapterIntegration:
             return {'Body': io.BytesIO(stored_zip[Key])}
         
         def mock_put_object(Bucket, Key, Body, ContentType):
-            stored_zip[Key] = Body
+            if isinstance(Body, io.BytesIO):
+                Body.seek(0)
+                stored_zip[Key] = Body.read()
+            else:
+                stored_zip[Key] = Body
         
         adapter.s3_client.head_object = Mock(side_effect=mock_head_object)
         adapter.s3_client.get_object = Mock(side_effect=mock_get_object)
@@ -637,9 +628,7 @@ class TestS3StorageAdapterIntegration:
         # Upload CSV audit log export
         adapter.zipUploadStreaming(
             pack_id="pack789",
-            control_set_name="SOC",
-            control_id="AC-01",
-            file_name="audit_events.csv",
+            file_path="control-AC-01/audit_events.csv",
             file_content=b"timestamp,user,action\n2024-03-18,user1,login"
         )
         
@@ -647,9 +636,7 @@ class TestS3StorageAdapterIntegration:
         json_content = b'{"type": "audit_event", "pattern": "policy.decision.made", "description": "Policy decision audit events"}'
         adapter.zipUploadStreaming(
             pack_id="pack789",
-            control_set_name="SOC",
-            control_id="AC-01",
-            file_name="evidence_config.json",
+            file_path="control-AC-01/evidence_config.json",
             file_content=json_content
         )
         
@@ -657,9 +644,7 @@ class TestS3StorageAdapterIntegration:
         pdf_content = b"%PDF-1.4\n%Mock PDF content for compliance report"
         adapter.zipUploadStreaming(
             pack_id="pack789",
-            control_set_name="SOC",
-            control_id="REC-02",
-            file_name="compliance_report.pdf",
+            file_path="control-REC-02/compliance_report.pdf",
             file_content=pdf_content
         )
         
@@ -668,13 +653,13 @@ class TestS3StorageAdapterIntegration:
         zip_buffer = io.BytesIO(stored_zip[zip_key])
         with zipfile.ZipFile(zip_buffer, 'r') as zf:
             files = zf.namelist()
-            assert "control-set-SOC_control-id-AC-01/audit_events.csv" in files
-            assert "control-set-SOC_control-id-AC-01/evidence_config.json" in files
-            assert "control-set-SOC_control-id-REC-02/compliance_report.pdf" in files
+            assert "control-AC-01/audit_events.csv" in files
+            assert "control-AC-01/evidence_config.json" in files
+            assert "control-REC-02/compliance_report.pdf" in files
             
             # Verify content integrity
-            assert zf.read("control-set-SOC_control-id-AC-01/evidence_config.json") == json_content
-            assert zf.read("control-set-SOC_control-id-REC-02/compliance_report.pdf") == pdf_content
+            assert zf.read("control-AC-01/evidence_config.json") == json_content
+            assert zf.read("control-REC-02/compliance_report.pdf") == pdf_content
     
     def test_upload_and_download_json_file(self, adapter):
         """Test complete workflow with JSON evidence files."""
@@ -689,7 +674,11 @@ class TestS3StorageAdapterIntegration:
             return {'Body': io.BytesIO(stored_zip[Key])}
         
         def mock_put_object(Bucket, Key, Body, ContentType):
-            stored_zip[Key] = Body
+            if isinstance(Body, io.BytesIO):
+                Body.seek(0)
+                stored_zip[Key] = Body.read()
+            else:
+                stored_zip[Key] = Body
         
         adapter.s3_client.head_object = Mock(side_effect=mock_head_object)
         adapter.s3_client.get_object = Mock(side_effect=mock_get_object)
@@ -699,9 +688,7 @@ class TestS3StorageAdapterIntegration:
         json1 = b'{"type": "audit_event", "pattern": "policy.decision.made", "description": "Policy decision audit events"}'
         adapter.zipUploadStreaming(
             pack_id="json-pack",
-            control_set_name="SOC",
-            control_id="AC-01",
-            file_name="evidence1.json",
+            file_path="control-AC-01/evidence1.json",
             file_content=json1
         )
         
@@ -709,26 +696,20 @@ class TestS3StorageAdapterIntegration:
         json2 = b'{"type": "audit_event", "pattern": "policy.decision.denied", "filter": {"reason_code": "CROSS_REGION"}, "description": "Cross-region denial events"}'
         adapter.zipUploadStreaming(
             pack_id="json-pack",
-            control_set_name="SOC",
-            control_id="AC-01",
-            file_name="evidence2.json",
+            file_path="control-AC-01/evidence2.json",
             file_content=json2
         )
         
         # Download and verify JSON files
         downloaded1 = adapter.zipDownloadStreaming(
             pack_id="json-pack",
-            control_set_name="SOC",
-            control_id="AC-01",
-            file_name="evidence1.json"
+            file_path="control-AC-01/evidence1.json"
         )
         assert downloaded1 == json1
         
         downloaded2 = adapter.zipDownloadStreaming(
             pack_id="json-pack",
-            control_set_name="SOC",
-            control_id="AC-01",
-            file_name="evidence2.json"
+            file_path="control-AC-01/evidence2.json"
         )
         assert downloaded2 == json2
         

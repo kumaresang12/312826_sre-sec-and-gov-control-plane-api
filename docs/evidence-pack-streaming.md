@@ -2,7 +2,9 @@
 
 ## Overview
 
-This feature provides streaming capabilities for creating and managing evidence pack ZIP files in AWS S3. It allows adding multiple files to a ZIP archive on a per-file basis without loading the entire archive into memory, making it suitable for large evidence collections.
+This feature provides capabilities for creating and managing evidence pack ZIP files in AWS S3. It allows adding multiple files to a ZIP archive on a per-file basis using a download→modify→upload approach.
+
+**Implementation Note:** The current implementation downloads the entire ZIP file into memory (BytesIO), adds the new file, then re-uploads the complete archive to S3. This approach has memory limitations and is suitable for small to medium-sized evidence packs (typically under 500MB). For very large evidence collections, consider alternative approaches or batch operations.
 
 **Supported Formats:**
 - 📊 **CSV**: Audit log exports for compliance verification
@@ -10,9 +12,10 @@ This feature provides streaming capabilities for creating and managing evidence 
 - 📑 **PDF**: Customer-facing compliance reports and documentation
 
 **Key Features:**
-- ✅ **Streaming Operations**: Memory-efficient processing
+- ✅ **In-Memory Operations**: All operations performed in-memory to avoid disk I/O
 - ✅ **Flexible Structure**: Organized by control sets and control IDs
-- ✅ **Dynamic Updates**: Add files incrementally without re-uploading everything
+- ✅ **Incremental File Addition**: Add files one at a time (each operation downloads and re-uploads the full archive)
+- ⚠️ **Size Considerations**: Best suited for archives under 500MB due to memory constraints
 
 ## Architecture
 
@@ -69,7 +72,7 @@ Add the following to your environment or `.env` file:
 
 ```bash
 # Required
-AWS_S3_BUCKET_NAME=riai-evidence-packs
+AWS_S3_BUCKET_NAME=<UPDATE_S3_BUCKET_NAME>
 
 # Optional (uses default AWS credentials if not provided)
 AWS_ACCESS_KEY_ID=your_access_key
@@ -517,41 +520,49 @@ def test_upload_and_download():
 
 ### Memory Usage
 
-- Files are processed in-memory using `io.BytesIO`
-- For very large ZIPs (>100MB), consider the download → modify → upload approach
-- Each operation keeps only one ZIP in memory at a time
+- **Current Implementation**: Downloads the entire ZIP into memory (`io.BytesIO`), modifies it, and re-uploads
+- **Memory Requirement**: Approximately 2-3x the ZIP file size is held in memory during operations
+- **Recommended Limit**: Best suited for evidence packs under 500MB
+- **Large Packs**: For ZIPs over 500MB, consider batch processing or splitting into multiple packs
 
 ### Network Efficiency
 
-- Uses boto3's automatic multipart upload for large files
-- Streaming download minimizes memory footprint
-- Compression reduces network transfer time
+- Uses boto3's automatic multipart upload for large files (>5MB)
+- Each file addition requires downloading and re-uploading the entire ZIP
+- Compression reduces network transfer time but increases CPU usage
 
 ### Optimization Tips
 
-1. **Batch Operations**: Group related files and upload in sequence
-2. **File Size**: Keep individual files reasonable (<10MB per file)
-3. **Pack Size**: Monitor total pack size; consider splitting large packs
-4. **Concurrent Uploads**: Different pack_ids can be uploaded concurrently
+1. **Batch Operations**: Group related files and upload in sequence to minimize round trips
+2. **File Size**: Keep individual files reasonable (<10MB per file) 
+3. **Pack Size**: Monitor total pack size; split packs before they exceed 500MB
+4. **Concurrent Uploads**: Different pack_ids can be uploaded concurrently (each is independent)
+5. **Minimize Appends**: Plan file additions to reduce the number of download-modify-upload cycles
 
 ## Architectural Decisions
 
 ### Why Download → Modify → Upload?
 
-**Limitation**: S3 doesn't support direct ZIP file modification or appending.
+**Limitation**: S3 doesn't support direct ZIP file modification or appending. ZIP files require updating the central directory at the end of the file, which isn't possible with S3's append-only model.
 
-**Solution**: We download the existing ZIP, add the new file in memory, and re-upload.
+**Current Implementation**: 
+1. Download the entire existing ZIP into memory
+2. Create a new ZIP in memory with all existing files + the new file
+3. Upload the complete modified ZIP back to S3
 
 **Trade-offs**:
-- ✅ Simple implementation
-- ✅ Works with standard S3
-- ✅ Memory-efficient for reasonable ZIP sizes
-- ⚠️ Not suitable for very large ZIPs (>500MB)
+- ✅ Simple implementation that works with standard S3 operations
+- ✅ Reliable and atomic updates (no partial state)
+- ✅ Works well for small to medium evidence packs (<500MB)
+- ⚠️ Memory intensive: requires 2-3x ZIP size in RAM during operations
+- ⚠️ Network intensive: re-uploads entire archive on each file addition
+- ❌ Not suitable for very large ZIPs (>500MB) due to memory constraints
 
-**Future Optimization**: For very large packs, consider:
-- S3 multipart upload with ZIP64 format
-- Separate file storage with manifest
-- Database tracking of pack contents
+**Future Optimization Options**: For very large packs, consider:
+- Storing files individually in S3 with a separate manifest file
+- Using S3 multipart operations with ZIP64 format for truly large archives
+- Database-backed tracking of pack contents with on-demand ZIP generation
+- Setting a hard limit on pack size and enforcing pack splits
 
 ### Why Adapter Pattern?
 

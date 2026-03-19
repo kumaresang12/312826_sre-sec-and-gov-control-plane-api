@@ -40,7 +40,7 @@ CONFIG = {
     },
     "aws": {
         "s3": {
-            "bucketName": os.getenv("AWS_S3_BUCKET_NAME", "test-bucket"),
+            "bucketName": os.getenv("AWS_S3_BUCKET_NAME", "update-bucket-name"),
             "region": os.getenv("AWS_REGION", "us-east-1"),
             "accessKeyId": os.getenv("AWS_ACCESS_KEY_ID", ""),
             "secretAccessKey": os.getenv("AWS_SECRET_ACCESS_KEY", "")
