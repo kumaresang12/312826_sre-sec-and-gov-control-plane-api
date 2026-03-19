@@ -41,8 +41,6 @@ if __name__ == "__main__":
     print(f"OPA URL: {os.environ.get('OPA_URL')}")
     print(f"Keycloak: {os.environ.get('KEYCLOAK_URL')}")
     print(f"Log Level: {os.environ.get('LOG_LEVEL')}")
-    print(f"S3 Bucket: {os.environ.get('AWS_S3_BUCKET_NAME')}")
-    print(f"AWS Region: {os.environ.get('AWS_REGION')}")
     print("=" * 60)
     print("\nMake sure OPA port-forward is running:")
     print("  kubectl port-forward service/opa 8181:8181 -n opa")
