@@ -26,6 +26,17 @@ def mock_external_dependencies():
                 'authzPolicy': '/v1/data/authz/v1/decision/decision',
                 'policyVersion': 'v1.0.0'
             },
+            'postgres': {
+                'dsn': None,
+                'host': 'localhost',
+                'port': '5432',
+                'database': 'audit_events',
+                'user': 'postgres',
+                'password': '',
+                'pool_min_size': '2',
+                'pool_max_size': '10',
+                'schema': 'secgov_audit',
+            },
             'cors': {
                 'origins': ['*']
             },

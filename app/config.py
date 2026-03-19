@@ -21,6 +21,18 @@ CONFIG = {
         "authzPolicy": os.getenv("OPA_AUTHZ_POLICY", "/v1/data/authz/v1/decision/decision"),
         "policyVersion": os.getenv("OPA_POLICY_VERSION", "v1.0.0")
     },
+    "postgres": {
+        # Set POSTGRES_DSN to a full DSN string to override individual params.
+        "dsn": os.getenv("POSTGRES_DSN", None),
+        "host": os.getenv("POSTGRES_HOST", "localhost"),
+        "port": os.getenv("POSTGRES_PORT", "5432"),
+        "database": os.getenv("POSTGRES_DB", "audit_events"),
+        "user": os.getenv("POSTGRES_USER", "postgres"),
+        "password": os.getenv("POSTGRES_PASSWORD", ""),
+        "schema": os.getenv("POSTGRES_SCHEMA", "secgov_audit"),
+        "pool_min_size": os.getenv("POSTGRES_POOL_MIN", "2"),
+        "pool_max_size": os.getenv("POSTGRES_POOL_MAX", "10"),
+    },
     "cors": {
         "origins": json.loads(os.getenv("CORS_ORIGINS", '["http://localhost:3000", "http://127.0.0.1:3000"]'))
     },
