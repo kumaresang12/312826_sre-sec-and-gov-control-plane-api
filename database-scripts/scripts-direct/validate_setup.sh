@@ -21,8 +21,9 @@ if [ -f "$CONFIG_FILE" ]; then
     source "$CONFIG_FILE"
 fi
 
-# Set PGPASSWORD for psql
+# Set PGPASSWORD for psql and ensure it's unset on exit
 export PGPASSWORD="$DB_PASSWORD"
+trap 'unset PGPASSWORD' EXIT
 
 echo "============================================"
 echo "Evidence Service Database Validation Report"
@@ -112,9 +113,9 @@ echo "  Immutability Triggers:    $TRIGGER_COUNT / 2"
 echo ""
 
 if [ "$TABLE_COUNT" -eq 5 ] && [ "$INDEX_COUNT" -eq 17 ] && [ "$TRIGGER_COUNT" -eq 2 ]; then
-    echo "✅ ALL ACCEPTANCE CRITERIA MET! Database is ready for use."
+    echo "ALL ACCEPTANCE CRITERIA MET! Database is ready for use."
     exit 0
 else
-    echo "❌ Some requirements not fully met. Please review."
+    echo "Some requirements not fully met. Please review."
     exit 1
 fi

@@ -2,6 +2,8 @@
 
 # Quick validation script to verify all requirements are met
 
+set -euo pipefail  # Exit on error, undefined variables, and pipe failures
+
 # Default configuration
 DOCKER_CONTAINER="${DOCKER_CONTAINER:-docker-compose-postgres-audit-1}"
 DB_USER="${DB_USER:-audit}"
@@ -18,6 +20,18 @@ fi
 CONTAINER="$DOCKER_CONTAINER"
 SCHEMA="$DB_SCHEMA"
 
+# Test database connection first
+echo "Testing database connectivity..."
+if ! docker exec -- "$CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -c "SELECT 1;" > /dev/null 2>&1; then
+    echo "   ERROR: Cannot connect to database"
+    echo "   Container: $CONTAINER"
+    echo "   Database: $DB_NAME"
+    echo "   User: $DB_USER"
+    exit 1
+fi
+echo "✓ Database connection verified"
+echo ""
+
 echo "============================================"
 echo "Evidence Service Database Validation Report"
 echo "============================================"
@@ -25,7 +39,7 @@ echo ""
 
 echo "ACCEPTANCE CRITERION 1: All 5 Tables Created"
 echo "------------------------------------------------"
-docker exec $CONTAINER psql -U $DB_USER -d $DB_NAME -t -c "
+docker exec -- "$CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -t -c "
 SET search_path TO $SCHEMA;
 SELECT '  ✓ ' || table_name || ' (' || COUNT(*) || ' columns)'
 FROM information_schema.columns 
@@ -46,7 +60,7 @@ echo "  ✓ evidence_pack_items.item_status: collected, validated, missing, insu
 echo ""
 
 echo "Verifying constraint enforcement..."
-docker exec $CONTAINER psql -U $DB_USER -d $DB_NAME -t -c "
+docker exec -- "$CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -t -c "
 SET search_path TO $SCHEMA;
 SELECT '  ✓ ' || conname || ' on ' || tablename 
 FROM pg_constraint 
@@ -60,7 +74,7 @@ echo ""
 
 echo "ACCEPTANCE CRITERION 3: Performance Indexes Created"
 echo "-------------------------------------------------------"
-docker exec $CONTAINER psql -U $DB_USER -d $DB_NAME -t -c "
+docker exec -- "$CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -t -c "
 SET search_path TO $SCHEMA;
 SELECT '  ✓ ' || indexname || ' on ' || tablename
 FROM pg_indexes 
@@ -73,20 +87,20 @@ echo ""
 
 echo "SUMMARY STATISTICS"
 echo "---------------------"
-TABLE_COUNT=$(docker exec $CONTAINER psql -U $DB_USER -d $DB_NAME -t -c "
+TABLE_COUNT=$(docker exec -- "$CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -t -c "
 SELECT COUNT(*) FROM information_schema.tables 
 WHERE table_schema = '$SCHEMA' 
 AND table_name IN ('controls', 'controls_to_control_set', 'evidence_packs', 'evidence_pack_items', 'evidence_audit_trail');
 " | xargs)
 
-INDEX_COUNT=$(docker exec $CONTAINER psql -U $DB_USER -d $DB_NAME -t -c "
+INDEX_COUNT=$(docker exec -- "$CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -t -c "
 SELECT COUNT(*) FROM pg_indexes 
 WHERE schemaname = '$SCHEMA'
 AND tablename IN ('controls', 'controls_to_control_set', 'evidence_packs', 'evidence_pack_items', 'evidence_audit_trail')
 AND indexname LIKE 'idx_%';
 " | xargs)
 
-TRIGGER_COUNT=$(docker exec $CONTAINER psql -U $DB_USER -d $DB_NAME -t -c "
+TRIGGER_COUNT=$(docker exec -- "$CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" -t -c "
 SELECT COUNT(*) FROM pg_trigger t
 JOIN pg_class c ON t.tgrelid = c.oid
 JOIN pg_namespace n ON c.relnamespace = n.oid
@@ -95,15 +109,21 @@ AND c.relname = 'evidence_audit_trail'
 AND NOT t.tgisinternal;
 " | xargs)
 
-echo "  Tables Created:           $TABLE_COUNT / 5"
-echo "  Performance Indexes:      $INDEX_COUNT / 17"
-echo "  Immutability Triggers:    $TRIGGER_COUNT / 2"
+echo "  Tables Created:           ${TABLE_COUNT:-0} / 5"
+echo "  Performance Indexes:      ${INDEX_COUNT:-0} / 17"
+echo "  Immutability Triggers:    ${TRIGGER_COUNT:-0} / 2"
 echo ""
 
-if [ "$TABLE_COUNT" -eq 5 ] && [ "$INDEX_COUNT" -eq 17 ] && [ "$TRIGGER_COUNT" -eq 2 ]; then
-    echo "ALL ACCEPTANCE CRITERIA MET! Database is ready for use."
-    exit 0
+# Validate counts are numeric and match expected values
+if [[ "${TABLE_COUNT:-0}" =~ ^[0-9]+$ ]] && [[ "${INDEX_COUNT:-0}" =~ ^[0-9]+$ ]] && [[ "${TRIGGER_COUNT:-0}" =~ ^[0-9]+$ ]]; then
+    if [ "${TABLE_COUNT}" -eq 5 ] && [ "${INDEX_COUNT}" -eq 17 ] && [ "${TRIGGER_COUNT}" -eq 2 ]; then
+        echo "ALL ACCEPTANCE CRITERIA MET! Database is ready for use."
+        exit 0
+    else
+        echo "Some requirements not fully met. Please review."
+        exit 1
+    fi
 else
-    echo "Some requirements not fully met. Please review."
+    echo "ERROR: Failed to retrieve valid counts from database."
     exit 1
 fi
