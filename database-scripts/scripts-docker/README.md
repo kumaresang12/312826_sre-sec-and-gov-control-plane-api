@@ -60,7 +60,8 @@ docker exec docker-compose-postgres-audit-1 psql -U audit -d audit_events -c "SE
 ### 1. Initialize Database
 Creates all tables, indexes, constraints, and triggers:
 ```bash
-cd scripts-docker/
+# from the repository root
+cd database-scripts/scripts-docker/
 ./init_db_docker.sh
 ```
 
