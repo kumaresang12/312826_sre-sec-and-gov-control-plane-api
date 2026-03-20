@@ -124,7 +124,7 @@ DB_PASSWORD="${STAGING_DB_PASSWORD}"  # From environment variable
 
 ### 1. Configure Connection
 ```bash
-cd scripts-direct/
+cd database-scripts/scripts-direct/
 
 # Option A: Edit default config
 nano db_config.env
