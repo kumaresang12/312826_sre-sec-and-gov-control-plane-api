@@ -80,6 +80,10 @@ echo ""
 echo -e "${GREEN}=== Creating Schema ===${NC}"
 execute_sql "CREATE SCHEMA IF NOT EXISTS $DB_SCHEMA;" "Creating schema $DB_SCHEMA"
 execute_sql "SET search_path TO $DB_SCHEMA;" "Setting search path to $DB_SCHEMA"
+
+# Enable pgcrypto extension for gen_random_uuid() (PostgreSQL <13 compatibility)
+echo -e "${GREEN}=== Enabling Extensions ===${NC}"
+execute_sql "CREATE EXTENSION IF NOT EXISTS pgcrypto;" "Enabling pgcrypto extension"
 echo ""
 
 # Create Controls table

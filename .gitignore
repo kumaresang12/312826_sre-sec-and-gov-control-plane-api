@@ -1,2 +1,5 @@
 *.pyc
 .DS_Store
+# Database configuration files (may contain credentials)
+database-scripts/scripts-direct/db_config.env
+database-scripts/scripts-docker/db_config.env

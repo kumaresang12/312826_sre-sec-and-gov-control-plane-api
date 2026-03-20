@@ -93,7 +93,7 @@ DB_PORT="5433"
 DB_NAME="audit_events"
 DB_USER="audit"
 DB_SCHEMA="secgov_audit"
-PGPASSWORD="password"
+DB_PASSWORD="password"
 ```
 
 ### For AWS RDS
@@ -104,7 +104,7 @@ DB_PORT="5432"
 DB_NAME="audit_events"
 DB_USER="audit_admin"
 DB_SCHEMA="secgov_audit"
-PGPASSWORD="your-secure-password"
+DB_PASSWORD="your-secure-password"
 ```
 
 ### For Staging/Development
@@ -115,7 +115,7 @@ DB_PORT="5432"
 DB_NAME="audit_events_staging"
 DB_USER="audit"
 DB_SCHEMA="secgov_audit"
-PGPASSWORD="${STAGING_DB_PASSWORD}"  # From environment variable
+DB_PASSWORD="${STAGING_DB_PASSWORD}"  # From environment variable
 ```
 
 ---
@@ -210,7 +210,7 @@ cd scripts-direct/
 # Configure for local
 export DB_HOST="127.0.0.1"
 export DB_PORT="5433"
-export PGPASSWORD="password"
+export DB_PASSWORD="password"
 
 # Initialize and validate
 ./init_db.sh
@@ -226,7 +226,7 @@ DB_PORT="5432"
 DB_NAME="audit_events_staging"
 DB_USER="audit_admin"
 DB_SCHEMA="secgov_audit"
-PGPASSWORD="${STAGING_DB_PASSWORD}"
+DB_PASSWORD="${STAGING_DB_PASSWORD}"
 EOF
 
 # Deploy
@@ -243,7 +243,7 @@ DB_PORT="5432"
 DB_NAME="audit_events_prod"
 DB_USER="audit_admin"
 DB_SCHEMA="secgov_audit"
-PGPASSWORD="${PROD_DB_PASSWORD}"  # From AWS Secrets Manager
+DB_PASSWORD="${PROD_DB_PASSWORD}"  # From AWS Secrets Manager
 EOF
 
 # Deploy
@@ -289,7 +289,7 @@ deploy_database:
       DB_NAME="$DB_NAME"
       DB_USER="$DB_USER"
       DB_SCHEMA="secgov_audit"
-      PGPASSWORD="$PGPASSWORD"
+      DB_PASSWORD="$PGPASSWORD"
       EOF
     - ./init_db.sh pipeline.env
     - ./validate_setup.sh pipeline.env
@@ -330,7 +330,7 @@ jobs:
           DB_NAME="audit_events"
           DB_USER="audit_admin"
           DB_SCHEMA="secgov_audit"
-          PGPASSWORD="$DB_PASSWORD"
+          DB_PASSWORD="$DB_PASSWORD"
           EOF
       
       - name: Initialize Database
@@ -367,7 +367,7 @@ DB_PORT="5432"
 DB_NAME="audit_events"
 DB_USER="audit_admin"
 DB_SCHEMA="secgov_audit"
-PGPASSWORD="${DB_PASSWORD}"
+DB_PASSWORD="${DB_PASSWORD}"
 EOF
           
           # Deploy schema
@@ -405,7 +405,7 @@ phases:
         DB_NAME="audit_events"
         DB_USER="audit_admin"
         DB_SCHEMA="secgov_audit"
-        PGPASSWORD="${PGPASSWORD}"
+        DB_PASSWORD="${PGPASSWORD}"
         EOF
       - ./init_db.sh codebuild.env
       - ./validate_setup.sh codebuild.env
@@ -433,7 +433,7 @@ DB_PORT="5432"
 DB_NAME="audit_events"
 DB_USER="audit_admin"
 DB_SCHEMA="secgov_audit"
-PGPASSWORD="${var.db_password}"
+DB_PASSWORD="${var.db_password}"
 EOF
       ./init_db.sh terraform.env
     EOT

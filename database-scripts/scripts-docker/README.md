@@ -107,7 +107,7 @@ Remove all Evidence Service tables:
 ### Custom Container Name
 ```bash
 # Edit db_config.env
-CONTAINER_NAME="your-postgres-container"
+DOCKER_CONTAINER="your-postgres-container"
 
 # Run scripts
 ./init_db_docker.sh

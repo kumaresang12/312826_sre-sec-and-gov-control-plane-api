@@ -2,10 +2,21 @@
 
 # Quick validation script to verify all requirements are met
 
-CONTAINER="docker-compose-postgres-audit-1"
-DB_USER="audit"
-DB_NAME="audit_events"
-SCHEMA="secgov_audit"
+# Default configuration
+DOCKER_CONTAINER="${DOCKER_CONTAINER:-docker-compose-postgres-audit-1}"
+DB_USER="${DB_USER:-audit}"
+DB_NAME="${DB_NAME:-audit_events}"
+DB_SCHEMA="${DB_SCHEMA:-secgov_audit}"
+
+# Load configuration from file if it exists
+CONFIG_FILE="${1:-db_config.env}"
+if [ -f "$CONFIG_FILE" ]; then
+    source "$CONFIG_FILE"
+fi
+
+# Use legacy variable name for backward compatibility
+CONTAINER="$DOCKER_CONTAINER"
+SCHEMA="$DB_SCHEMA"
 
 echo "============================================"
 echo "Evidence Service Database Validation Report"
