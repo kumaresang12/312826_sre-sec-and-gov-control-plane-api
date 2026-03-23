@@ -23,11 +23,18 @@ Usage example:
 
     await svc.disconnect()
 """
+import logging
 from typing import Any
 
 from app.config import get_config
 from data.databases.postgres.postgresAdapter import PostgresAdapter
-from data.databaseAdapter import DatabaseAdapter
+from data.databaseAdapter import AdapterError, DatabaseAdapter
+
+logger = logging.getLogger(__name__)
+
+
+class DatabaseServiceError(Exception):
+    """Raised when the database cannot be reached or a query fails."""
 
 
 def _build_adapter() -> DatabaseAdapter:
@@ -106,15 +113,25 @@ class DatabaseService:
 
         All filter values are bound as query parameters — never interpolated into SQL.
         Returns list of row dicts.
+
+        Raises:
+            ValueError:           Invalid caller input, such as an unknown column
+                                  name, unsafe/unsupported identifier, or malformed
+                                  filter arguments passed to the adapter.
+            DatabaseServiceError: Database connectivity or query execution failure.
         """
-        return await self._adapter.find(
-            table=table,
-            filters=filters,
-            order_by=order_by,
-            order_dir=order_dir,
-            limit=limit,
-            offset=offset,
-        )
+        try:
+            return await self._adapter.find(
+                table=table,
+                filters=filters,
+                order_by=order_by,
+                order_dir=order_dir,
+                limit=limit,
+                offset=offset,
+            )
+        except (AdapterError, ValueError) as exc:
+            logger.debug("Database error in find: %s", exc)
+            raise DatabaseServiceError(str(exc)) from exc
 
     async def delete(
         self,
@@ -125,8 +142,15 @@ class DatabaseService:
         Delete the row identified by *primary_key*.
 
         Returns the number of rows deleted.
+
+        Raises:
+            DatabaseServiceError: Database connectivity or query execution failure.
         """
-        return await self._adapter.delete(table=table, primary_key=primary_key)
+        try:
+            return await self._adapter.delete(table=table, primary_key=primary_key)
+        except (AdapterError, ValueError) as exc:
+            logger.debug("Database error in delete: %s", exc)
+            raise DatabaseServiceError(str(exc)) from exc
 
     async def update(
         self,
@@ -138,9 +162,18 @@ class DatabaseService:
         Update columns on the row identified by *primary_key*.
 
         Returns the number of rows updated.
+
+        Raises:
+            DatabaseServiceError: Database connectivity or query execution failure.
+            ValueError: If *primary_key* or *updates* is empty, or if unsafe identifiers
+            are provided and rejected by the underlying adapter.
         """
-        return await self._adapter.update(
-            table=table,
-            primary_key=primary_key,
-            updates=updates,
-        )
+        try:
+            return await self._adapter.update(
+                table=table,
+                primary_key=primary_key,
+                updates=updates,
+            )
+        except (AdapterError, ValueError) as exc:
+            logger.debug("Database error in update: %s", exc)
+            raise DatabaseServiceError(str(exc)) from exc

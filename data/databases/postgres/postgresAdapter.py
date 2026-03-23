@@ -43,16 +43,20 @@ import re
 from typing import Any
 
 import psycopg
+import psycopg.errors
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
-from data.databaseAdapter import DatabaseAdapter
+from data.databaseAdapter import AdapterError, DatabaseAdapter
 
 logger = logging.getLogger(__name__)
 
 # Allowed characters in identifiers (table / column names).
 # This is intentionally strict: only letters, digits, and underscores.
 _SAFE_IDENTIFIER = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
+
+# Maximum rows returnable in a single find() call.
+_LIMIT_MAX = 10_000
 
 
 def _quote(identifier: str) -> str:
@@ -81,7 +85,7 @@ def _build_search_path_options(schema: str) -> str:
         if not _SAFE_IDENTIFIER.match(part):
             raise ValueError(
                 f"Unsafe schema name '{part}': must start with a letter or underscore and "
-                 "contain only letters, digits, and underscores."
+                "contain only letters, digits, and underscores."
             )
         safe_parts.append(part)
     if not safe_parts:
@@ -323,6 +327,9 @@ class PostgresAdapter(DatabaseAdapter):
         pool = self._require_pool()
         filters = filters or []
 
+        if limit is not None and not (0 <= limit <= _LIMIT_MAX):
+            raise ValueError(f"limit must be between 0 and {_LIMIT_MAX}, got {limit}.")
+
         where_sql, values = self._build_where(filters)
 
         sql_parts = [f"SELECT * FROM {_quote(table)}"]
@@ -344,10 +351,19 @@ class PostgresAdapter(DatabaseAdapter):
         sql = " ".join(sql_parts)
         logger.debug("find SQL: %s | param_count: %d", sql, len(values))
 
-        async with pool.connection() as conn:
-            async with conn.cursor(row_factory=dict_row) as cur:
-                await cur.execute(sql, values)
-                rows = await cur.fetchall()
+        try:
+            async with pool.connection() as conn:
+                async with conn.cursor(row_factory=dict_row) as cur:
+                    await cur.execute(sql, values)
+                    rows = await cur.fetchall()
+        except psycopg.errors.UndefinedColumn as exc:
+            raise ValueError(f"Unknown column referenced in query: {exc}") from exc
+        except (psycopg.OperationalError, psycopg.InterfaceError) as exc:
+            logger.error("PostgreSQL connectivity failure in find: %s", exc)
+            raise AdapterError("Database is unavailable.") from exc
+        except psycopg.DatabaseError as exc:
+            logger.error("PostgreSQL error in find: %s", exc)
+            raise AdapterError("Database query failed.") from exc
 
         return list(rows)
 
@@ -373,11 +389,19 @@ class PostgresAdapter(DatabaseAdapter):
         sql = f"DELETE FROM {_quote(table)} WHERE {where_sql}"
         logger.debug("delete SQL: %s | param_count: %d", sql, len(values))
 
-        async with pool.connection() as conn:
-            async with conn.transaction():
-                async with conn.cursor() as cur:
-                    await cur.execute(sql, values)
-                    return cur.rowcount
+        try:
+            async with pool.connection() as conn:
+                async with conn.transaction():
+                    async with conn.cursor() as cur:
+                        await cur.execute(sql, values)
+                        rowcount = cur.rowcount
+        except (psycopg.OperationalError, psycopg.InterfaceError) as exc:
+            logger.error("PostgreSQL connectivity failure in delete: %s", exc)
+            raise AdapterError("Database is unavailable.") from exc
+        except psycopg.DatabaseError as exc:
+            logger.error("PostgreSQL error in delete: %s", exc)
+            raise AdapterError("Database query failed.") from exc
+        return rowcount
 
     async def update(
         self,
@@ -415,8 +439,16 @@ class PostgresAdapter(DatabaseAdapter):
         )
         logger.debug("update SQL: %s | param_count: %d", sql, len(values))
 
-        async with pool.connection() as conn:
-            async with conn.transaction():
-                async with conn.cursor() as cur:
-                    await cur.execute(sql, values)
-                    return cur.rowcount
+        try:
+            async with pool.connection() as conn:
+                async with conn.transaction():
+                    async with conn.cursor() as cur:
+                        await cur.execute(sql, values)
+                        rowcount = cur.rowcount
+        except (psycopg.OperationalError, psycopg.InterfaceError) as exc:
+            logger.error("PostgreSQL connectivity failure in update: %s", exc)
+            raise AdapterError("Database is unavailable.") from exc
+        except psycopg.DatabaseError as exc:
+            logger.error("PostgreSQL error in update: %s", exc)
+            raise AdapterError("Database query failed.") from exc
+        return rowcount

@@ -10,6 +10,13 @@ from abc import ABC, abstractmethod
 from typing import Any
 
 
+class AdapterError(Exception):
+    """Raised by a DatabaseAdapter implementation when the backend cannot be
+    reached or when a database/query operation fails (for example, due to a
+    driver-reported error). Technology-specific exceptions (e.g. psycopg errors)
+    must be translated into this type by the concrete adapter so callers remain
+    decoupled from the DB driver."""
+
 class DatabaseAdapter(ABC):
     """
     Interface that every database backend must implement.

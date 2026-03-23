@@ -396,3 +396,49 @@ class TestDatabaseServiceUpdate:
         # Act / Assert
         with pytest.raises(ValueError, match="updates must not be empty"):
             await svc.update("events", {"id": "1"}, {})
+
+
+# ---------------------------------------------------------------------------
+# DatabaseService — AdapterError wrapping
+# ---------------------------------------------------------------------------
+
+class TestDatabaseServiceAdapterErrors:
+    """AdapterError from the adapter is wrapped in DatabaseServiceError."""
+
+    def _make_svc(self, adapter):
+        from service.databaseService import DatabaseService
+        return DatabaseService(adapter=adapter)
+
+    @pytest.mark.asyncio
+    async def test_find_adapter_error_raises_service_error(self):
+        from service.databaseService import DatabaseServiceError
+        from data.databaseAdapter import AdapterError
+        adapter = MagicMock()
+        adapter.find = AsyncMock(side_effect=AdapterError("pool down"))
+        svc = self._make_svc(adapter)
+        with pytest.raises(DatabaseServiceError, match="pool down"):
+            await svc.find(table="audit_events")
+
+    @pytest.mark.asyncio
+    async def test_delete_adapter_error_raises_service_error(self):
+        from service.databaseService import DatabaseServiceError
+        from data.databaseAdapter import AdapterError
+        adapter = MagicMock()
+        adapter.delete = AsyncMock(side_effect=AdapterError("pool down"))
+        svc = self._make_svc(adapter)
+        with pytest.raises(DatabaseServiceError, match="pool down"):
+            await svc.delete(table="audit_events", primary_key={"id": "1"})
+
+    @pytest.mark.asyncio
+    async def test_update_adapter_error_raises_service_error(self):
+        from service.databaseService import DatabaseServiceError
+        from data.databaseAdapter import AdapterError
+        adapter = MagicMock()
+        adapter.update = AsyncMock(side_effect=AdapterError("pool down"))
+        svc = self._make_svc(adapter)
+        with pytest.raises(DatabaseServiceError, match="pool down"):
+            await svc.update(
+                table="audit_events",
+                primary_key={"id": "1"},
+                updates={"status": "reviewed"},
+            )

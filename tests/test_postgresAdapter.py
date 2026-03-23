@@ -420,6 +420,21 @@ class TestPostgresAdapterFind:
         result = await adapter.find("events")
         assert len(result) == 5
 
+    async def test_should_raise_for_negative_limit(self, adapter):
+        with pytest.raises(ValueError, match="limit must be between"):
+            await adapter.find("events", limit=-1)
+
+    async def test_should_raise_for_limit_exceeding_maximum(self, adapter):
+        from data.databases.postgres.postgresAdapter import _LIMIT_MAX
+        with pytest.raises(ValueError, match="limit must be between"):
+            await adapter.find("events", limit=_LIMIT_MAX + 1)
+
+    async def test_should_accept_limit_at_maximum(self, adapter):
+        from data.databases.postgres.postgresAdapter import _LIMIT_MAX
+        pool, _, _ = _make_pool_with_query(rows=[])
+        adapter._pool = pool
+        await adapter.find("events", limit=_LIMIT_MAX)  # should not raise
+
 
 # ---------------------------------------------------------------------------
 # PostgresAdapter.delete()
@@ -551,3 +566,114 @@ class TestPostgresAdapterUpdate:
         assert sql.count("%s") >= 4   # 3 SET params + 1 WHERE param
         assert result == 1
         assert "uuid-abc" in params
+
+
+# ---------------------------------------------------------------------------
+# PostgresAdapter — psycopg error branches
+# ---------------------------------------------------------------------------
+
+def _make_conn_ctx_raising(exc):
+    """Connection context whose cursor.execute raises *exc*."""
+    cur = AsyncMock()
+    cur.execute = AsyncMock(side_effect=exc)
+    cur.fetchall = AsyncMock(return_value=[])
+    cur.rowcount = 0
+    cursor_ctx = MagicMock()
+    cursor_ctx.__aenter__ = AsyncMock(return_value=cur)
+    cursor_ctx.__aexit__ = AsyncMock(return_value=None)
+    conn = MagicMock()
+    conn.cursor = MagicMock(return_value=cursor_ctx)
+    transaction_ctx = MagicMock()
+    transaction_ctx.__aenter__ = AsyncMock(return_value=conn)
+    transaction_ctx.__aexit__ = AsyncMock(return_value=None)
+    conn.transaction = MagicMock(return_value=transaction_ctx)
+    conn_ctx = MagicMock()
+    conn_ctx.__aenter__ = AsyncMock(return_value=conn)
+    conn_ctx.__aexit__ = AsyncMock(return_value=None)
+    return conn_ctx
+
+
+def _adapter_with_raising_pool(exc):
+    from data.databases.postgres.postgresAdapter import PostgresAdapter
+    pool = MagicMock()
+    pool.connection = MagicMock(return_value=_make_conn_ctx_raising(exc))
+    adapter = PostgresAdapter(host="localhost", database="test")
+    adapter._pool = pool
+    return adapter
+
+
+class TestPostgresAdapterFindErrors:
+    """psycopg error branches in PostgresAdapter.find()."""
+
+    @pytest.mark.asyncio
+    async def test_undefined_column_raises_value_error(self):
+        import psycopg.errors
+        adapter = _adapter_with_raising_pool(
+            psycopg.errors.UndefinedColumn("column x does not exist")
+        )
+        with pytest.raises(ValueError, match="Unknown column referenced"):
+            await adapter.find(table="audit_events")
+
+    @pytest.mark.asyncio
+    async def test_operational_error_raises_adapter_error(self):
+        import psycopg
+        from data.databaseAdapter import AdapterError
+        adapter = _adapter_with_raising_pool(psycopg.OperationalError("connection refused"))
+        with pytest.raises(AdapterError, match="unavailable"):
+            await adapter.find(table="audit_events")
+
+    @pytest.mark.asyncio
+    async def test_database_error_raises_adapter_error(self):
+        import psycopg
+        from data.databaseAdapter import AdapterError
+        adapter = _adapter_with_raising_pool(psycopg.DatabaseError("syntax error"))
+        with pytest.raises(AdapterError, match="query failed"):
+            await adapter.find(table="audit_events")
+
+
+class TestPostgresAdapterDeleteErrors:
+    """psycopg error branches in PostgresAdapter.delete()."""
+
+    @pytest.mark.asyncio
+    async def test_operational_error_raises_adapter_error(self):
+        import psycopg
+        from data.databaseAdapter import AdapterError
+        adapter = _adapter_with_raising_pool(psycopg.OperationalError("connection refused"))
+        with pytest.raises(AdapterError, match="unavailable"):
+            await adapter.delete(table="audit_events", primary_key={"id": "1"})
+
+    @pytest.mark.asyncio
+    async def test_database_error_raises_adapter_error(self):
+        import psycopg
+        from data.databaseAdapter import AdapterError
+        adapter = _adapter_with_raising_pool(psycopg.DatabaseError("constraint violation"))
+        with pytest.raises(AdapterError, match="query failed"):
+            await adapter.delete(table="audit_events", primary_key={"id": "1"})
+
+
+class TestPostgresAdapterUpdateErrors:
+    """psycopg error branches in PostgresAdapter.update()."""
+
+    @pytest.mark.asyncio
+    async def test_operational_error_raises_adapter_error(self):
+        import psycopg
+        from data.databaseAdapter import AdapterError
+        adapter = _adapter_with_raising_pool(psycopg.OperationalError("connection refused"))
+        with pytest.raises(AdapterError, match="unavailable"):
+            await adapter.update(
+                table="audit_events",
+                primary_key={"id": "1"},
+                updates={"status": "reviewed"},
+            )
+
+    @pytest.mark.asyncio
+    async def test_database_error_raises_adapter_error(self):
+        import psycopg
+        from data.databaseAdapter import AdapterError
+        adapter = _adapter_with_raising_pool(psycopg.DatabaseError("constraint violation"))
+        with pytest.raises(AdapterError, match="query failed"):
+            await adapter.update(
+                table="audit_events",
+                primary_key={"id": "1"},
+                updates={"status": "reviewed"},
+            )
