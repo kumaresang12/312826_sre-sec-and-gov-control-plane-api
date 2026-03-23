@@ -40,10 +40,11 @@ CONFIG = {
     },
     "aws": {
         "s3": {
-            "bucketName": os.getenv("AWS_S3_BUCKET_NAME", "update-bucket-name"),
+            "bucketName": os.getenv("AWS_S3_BUCKET_NAME", "local-riai-secgov-audit-files"),
             "region": os.getenv("AWS_REGION", "us-east-1"),
-            "accessKeyId": os.getenv("AWS_ACCESS_KEY_ID", ""),
-            "secretAccessKey": os.getenv("AWS_SECRET_ACCESS_KEY", "")
+            "accessKeyId": os.getenv("AWS_ACCESS_KEY_ID"),
+            "secretAccessKey": os.getenv("AWS_SECRET_ACCESS_KEY"),
+            "sessionToken": os.getenv("AWS_SESSION_TOKEN")
         }
     }
 }

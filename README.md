@@ -66,6 +66,65 @@ curl "http://localhost:8003/v1/policies/health"
 - `url`: Keycloak server URL
 - `realm`: Keycloak realm name
 
+## Local AWS Setup
+
+Before running features that interact with AWS (e.g. S3 evidence pack streaming), ensure your local AWS credentials and config are refreshed and correctly set.
+
+> **Reminder:** Update the bucket name and region in your config as needed for your target environment.
+> Check `app/config.py` (or the relevant config file) for the `aws.s3.bucket` and `aws.s3.region` values and confirm they match your intended environment before running locally.
+
+### 1. Re-login / Refresh Credentials
+
+#### WSL / Bash
+```bash
+# Re-login to refresh your SSO session
+aws login --profile my-profile
+
+# Export fresh credentials into the current shell session
+eval "$(aws configure export-credentials --profile my-profile --format env)"
+```
+
+#### PowerShell
+```powershell
+# Re-login to refresh your SSO session
+aws login --profile my-profile
+
+# Export fresh credentials into the current PowerShell session
+aws configure export-credentials --profile my-profile --format powershell | Invoke-Expression
+```
+
+---
+
+### 2. Set AWS Profile for the Session
+
+#### WSL / Bash
+```bash
+export AWS_PROFILE=my-profile
+```
+
+#### PowerShell
+```powershell
+$env:AWS_PROFILE = "my-profile"
+```
+
+---
+
+### 3. Verify AWS Environment Variables
+
+Use these commands to confirm your credentials and profile are set correctly.
+
+#### WSL / Bash
+```bash
+env | grep AWS_
+```
+
+#### PowerShell
+```powershell
+Get-ChildItem Env: | Where-Object { $_.Name -like "AWS_*" }
+```
+
+---
+
 ## Evidence Pack Streaming
 
 This service includes functionality for streaming evidence pack ZIP files to AWS S3. Evidence packs contain compliance audit data organized by control sets and control IDs.

@@ -110,9 +110,13 @@ class S3StorageAdapter(StorageAdapter):
         # Add credentials if provided
         access_key = config.get("accessKeyId")
         secret_key = config.get("secretAccessKey")
+        session_token = config.get("sessionToken")
+        
         if access_key and secret_key:
             session_config["aws_access_key_id"] = access_key
             session_config["aws_secret_access_key"] = secret_key
+            if session_token:
+                session_config["aws_session_token"] = session_token
         
         try:
             self.s3_client = boto3.client("s3", **session_config)
