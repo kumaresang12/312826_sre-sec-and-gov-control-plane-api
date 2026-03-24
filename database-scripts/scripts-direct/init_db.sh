@@ -63,12 +63,14 @@ execute_sql_block() {
     local description="$2"
     
     echo -e "${YELLOW}$description${NC}"
-    local error_output
-    if error_output=$(echo "$sql" | PGPASSWORD="$DB_PASSWORD" psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" 2>&1); then
+    if echo "$sql" | PGPASSWORD="$DB_PASSWORD" psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" > /dev/null 2>&1; then
         echo -e "${GREEN}✓ Success${NC}"
         return 0
     else
         echo -e "${RED}✗ Failed${NC}"
+        # Re-run to capture error output for logging
+        local error_output
+        error_output=$(echo "$sql" | PGPASSWORD="$DB_PASSWORD" psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" 2>&1)
         echo -e "${RED}Error: $error_output${NC}"
         return 1
     fi
@@ -104,19 +106,25 @@ SET search_path TO $DB_SCHEMA;
 CREATE OR REPLACE FUNCTION validate_required_evidence_structure(evidence JSONB)
 RETURNS BOOLEAN AS \$\$
 BEGIN
+    -- Evidence must be a non-null JSON array
+    IF evidence IS NULL OR jsonb_typeof(evidence) <> 'array' THEN
+        RETURN FALSE;
+    END IF;
+    
     -- Allow empty arrays
     IF jsonb_array_length(evidence) = 0 THEN
         RETURN TRUE;
     END IF;
     
     -- Check that all elements have required fields with non-null values
-    -- Also check that filter contains reason_code field
+    -- Also check that filter is an object containing reason_code field
     RETURN (
         SELECT bool_and(
+            jsonb_typeof(elem) = 'object' AND
             elem ? 'type' AND elem->>'type' IS NOT NULL AND
             elem ? 'pattern' AND elem->>'pattern' IS NOT NULL AND
-            elem ? 'filter' AND elem->>'filter' IS NOT NULL AND
-            elem->'filter' ? 'reason_code' AND
+            elem ? 'filter' AND jsonb_typeof(elem->'filter') = 'object' AND
+            (elem->'filter') ? 'reason_code' AND
             elem ? 'description' AND elem->>'description' IS NOT NULL AND
             elem ? 'filename' AND elem->>'filename' IS NOT NULL
         )
