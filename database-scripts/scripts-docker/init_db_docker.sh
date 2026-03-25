@@ -62,6 +62,10 @@ execute_sql_block() {
         return 0
     else
         echo -e "${RED}✗ Failed${NC}"
+        # Re-run to capture error output for logging
+        local error_output
+        error_output=$(echo "$sql" | docker exec -i "$DOCKER_CONTAINER" psql -U "$DB_USER" -d "$DB_NAME" 2>&1)
+        echo -e "${RED}Error: $error_output${NC}"
         return 1
     fi
 }
@@ -88,6 +92,42 @@ echo ""
 
 # Create Controls table
 echo -e "${GREEN}=== Creating Controls Table ===${NC}"
+
+# Create validation function for required_evidence structure
+execute_sql_block "
+SET search_path TO $DB_SCHEMA;
+
+CREATE OR REPLACE FUNCTION validate_required_evidence_structure(evidence JSONB)
+RETURNS BOOLEAN AS \$\$
+BEGIN
+    -- Evidence must be a non-null JSON array
+    IF evidence IS NULL OR jsonb_typeof(evidence) <> 'array' THEN
+        RETURN FALSE;
+    END IF;
+    
+    -- Allow empty arrays
+    IF jsonb_array_length(evidence) = 0 THEN
+        RETURN TRUE;
+    END IF;
+    
+    -- Check that all elements have required fields with non-null values
+    -- Also check that filter is an object containing reason_code field
+    RETURN (
+        SELECT bool_and(
+            jsonb_typeof(elem) = 'object' AND
+            elem ? 'type' AND elem->>'type' IS NOT NULL AND
+            elem ? 'pattern' AND elem->>'pattern' IS NOT NULL AND
+            elem ? 'filter' AND jsonb_typeof(elem->'filter') = 'object' AND
+            (elem->'filter') ? 'reason_code' AND
+            elem ? 'description' AND elem->>'description' IS NOT NULL AND
+            elem ? 'filename' AND elem->>'filename' IS NOT NULL
+        )
+        FROM jsonb_array_elements(evidence) AS elem
+    );
+END;
+\$\$ LANGUAGE plpgsql IMMUTABLE;
+" "Creating validation function for required_evidence"
+
 execute_sql_block "
 SET search_path TO $DB_SCHEMA;
 
@@ -107,7 +147,8 @@ CREATE TABLE IF NOT EXISTS controls (
     version             INT NOT NULL DEFAULT 1,
     CONSTRAINT chk_frequency CHECK (frequency IN (
         'every_build', 'every_release', 'quarterly', 'annual'
-    ))
+    )),
+    CONSTRAINT chk_required_evidence_structure CHECK (validate_required_evidence_structure(required_evidence))
 );
 " "Creating controls table"
 echo ""
