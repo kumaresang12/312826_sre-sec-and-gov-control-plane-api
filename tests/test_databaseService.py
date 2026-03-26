@@ -336,6 +336,68 @@ class TestDatabaseServiceDelete:
 
 
 # ---------------------------------------------------------------------------
+# DatabaseService.count()
+# ---------------------------------------------------------------------------
+
+class TestDatabaseServiceCount:
+    """Tests for the count() pass-through method."""
+
+    @pytest.fixture
+    def service_with_mock_adapter(self):
+        from service.databaseService import DatabaseService
+        mock_adapter = AsyncMock()
+        return DatabaseService(adapter=mock_adapter), mock_adapter
+
+    async def test_should_delegate_to_adapter_and_return_count(
+        self, service_with_mock_adapter
+    ):
+        """count() passes table and filters to adapter and returns its result."""
+        # Arrange
+        svc, mock_adapter = service_with_mock_adapter
+        mock_adapter.count.return_value = 42
+
+        # Act
+        result = await svc.count(
+            "events",
+            [{"field": "tenant_id", "value": "t-1"}],
+        )
+
+        # Assert
+        mock_adapter.count.assert_called_once_with(
+            table="events",
+            filters=[{"field": "tenant_id", "value": "t-1"}],
+        )
+        assert result == 42
+
+    async def test_should_default_optional_filters_as_none(self, service_with_mock_adapter):
+        """Calling count() with only table passes filters=None to adapter."""
+        # Arrange
+        svc, mock_adapter = service_with_mock_adapter
+        mock_adapter.count.return_value = 0
+
+        # Act
+        await svc.count("events")
+
+        # Assert
+        call_kwargs = mock_adapter.count.call_args.kwargs
+        assert call_kwargs["table"] == "events"
+        assert call_kwargs["filters"] is None
+
+    async def test_should_wrap_value_error_as_database_service_error(
+        self, service_with_mock_adapter
+    ):
+        """ValueError from adapter.count() is wrapped in DatabaseServiceError."""
+        # Arrange
+        from service.databaseService import DatabaseServiceError
+        svc, mock_adapter = service_with_mock_adapter
+        mock_adapter.count.side_effect = ValueError("bad filter")
+
+        # Act / Assert
+        with pytest.raises(DatabaseServiceError, match="bad filter"):
+            await svc.count("events")
+
+
+# ---------------------------------------------------------------------------
 # DatabaseService.update()
 # ---------------------------------------------------------------------------
 
@@ -388,13 +450,14 @@ class TestDatabaseServiceUpdate:
         assert result == 0
 
     async def test_should_propagate_adapter_exceptions(self, service_with_mock_adapter):
-        """Errors from the adapter propagate to the caller."""
+        """ValueError from the adapter is wrapped in DatabaseServiceError."""
         # Arrange
+        from service.databaseService import DatabaseServiceError
         svc, mock_adapter = service_with_mock_adapter
         mock_adapter.update.side_effect = ValueError("updates must not be empty")
 
         # Act / Assert
-        with pytest.raises(ValueError, match="updates must not be empty"):
+        with pytest.raises(DatabaseServiceError, match="updates must not be empty"):
             await svc.update("events", {"id": "1"}, {})
 
 
@@ -441,4 +504,17 @@ class TestDatabaseServiceAdapterErrors:
                 table="audit_events",
                 primary_key={"id": "1"},
                 updates={"status": "reviewed"},
+            )
+
+    @pytest.mark.asyncio
+    async def test_count_adapter_error_raises_service_error(self):
+        from service.databaseService import DatabaseServiceError
+        from data.databaseAdapter import AdapterError
+        adapter = MagicMock()
+        adapter.count = AsyncMock(side_effect=AdapterError("pool down"))
+        svc = self._make_svc(adapter)
+        with pytest.raises(DatabaseServiceError, match="pool down"):
+            await svc.count(
+                table="audit_events",
+                filters=[{"field": "tenant_id", "value": "t-1"}],
             )

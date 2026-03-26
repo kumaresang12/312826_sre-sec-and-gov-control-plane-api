@@ -23,15 +23,15 @@ CONFIG = {
     },
     "postgres": {
         # Set POSTGRES_DSN to a full DSN string to override individual params.
-        "dsn": os.getenv("POSTGRES_DSN", None),
-        "host": os.getenv("POSTGRES_HOST", "localhost"),
-        "port": os.getenv("POSTGRES_PORT", "5432"),
-        "database": os.getenv("POSTGRES_DB", "audit_events"),
-        "user": os.getenv("POSTGRES_USER", "postgres"),
-        "password": os.getenv("POSTGRES_PASSWORD", ""),
-        "schema": os.getenv("POSTGRES_SCHEMA", "secgov_audit"),
-        "pool_min_size": os.getenv("POSTGRES_POOL_MIN", "2"),
-        "pool_max_size": os.getenv("POSTGRES_POOL_MAX", "10"),
+        "dsn": os.getenv("POSTGRES_DSN"),
+        "host": os.getenv("POSTGRES_HOST"),
+        "port": os.getenv("POSTGRES_PORT"),
+        "database": os.getenv("POSTGRES_DB"),
+        "user": os.getenv("POSTGRES_USER"),
+        "password": os.getenv("POSTGRES_PASSWORD"),
+        "schema": os.getenv("POSTGRES_SCHEMA"),
+        "pool_min_size": os.getenv("POSTGRES_POOL_MIN"),
+        "pool_max_size": os.getenv("POSTGRES_POOL_MAX"),
     },
     "cors": {
         "origins": json.loads(os.getenv("CORS_ORIGINS", '["http://localhost:3000", "http://127.0.0.1:3000"]'))

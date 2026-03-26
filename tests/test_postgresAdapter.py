@@ -31,6 +31,8 @@ def _make_cursor_ctx(rows=None, rowcount=0):
     """
     cur = AsyncMock()
     cur.fetchall = AsyncMock(return_value=rows if rows is not None else [])
+    first_row = (rows[0] if rows else None)
+    cur.fetchone = AsyncMock(return_value=first_row)
     cur.rowcount = rowcount
     ctx = MagicMock()
     ctx.__aenter__ = AsyncMock(return_value=cur)
@@ -137,13 +139,13 @@ class TestBuildWhere:
 
     def test_should_build_simple_equality_clause(self, build_where):
         sql, values = build_where([{"field": "tenant_id", "value": "t-123"}])
-        assert sql == '"tenant_id" IS NOT DISTINCT FROM %s'
+        assert sql == '("tenant_id") IS NOT DISTINCT FROM %s'
         assert values == ["t-123"]
 
     def test_should_accept_none_as_value_in_simple_filter(self, build_where):
         """None is passed as a bound parameter with IS NOT DISTINCT FROM so NULL rows match."""
         sql, values = build_where([{"field": "deleted_at", "value": None}])
-        assert '"deleted_at" IS NOT DISTINCT FROM %s' in sql
+        assert '("deleted_at") IS NOT DISTINCT FROM %s' in sql
         assert values == [None]
 
     def test_should_build_jsonb_dot_notation_clause(self, build_where):
@@ -190,8 +192,8 @@ class TestBuildWhere:
             {"field": "status", "value": "active"},
         ])
         assert " AND " in sql
-        assert '"tenant_id" IS NOT DISTINCT FROM %s' in sql
-        assert '"status" IS NOT DISTINCT FROM %s' in sql
+        assert '("tenant_id") IS NOT DISTINCT FROM %s' in sql
+        assert '("status") IS NOT DISTINCT FROM %s' in sql
         assert values == ["t-1", "active"]
 
     def test_should_mix_filter_types_in_same_where_clause(self, build_where):
@@ -215,6 +217,49 @@ class TestBuildWhere:
     def test_should_raise_when_filter_is_missing_field_key(self, build_where):
         with pytest.raises(ValueError, match="missing required 'field' key"):
             build_where([{"value": "something_without_field"}])
+
+    def test_should_support_neq_operator(self, build_where):
+        sql, values = build_where([{"field": "status", "operator": "neq", "value": "archived"}])
+        assert sql == '("status") IS DISTINCT FROM %s'
+        assert values == ["archived"]
+
+    def test_should_support_gt_operator(self, build_where):
+        sql, values = build_where([{"field": "created_at", "operator": "gt", "value": "2026-01-01"}])
+        assert sql == '("created_at") > %s'
+        assert values == ["2026-01-01"]
+
+    def test_should_support_gte_operator(self, build_where):
+        sql, values = build_where([{"field": "created_at", "operator": "gte", "value": "2026-01-01"}])
+        assert sql == '("created_at") >= %s'
+        assert values == ["2026-01-01"]
+
+    def test_should_support_lt_operator(self, build_where):
+        sql, values = build_where([{"field": "created_at", "operator": "lt", "value": "2026-12-31"}])
+        assert sql == '("created_at") < %s'
+        assert values == ["2026-12-31"]
+
+    def test_should_support_lte_operator(self, build_where):
+        sql, values = build_where([{"field": "created_at", "operator": "lte", "value": "2026-12-31"}])
+        assert sql == '("created_at") <= %s'
+        assert values == ["2026-12-31"]
+
+    def test_should_support_in_operator_with_value_list(self, build_where):
+        sql, values = build_where([{"field": "control_id", "operator": "in", "value": ["c-1", "c-2"]}])
+        assert sql == '("control_id") IN (%s, %s)'
+        assert values == ["c-1", "c-2"]
+
+    def test_should_raise_for_empty_in_values(self, build_where):
+        with pytest.raises(ValueError, match="in operator must be a non-empty list or tuple"):
+            build_where([{"field": "control_id", "operator": "in", "value": []}])
+
+    def test_should_raise_for_unrecognised_operator(self, build_where):
+        with pytest.raises(ValueError, match="Unrecognised operator"):
+            build_where([{"field": "status", "operator": "between", "value": "x"}])
+
+    def test_should_support_dot_notation_with_non_equality_operator(self, build_where):
+        sql, values = build_where([{"field": "details.priority", "operator": "gte", "value": "2"}])
+        assert sql == "(\"details\"->>'priority') >= %s"
+        assert values == ["2"]
 
 
 # ---------------------------------------------------------------------------
@@ -268,7 +313,7 @@ class TestPostgresAdapterLifecycle:
     async def test_should_create_pool_via_kwargs_when_no_dsn(self):
         from data.databases.postgres.postgresAdapter import PostgresAdapter
         adapter = PostgresAdapter(
-            host="myhost", port=5433, database="mydb", user="myuser",
+            host="myhost", port=5433, database="mydb", user="myuser", schema="myschema",
             password="secret", min_size=1, max_size=5,
         )
         mock_pool = AsyncMock()
@@ -284,7 +329,7 @@ class TestPostgresAdapterLifecycle:
 
     async def test_connect_is_idempotent(self):
         from data.databases.postgres.postgresAdapter import PostgresAdapter
-        adapter = PostgresAdapter()
+        adapter = PostgresAdapter(host="localhost", port=5432, database="db", user="user", schema="public")
         mock_pool = AsyncMock()
         with patch(
             "data.databases.postgres.postgresAdapter.AsyncConnectionPool",
@@ -296,7 +341,7 @@ class TestPostgresAdapterLifecycle:
 
     async def test_should_close_pool_on_disconnect(self):
         from data.databases.postgres.postgresAdapter import PostgresAdapter
-        adapter = PostgresAdapter()
+        adapter = PostgresAdapter(host="localhost", port=5432, database="db", user="user", schema="public")
         mock_pool = AsyncMock()
         with patch(
             "data.databases.postgres.postgresAdapter.AsyncConnectionPool",
@@ -356,7 +401,7 @@ class TestPostgresAdapterFind:
         sql = cur.execute.call_args.args[0]
         params = cur.execute.call_args.args[1]
         assert "WHERE" in sql
-        assert '"tenant_id" IS NOT DISTINCT FROM %s' in sql
+        assert '("tenant_id") IS NOT DISTINCT FROM %s' in sql
         assert params == ["t-1"]
 
     async def test_should_omit_where_clause_when_no_filters(self, adapter):
@@ -437,6 +482,49 @@ class TestPostgresAdapterFind:
 
 
 # ---------------------------------------------------------------------------
+# PostgresAdapter.count()
+# ---------------------------------------------------------------------------
+
+class TestPostgresAdapterCount:
+
+    @pytest.fixture
+    def adapter(self):
+        from data.databases.postgres.postgresAdapter import PostgresAdapter
+        a = PostgresAdapter()
+        a._pool = MagicMock()
+        return a
+
+    async def test_should_return_integer_count_on_success(self, adapter):
+        pool, _, _ = _make_pool_with_query(rows=[{"count": 7}])
+        adapter._pool = pool
+        result = await adapter.count("audit_events")
+        assert result == 7
+
+    async def test_should_include_where_clause_for_filters(self, adapter):
+        pool, _, cur = _make_pool_with_query(rows=[{"count": 3}])
+        adapter._pool = pool
+        await adapter.count("events", filters=[{"field": "tenant_id", "value": "t-1"}])
+        sql = cur.execute.call_args.args[0]
+        params = cur.execute.call_args.args[1]
+        assert "SELECT COUNT(*) AS count" in sql
+        assert "WHERE" in sql
+        assert '"tenant_id"' in sql
+        assert params == ["t-1"]
+
+    async def test_should_omit_where_clause_when_no_filters(self, adapter):
+        pool, _, cur = _make_pool_with_query(rows=[{"count": 11}])
+        adapter._pool = pool
+        await adapter.count("events")
+        sql = cur.execute.call_args.args[0]
+        assert "WHERE" not in sql
+
+    async def test_should_raise_runtime_error_when_not_connected(self):
+        from data.databases.postgres.postgresAdapter import PostgresAdapter
+        with pytest.raises(RuntimeError, match="connect\\(\\) has not been called"):
+            await PostgresAdapter().count("events")
+
+
+# ---------------------------------------------------------------------------
 # PostgresAdapter.delete()
 # ---------------------------------------------------------------------------
 
@@ -466,7 +554,7 @@ class TestPostgresAdapterDelete:
         sql = cur.execute.call_args.args[0]
         params = cur.execute.call_args.args[1]
         assert "DELETE FROM" in sql
-        assert '"audit_id" IS NOT DISTINCT FROM %s' in sql
+        assert '("audit_id") IS NOT DISTINCT FROM %s' in sql
         assert "uuid-xyz" in params
 
     async def test_should_raise_when_primary_key_is_empty_dict(self, adapter):
@@ -484,8 +572,8 @@ class TestPostgresAdapterDelete:
         result = await adapter.delete("events", {"tenant_id": "t-1", "seq": "42"})
         sql = cur.execute.call_args.args[0]
         params = cur.execute.call_args.args[1]
-        assert '"tenant_id" IS NOT DISTINCT FROM %s' in sql
-        assert '"seq" IS NOT DISTINCT FROM %s' in sql
+        assert '("tenant_id") IS NOT DISTINCT FROM %s' in sql
+        assert '("seq") IS NOT DISTINCT FROM %s' in sql
         assert result == 1
         assert "t-1" in params
         assert "42" in params
@@ -537,7 +625,7 @@ class TestPostgresAdapterUpdate:
         await adapter.update("events", {"audit_id": "uuid-abc"}, {"col": "val"})
         sql = cur.execute.call_args.args[0]
         params = cur.execute.call_args.args[1]
-        assert '"audit_id" IS NOT DISTINCT FROM %s' in sql
+        assert '("audit_id") IS NOT DISTINCT FROM %s' in sql
         assert params[-1] == "uuid-abc"  # PK value is last
 
     async def test_should_raise_when_primary_key_is_empty(self, adapter):
@@ -629,6 +717,35 @@ class TestPostgresAdapterFindErrors:
         adapter = _adapter_with_raising_pool(psycopg.DatabaseError("syntax error"))
         with pytest.raises(AdapterError, match="query failed"):
             await adapter.find(table="audit_events")
+
+
+class TestPostgresAdapterCountErrors:
+    """psycopg error branches in PostgresAdapter.count()."""
+
+    @pytest.mark.asyncio
+    async def test_undefined_column_raises_value_error(self):
+        import psycopg.errors
+        adapter = _adapter_with_raising_pool(
+            psycopg.errors.UndefinedColumn("column x does not exist")
+        )
+        with pytest.raises(ValueError, match="Unknown column referenced"):
+            await adapter.count(table="audit_events")
+
+    @pytest.mark.asyncio
+    async def test_operational_error_raises_adapter_error(self):
+        import psycopg
+        from data.databaseAdapter import AdapterError
+        adapter = _adapter_with_raising_pool(psycopg.OperationalError("connection refused"))
+        with pytest.raises(AdapterError, match="unavailable"):
+            await adapter.count(table="audit_events")
+
+    @pytest.mark.asyncio
+    async def test_database_error_raises_adapter_error(self):
+        import psycopg
+        from data.databaseAdapter import AdapterError
+        adapter = _adapter_with_raising_pool(psycopg.DatabaseError("syntax error"))
+        with pytest.raises(AdapterError, match="query failed"):
+            await adapter.count(table="audit_events")
 
 
 class TestPostgresAdapterDeleteErrors:

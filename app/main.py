@@ -1,22 +1,52 @@
-from fastapi import FastAPI, Depends, HTTPException, Request, Header, Response
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Depends, HTTPException, Request, Header, Response, Path
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
-from typing import List, Optional
+from pydantic import BaseModel, ValidationError
+from typing import Annotated, List, Optional, TypeVar
 import jwt
 import logging
 import time
 
+from service.databaseService import DatabaseService, DatabaseServiceError
+from service.controlsService import ControlNotFoundError
+
 from app.config import get_config
 from data.keycloakAdapter import fetch_realm_public_key
-from service import authorizationService
+from service import authorizationService, controlsService
 from service.authorizationService import extract_realm_from_issuer, validate_issuer
 from middleware.securityHeaders import SecurityHeadersMiddleware
+from schemas.controls import ControlDefinition, ControlListResponse, GetControlParams, ListControlsParams
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Authorization Decision API", version="1.0.0")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Manage the database connection pool for the lifetime of the application.
+
+    The DatabaseService connects at startup. If connection fails, controls 
+    endpoints will be unavailable (app.state.db remains None).
+    """
+    db = None
+    try:
+        db = DatabaseService()
+        await db.connect()
+        app.state.db = db
+    except Exception as e:
+        logger.warning("Failed to connect to DatabaseService: %s. Controls endpoints will be unavailable.", e)
+        app.state.db = None
+    
+    try:
+        yield
+    finally:
+        if db is not None:
+            await db.disconnect()
+
+
+app = FastAPI(title="Authorization Decision API", version="1.0.0", lifespan=lifespan)
 
 security = HTTPBearer()
 
@@ -268,3 +298,103 @@ def health_check(request: Request):
         raise HTTPException(status_code=503, detail=result)
     
     return result
+
+
+# ---------------------------------------------------------------------------
+# Database adapter dependency (required by controls endpoints)
+# ---------------------------------------------------------------------------
+
+
+def get_adapter(request: Request):
+    """FastAPI dependency that returns a connected DatabaseService.
+
+    The service is stored on ``app.state.db`` by the lifespan handler.
+    """
+    db = getattr(request.app.state, "db", None)
+    if db is None:
+        raise HTTPException(status_code=503, detail="Controls database is not configured")
+    return db
+
+
+# ---------------------------------------------------------------------------
+# Controls catalog endpoints
+# ---------------------------------------------------------------------------
+
+TParams = TypeVar("TParams", bound=BaseModel)
+
+
+def _parse_query_params(model: type[TParams], query_params) -> TParams:
+    try:
+        return model(**query_params)
+    except ValidationError as e:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid query parameters: {e.errors()}"
+        )
+
+def _query_params_dependency(model: type[TParams]):
+    def _dependency(request: Request) -> TParams:
+        return _parse_query_params(model, request.query_params)
+    return Depends(_dependency)
+
+@app.get("/v1/controls", response_model=ControlListResponse)
+async def list_controls_endpoint(
+    params: Annotated[ListControlsParams, _query_params_dependency(ListControlsParams)],
+    response: Response,
+    x_trace_id: str = Header(..., alias="x-trace-id"),
+    x_request_id: str = Header(..., alias="x-request-id"),
+    _token=Depends(verify_token),
+    adapter=Depends(get_adapter)
+):
+    """Return a paginated list of compliance controls.
+
+    Supports optional filtering by ``control_set``, ``owner``, ``frequency``,
+    and ``enabled`` (active/inactive). Requires a valid Keycloak Bearer token.
+    """
+    logger.debug(f"GET /v1/controls - Params: {params}, x-trace-id: {x_trace_id}, x-request-id: {x_request_id}")
+    response.headers["x-trace-id"] = x_trace_id
+    response.headers["x-request-id"] = x_request_id
+    try:
+        result = await controlsService.list_control_service(adapter, params)
+        logger.debug(f"Controls list result: count={len(result.controls)} page={result.pagination.page} total={result.pagination.total_count}")
+        return result
+    except DatabaseServiceError as exc:
+        logger.error(f"DatabaseServiceError in list_controls_endpoint: {exc}")
+        raise HTTPException(status_code=500, detail=str(exc))
+
+
+@app.get("/v1/controls/{control_id}", response_model=ControlDefinition)
+async def get_control_endpoint(
+    _params: Annotated[GetControlParams, _query_params_dependency(GetControlParams)],
+    response: Response,
+    x_trace_id: str = Header(..., alias="x-trace-id"),
+    x_request_id: str = Header(..., alias="x-request-id"),
+    control_id: str = Path(..., max_length=50, pattern=r"^[\w-]+$"),
+    _token=Depends(verify_token),
+    adapter=Depends(get_adapter)
+):
+    """Fetch a single control by its ID.
+
+    Returns 404 with error code ``CONTROL_NOT_FOUND`` when the ID does not
+    exist. Requires a valid Keycloak Bearer token.
+    """
+    logger.debug(f"GET /v1/controls/{{control_id}} - control_id: {control_id}, x-trace-id: {x_trace_id}, x-request-id: {x_request_id}")
+    response.headers["x-trace-id"] = x_trace_id
+    response.headers["x-request-id"] = x_request_id
+    try:
+        result = await controlsService.get_control_service(adapter, control_id)
+        logger.debug(f"Control fetched: control_id={control_id}")
+        return result
+    except ControlNotFoundError as exc:
+        logger.warning(f"ControlNotFoundError: {exc}")
+        return JSONResponse(
+            status_code=404,
+            content=ErrorResponse(
+                error="CONTROL_NOT_FOUND",
+                message=f"Control with ID '{exc.control_id}' not found",
+                timestamp=int(time.time_ns()),
+            ).model_dump(),
+        )
+    except DatabaseServiceError as exc:
+        logger.error(f"DatabaseServiceError in get_control_endpoint: {exc}")
+        raise HTTPException(status_code=500, detail=str(exc))

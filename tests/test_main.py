@@ -27,7 +27,8 @@ class TestMainModule:
     
     def test_setup_app(self):
         """Test app setup configuration."""
-        with patch('app.main.get_config') as mock_config:
+        with patch('app.main.get_config') as mock_config, \
+             patch('app.main.app.add_middleware'):
             mock_config.return_value = {
                 'logLevel': 'INFO',
                 'cors': {'origins': ['http://localhost:3000']},
@@ -43,7 +44,8 @@ class TestMainModule:
     
     def test_setup_app_with_security_headers(self):
         """Test app setup with security headers enabled."""
-        with patch('app.main.get_config') as mock_config:
+        with patch('app.main.get_config') as mock_config, \
+             patch('app.main.app.add_middleware'):
             mock_config.return_value = {
                 'logLevel': 'INFO',
                 'cors': {'origins': ['*']},

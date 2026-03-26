@@ -382,61 +382,61 @@ class TestPostgresConfig:
 
     # --- Defaults (no env vars set) ---
 
-    def test_should_default_host_to_localhost(self):
-        """Default host is 'localhost' when POSTGRES_HOST env var is absent."""
+    def test_should_default_host_to_none(self):
+        """Default host is None when POSTGRES_HOST env var is absent."""
         with patch.dict(os.environ, {}, clear=False):
             self._clear_postgres_env()
             pg = self._load_real_config()['postgres']
 
-        assert pg['host'] == 'localhost'
+        assert pg['host'] is None
 
-    def test_should_default_port_to_5432_string(self):
-        """Default port string is '5432' when POSTGRES_PORT is absent."""
+    def test_should_default_port_to_none(self):
+        """Default port is None when POSTGRES_PORT is absent."""
         with patch.dict(os.environ, {}, clear=False):
             self._clear_postgres_env()
             pg = self._load_real_config()['postgres']
 
-        assert pg['port'] == '5432'
+        assert pg['port'] is None
 
-    def test_should_default_database_to_audit_events(self):
-        """Default database name is 'audit_events' when POSTGRES_DB is absent."""
+    def test_should_default_database_to_none(self):
+        """Default database name is None when POSTGRES_DB is absent."""
         with patch.dict(os.environ, {}, clear=False):
             self._clear_postgres_env()
             pg = self._load_real_config()['postgres']
 
-        assert pg['database'] == 'audit_events'
+        assert pg['database'] is None
 
-    def test_should_default_user_to_postgres(self):
-        """Default user is 'postgres' when POSTGRES_USER is absent."""
+    def test_should_default_user_to_none(self):
+        """Default user is None when POSTGRES_USER is absent."""
         with patch.dict(os.environ, {}, clear=False):
             self._clear_postgres_env()
             pg = self._load_real_config()['postgres']
 
-        assert pg['user'] == 'postgres'
+        assert pg['user'] is None
 
-    def test_should_default_password_to_empty_string(self):
-        """Default password is '' (no password) when POSTGRES_PASSWORD is absent."""
+    def test_should_default_password_to_none(self):
+        """Default password is None when POSTGRES_PASSWORD is absent."""
         with patch.dict(os.environ, {}, clear=False):
             self._clear_postgres_env()
             pg = self._load_real_config()['postgres']
 
-        assert pg['password'] == ''
+        assert pg['password'] is None
 
-    def test_should_default_pool_min_to_2(self):
-        """Default pool_min_size is '2' when POSTGRES_POOL_MIN is absent."""
+    def test_should_default_pool_min_to_none(self):
+        """Default pool_min_size is None when POSTGRES_POOL_MIN is absent."""
         with patch.dict(os.environ, {}, clear=False):
             self._clear_postgres_env()
             pg = self._load_real_config()['postgres']
 
-        assert pg['pool_min_size'] == '2'
+        assert pg['pool_min_size'] is None
 
-    def test_should_default_pool_max_to_10(self):
-        """Default pool_max_size is '10' when POSTGRES_POOL_MAX is absent."""
+    def test_should_default_pool_max_to_none(self):
+        """Default pool_max_size is None when POSTGRES_POOL_MAX is absent."""
         with patch.dict(os.environ, {}, clear=False):
             self._clear_postgres_env()
             pg = self._load_real_config()['postgres']
 
-        assert pg['pool_max_size'] == '10'
+        assert pg['pool_max_size'] is None
 
     def test_should_default_dsn_to_none(self):
         """

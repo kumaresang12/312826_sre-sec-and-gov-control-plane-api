@@ -112,14 +112,14 @@ class PostgresAdapter(DatabaseAdapter):
         self,
         dsn: str | None = None,
         *,
-        host: str = "localhost",
-        port: int = 5432,
-        database: str = "audit_events",
-        user: str = "postgres",
-        password: str = "",
+        host: str | None = None,
+        port: int | None = None,
+        database: str | None = None,
+        user: str | None = None,
+        password: str | None = None,
         schema: str | None = None,
-        min_size: int = 2,
-        max_size: int = 10,
+        min_size: int | None = None,
+        max_size: int | None = None,
     ) -> None:
         self._dsn = dsn
         self._host = host
@@ -152,20 +152,32 @@ class PostgresAdapter(DatabaseAdapter):
             else:
                 conninfo = self._dsn
         else:
+            missing = [k for k, v in {
+                "host": self._host,
+                "port": self._port,
+                "database": self._database,
+                "user": self._user,
+                "schema": self._schema,
+            }.items() if not v]
+            if missing:
+                raise ValueError(
+                    "PostgresAdapter missing required connection fields: "
+                    + ", ".join(missing)
+                )
             kwargs: dict[str, Any] = dict(
                 host=self._host,
                 port=self._port,
                 dbname=self._database,
                 user=self._user,
-                password=self._password,
+                password=self._password or "",
+                options=_build_search_path_options(self._schema)
             )
-            if self._schema:
-                kwargs["options"] = _build_search_path_options(self._schema)
+                
             conninfo = psycopg.conninfo.make_conninfo(**kwargs)
         pool = AsyncConnectionPool(
             conninfo,
-            min_size=self._min_size,
-            max_size=self._max_size,
+            min_size=self._min_size or 2,
+            max_size=self._max_size or 10,
             open=False,
         )
         try:
@@ -220,16 +232,55 @@ class PostgresAdapter(DatabaseAdapter):
 
         clauses: list[str] = []
         values: list[Any] = []
+        supported_ops = {"eq", "neq", "gt", "gte", "lt", "lte", "in"}
+
+        def _append_operator_clause(expr: str, op: str, val: Any) -> str:
+            if op == "eq":
+                values.append(val)
+                return f"({expr}) IS NOT DISTINCT FROM %s"
+            if op == "neq":
+                values.append(val)
+                return f"({expr}) IS DISTINCT FROM %s"
+            if op == "gt":
+                values.append(val)
+                return f"({expr}) > %s"
+            if op == "gte":
+                values.append(val)
+                return f"({expr}) >= %s"
+            if op == "lt":
+                values.append(val)
+                return f"({expr}) < %s"
+            if op == "lte":
+                values.append(val)
+                return f"({expr}) <= %s"
+            if op == "in":
+                if not isinstance(val, (list, tuple)) or len(val) == 0:
+                    raise ValueError("in operator must be a non-empty list or tuple")
+                placeholders = ", ".join(["%s"] * len(val))
+                values.extend(val)
+                return f"({expr}) IN ({placeholders})"
+            raise ValueError(f"Unrecognised operator '{op}'.")
 
         for f in filters:
             field = f.get("field")
-            if "value" not in f:
-                raise ValueError(f"Filter is missing required 'value' key: {f!r}")
-            value = f["value"]
             json_array_key = f.get("json_array_key")
 
             if not field:
                 raise ValueError(f"Filter is missing required 'field' key: {f!r}")
+
+            if "value" not in f:
+                raise ValueError(f"Filter is missing required 'value' key: {f!r}")
+
+            value = f["value"]
+
+            operator = f.get("operator") or "eq"
+            operator = str(operator).lower()
+            if operator not in supported_ops:
+                raise ValueError(f"Unrecognised operator '{operator}'.")
+
+            if operator == "in":
+                if not isinstance(value, (list, tuple)) or len(value) == 0:
+                    raise ValueError("in operator must be a non-empty list or tuple")
 
             # Parse optional dot-notation (e.g. "details.address.city") upfront.
             # All parts after the first are the JSONB traversal path; may be empty.
@@ -262,12 +313,9 @@ class PostgresAdapter(DatabaseAdapter):
                         array_source += f"->'{key}'"
                 else:
                     array_source = _quote(col)
-                clauses.append(
-                    f"EXISTS ("
-                    f"SELECT 1 FROM jsonb_array_elements({array_source}) AS _elem "
-                    f"WHERE (_elem->>'{json_array_key}') IS NOT DISTINCT FROM %s"
-                    f")"
-                )
+                elem_expr = f"_elem->>'{json_array_key}'"
+                elem_clause = _append_operator_clause(elem_expr, operator, value)
+                clauses.append(f"EXISTS (SELECT 1 FROM jsonb_array_elements({array_source}) AS _elem WHERE {elem_clause})")
             elif jsonb_path:
                 # Multi-level JSONB path: ("col"->'k1'->...->>'kN') IS NOT DISTINCT FROM %s
                 # Intermediate keys use -> (returns JSONB); final key uses ->> (returns text).
@@ -281,12 +329,10 @@ class PostgresAdapter(DatabaseAdapter):
                 for key in jsonb_path[:-1]:
                     path_expr += f"->'{key}'"
                 path_expr += f"->>'{jsonb_path[-1]}'"
-                clauses.append(f"({path_expr}) IS NOT DISTINCT FROM %s")
+                clauses.append(_append_operator_clause(path_expr, operator, value))
             else:
                 # IS NOT DISTINCT FROM handles NULL correctly (= %s would not).
-                clauses.append(f"{_quote(col)} IS NOT DISTINCT FROM %s")
-
-            values.append(value)
+                clauses.append(_append_operator_clause(_quote(col), operator, value))
 
         return " AND ".join(clauses), values
 
@@ -366,6 +412,44 @@ class PostgresAdapter(DatabaseAdapter):
             raise AdapterError("Database query failed.") from exc
 
         return list(rows)
+
+    async def count(
+        self,
+        table: str,
+        filters: list[dict[str, Any]] | None = None,
+    ) -> int:
+        """
+        Count rows matching all filters (AND semantics).
+        """
+        pool = self._require_pool()
+        filters = filters or []
+
+        where_sql, values = self._build_where(filters)
+
+        sql_parts = [f"SELECT COUNT(*) AS count FROM {_quote(table)}"]
+        if where_sql:
+            sql_parts.append(f"WHERE {where_sql}")
+
+        sql = " ".join(sql_parts)
+        logger.debug("count SQL: %s | param_count: %d", sql, len(values))
+
+        try:
+            async with pool.connection() as conn:
+                async with conn.cursor(row_factory=dict_row) as cur:
+                    await cur.execute(sql, values)
+                    row = await cur.fetchone()
+        except psycopg.errors.UndefinedColumn as exc:
+            raise ValueError(f"Unknown column referenced in query: {exc}") from exc
+        except (psycopg.OperationalError, psycopg.InterfaceError) as exc:
+            logger.error("PostgreSQL connectivity failure in count: %s", exc)
+            raise AdapterError("Database is unavailable.") from exc
+        except psycopg.DatabaseError as exc:
+            logger.error("PostgreSQL error in count: %s", exc)
+            raise AdapterError("Database query failed.") from exc
+
+        if not row:
+            return 0
+        return int(row["count"])
 
     async def delete(
         self,
