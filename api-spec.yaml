@@ -1,9 +1,14 @@
 openapi: 3.0.3
 info:
-  title: Authorization Decision API
+  title: Security & Governance Control Plane API
   description: |
-    Multi-tenant authorization API that evaluates access decisions based on JWT claims, 
-    tenant configuration, role-based access control (RBAC), and API/GraphQL endpoint permissions.
+    Multi-tenant authorization and compliance evidence API for the
+    Security & Governance Control Plane.
+
+    **Services:**
+    - **Authorization Decision API**: Evaluates access decisions based on JWT claims,
+      tenant configuration, RBAC, API/GraphQL endpoint permissions, and active waivers.
+
     
     **Authorization Flow:**
     1. Client sends request with Keycloak JWT token
@@ -35,6 +40,11 @@ tags:
     description: Authorization decision endpoints
   - name: Bundle Management
     description: OPA policy bundle management endpoints
+  - name: Evidence
+    description: Compliance evidence framework — control catalog management, evidence pack generation,
+      validation, search, and export. Supports SOC2 baseline controls for MVP.
+  - name: Health
+    description: Service health endpoints
 
 paths:
   /v1/policies/decide:
@@ -578,6 +588,183 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /v1/controls:
+    get:
+      tags:
+        - Evidence
+      summary: List controls catalog
+      description: |
+        Returns a paginated list of compliance controls.
+        Supports optional filtering by control set, owner, frequency, and enabled status. Controls define the compliance requirements that evidence must satisfy.
+        
+        **Required Roles:** Any authenticated role
+      operationId: controlsCatalog
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID for correlating requests across services
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        - name: control_set
+          in: query
+          description: Filter by control set (e.g., `SOC2`, `ISO27001`)
+          required: false
+          schema:
+            type: string
+          example: "baseline"
+        - name: owner
+          in: query
+          description: Filter by owning team (e.g., `AppSec`, `CloudSec`, `GRC`)
+          required: false
+          schema:
+            type: string
+          example: "AppSec"
+        - name: frequency
+          in: query
+          description: Filter by evidence collection frequency (e.g., `every_build`, `quarterly`, `annual`)
+          required: false
+          schema:
+            $ref: '#/components/schemas/ControlFrequency'
+        - name: enabled
+          in: query
+          description: Filter by enabled status (true/false)
+          required: false
+          schema:
+            type: boolean
+            default: true
+          example: true
+        - name: page
+          in: query
+          description: Page number (1-based)
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          example: 1
+        - name: page_size
+          in: query
+          description: Number of items per page
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+          example: 50
+      responses:
+        '200':
+          description: Controls list retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ControlListResponse'
+        '401':
+          description: Unauthorized - missing or invalid JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "UNAUTHORIZED"
+                message: "Invalid token"
+                timestamp: 1768905388315571000
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "INTERNAL_SERVER_ERROR"
+                message: "Controls database not configured"
+                timestamp: 1768905388315571000
+
+  /v1/controls/{control_id}:
+    get:
+      tags:
+        - Evidence
+      summary: Get control by ID
+      description: Fetch a single compliance control by its identifier.
+      operationId: getControlById
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID for correlating requests across services
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        - name: control_id
+          in: path
+          description: Control identifier
+          required: true
+          schema:
+            type: string
+            maxLength: 50
+            pattern: '^[\w-]+$'
+          example: "AC-01"
+      responses:
+        '200':
+          description: Control retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ControlDefinition'
+        '401':
+          description: Unauthorized - missing or invalid JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "UNAUTHORIZED"
+                message: "Invalid token"
+                timestamp: 1768905388315571000
+        '404':
+          description: Control not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "CONTROL_NOT_FOUND"
+                message: "Control with ID 'DOES-NOT-EXIST' not found"
+                timestamp: 1768905388315571000
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "INTERNAL_SERVER_ERROR"
+                message: "Controls database not configured"
+                timestamp: 1768905388315571000
 components:
   securitySchemes:
     BearerAuth:
@@ -774,7 +961,9 @@ components:
           enum:
             - BAD_REQUEST
             - UNAUTHORIZED
+            - FORBIDDEN
             - NOT_FOUND
+            - CONTROL_NOT_FOUND
             - INTERNAL_SERVER_ERROR
           example: "BAD_REQUEST"
         
@@ -937,6 +1126,124 @@ components:
                 - file: "authz/central/api_access.rego"
                   line: 42
                   message: "rego_parse_error: unexpected identifier token"
+
+    ControlFrequency:
+      type: string
+      enum: [every_build, every_release, quarterly, annual]
+      description: Execution frequency for a control
+      example: "every_build"
+
+    RequiredEvidence:
+      type: object
+      required:
+        - type
+        - pattern
+      properties:
+        type:
+          type: string
+          enum: [audit_event, test_result]
+          description: Evidence source type
+        pattern:
+          type: string
+          description: Pattern used to identify required evidence
+        filter:
+          type: object
+          additionalProperties:
+            type: string
+          description: Optional key-value filters
+        description:
+          type: string
+          description: Optional human-readable evidence notes
+        filename:
+          type: string
+          description: Optional evidence filename
+
+    ControlDefinition:
+      type: object
+      required:
+        - control_id
+        - title
+        - statement
+        - required_tests
+        - required_evidence
+        - frequency
+        - owner
+        - enabled
+      properties:
+        control_id:
+          type: string
+          description: Unique control identifier
+          example: "AC-01"
+        title:
+          type: string
+          description: Control title
+          example: "Access Control Policy and Procedures"
+        statement:
+          type: string
+          description: Control statement text
+          example: "The organization develops, documents, and disseminates access control policy."
+        required_tests:
+          type: array
+          description: Required test identifiers for this control
+          items:
+            type: string
+          example:
+            - "test_access_policy_exists"
+            - "test_access_reviews_scheduled"
+        required_evidence:
+          type: array
+          description: Evidence requirements for this control
+          items:
+            $ref: '#/components/schemas/RequiredEvidence'
+        frequency:
+          $ref: '#/components/schemas/ControlFrequency'
+        owner:
+          type: string
+          description: Owning team or function
+          example: "AppSec"
+        enabled:
+          type: boolean
+          description: Whether the control is active
+          example: true
+
+    Pagination:
+      type: object
+      required:
+        - page
+        - page_size
+        - total_count
+        - total_pages
+      properties:
+        page:
+          type: integer
+          minimum: 1
+          example: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 200
+          example: 50
+        total_count:
+          type: integer
+          minimum: 0
+          example: 125
+        total_pages:
+          type: integer
+          minimum: 0
+          example: 3
+
+    ControlListResponse:
+      type: object
+      required:
+        - controls
+        - pagination
+      properties:
+        controls:
+          type: array
+          items:
+            $ref: '#/components/schemas/ControlDefinition'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
 
   examples:
     JWTTokenExample:

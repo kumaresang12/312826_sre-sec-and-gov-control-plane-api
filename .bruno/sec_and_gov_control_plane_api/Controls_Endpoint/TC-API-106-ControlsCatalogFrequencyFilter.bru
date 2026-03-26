@@ -1,0 +1,52 @@
+meta {
+  name: TC-API-106-ControlsCatalogFrequencyFilter
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{control_endpoint_url}}?frequency=every_build
+  body: none
+  auth: bearer
+}
+
+params:query {
+  frequency: every_build
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  const body = res.getBody();
+  
+  expect(res.getStatus()).to.equal(200);
+  expect(body.controls).to.be.an("array");
+  
+  body.controls.forEach((control) => {
+    expect(control.frequency).to.equal("every_build");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
