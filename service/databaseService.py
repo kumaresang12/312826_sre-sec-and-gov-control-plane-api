@@ -41,17 +41,31 @@ def _build_adapter() -> DatabaseAdapter:
     """Construct the configured database adapter from environment config."""
     config = get_config()
     pg_cfg = config.get("postgres", {})
-    return PostgresAdapter(
-        dsn=pg_cfg.get("dsn"),
-        host=pg_cfg.get("host", "localhost"),
-        port=int(pg_cfg.get("port", 5432)),
-        database=pg_cfg.get("database", "audit_events"),
-        user=pg_cfg.get("user", "postgres"),
-        password=pg_cfg.get("password", ""),
-        schema=pg_cfg.get("schema") or None,
-        min_size=int(pg_cfg.get("pool_min_size", 2)),
-        max_size=int(pg_cfg.get("pool_max_size", 10)),
-    )
+
+    def _get_int(key: str) -> int | None:
+        value = pg_cfg.get(key)
+        if value is None:
+            return None
+        if isinstance(value, str):
+            stripped = value.strip()
+            if stripped == "":
+                return None
+            value = stripped
+        return int(value)
+
+    kwargs = {
+        "dsn": pg_cfg.get("dsn"),
+        "host": pg_cfg.get("host"),
+        "port": _get_int("port"),
+        "database": pg_cfg.get("database"),
+        "user": pg_cfg.get("user"),
+        "password": pg_cfg.get("password"),
+        "schema": pg_cfg.get("schema"),
+        "min_size": _get_int("pool_min_size"),
+        "max_size": _get_int("pool_max_size"),
+    }
+    kwargs = {k: v for k, v in kwargs.items() if v is not None}
+    return PostgresAdapter(**kwargs)
 
 
 class DatabaseService:
@@ -150,6 +164,31 @@ class DatabaseService:
             return await self._adapter.delete(table=table, primary_key=primary_key)
         except (AdapterError, ValueError) as exc:
             logger.debug("Database error in delete: %s", exc)
+            raise DatabaseServiceError(str(exc)) from exc
+
+    async def count(
+        self,
+        table: str,
+        filters: list[dict[str, Any]] | None = None,
+    ) -> int:
+        """
+        Generic count on any table with dynamic parameterised filters.
+
+        Returns the number of rows that match the supplied filters.
+
+        Raises:
+            ValueError:           Invalid caller input, such as an unknown column
+                                  name, unsafe/unsupported identifier, or malformed
+                                  filter arguments passed to the adapter.
+            DatabaseServiceError: Database connectivity or query execution failure.
+        """
+        try:
+            return await self._adapter.count(
+                table=table,
+                filters=filters,
+            )
+        except (AdapterError, ValueError) as exc:
+            logger.debug("Database error in count: %s", exc)
             raise DatabaseServiceError(str(exc)) from exc
 
     async def update(

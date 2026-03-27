@@ -85,6 +85,24 @@ class DatabaseAdapter(ABC):
         """
 
     @abstractmethod
+    async def count(
+        self,
+        table: str,
+        filters: list[dict[str, Any]] | None = None,
+    ) -> int:
+        """
+        Count rows from *table* matching all supplied *filters* (AND semantics).
+
+        Args:
+            table:   Table name.
+            filters: List of filter dicts; see class docstring for shape.
+                     An empty list / None counts all rows.
+
+        Returns:
+            Number of matching rows.
+        """
+
+    @abstractmethod
     async def delete(
         self,
         table: str,

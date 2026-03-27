@@ -23,6 +23,9 @@ class _FullImpl(DatabaseAdapter):
     async def delete(self, table, primary_key):
         return 0
 
+    async def count(self, table, filters=None):
+        return 0
+
     async def update(self, table, primary_key, updates):
         return 0
 
@@ -37,6 +40,9 @@ class _MissingFind(DatabaseAdapter):
     """Subclass that omits find() — used to verify ABC enforcement."""
 
     async def delete(self, table, primary_key):
+        return 0
+
+    async def count(self, table, filters=None):
         return 0
 
     async def update(self, table, primary_key, updates):
@@ -57,6 +63,9 @@ class _MissingConnect(DatabaseAdapter):
         return []
 
     async def delete(self, table, primary_key):
+        return 0
+
+    async def count(self, table, filters=None):
         return 0
 
     async def update(self, table, primary_key, updates):
@@ -138,6 +147,17 @@ class TestDatabaseAdapterABC:
 
         # Act
         result = await adapter.update("my_table", {"id": "1"}, {"col": "val"})
+
+        # Assert
+        assert isinstance(result, int)
+
+    async def test_count_returns_int(self):
+        """count() must return an integer row count."""
+        # Arrange
+        adapter = _FullImpl()
+
+        # Act
+        result = await adapter.count("my_table", [{"field": "tenant_id", "value": "t-1"}])
 
         # Assert
         assert isinstance(result, int)
