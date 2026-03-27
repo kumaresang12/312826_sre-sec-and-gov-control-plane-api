@@ -204,6 +204,12 @@ def build_opa_input(mapped_claims: Dict[str, Any], request_data: Dict[str, Any],
                 "tool_id": tool_data.get("tool_id"),
                 "action": tool_data.get("action")
             }
+        if "model" in request_data.get("data", {}):
+            model_data = request_data["data"]["model"]
+            result["model"] = {
+                "model_id": model_data.get("model_id"),
+                "usage_type": model_data.get("usage_type")
+            }
         if "classification_context" in request_data.get("data", {}):
             result["classification_context"] = request_data["data"]["classification_context"]
         if "resource" in request_data.get("data", {}):

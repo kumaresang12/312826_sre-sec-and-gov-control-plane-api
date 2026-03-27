@@ -92,6 +92,10 @@ JWT_MAPPER = {
                 "tool_id": "{{request.data.tool.tool_id}}",
                 "action": "{{request.data.tool.action}}"
             },
+            "model": {
+                "model_id": "{{request.data.model.model_id}}",
+                "usage_type": "{{request.data.model.usage_type}}"
+            },
             "classification_context": "{{request.data.classification_context}}",
             "resource": "{{request.data.resource}}",
             "trace_context": {
