@@ -2,8 +2,8 @@ from fastapi import FastAPI, Depends, HTTPException, Request, Header, Response
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
-from typing import List, Optional
+from pydantic import BaseModel, ValidationError
+from typing import List
 import jwt
 import logging
 import time
@@ -13,10 +13,17 @@ from data.keycloakAdapter import fetch_realm_public_key
 from service import authorizationService
 from service.authorizationService import extract_realm_from_issuer, validate_issuer
 from middleware.securityHeaders import SecurityHeadersMiddleware
+from service.evidencePackExportService import (
+    EvidencePackExportRequest,
+    EvidencePackExportService,
+    EvidencePackExportError,
+)
+from service.databaseService import DatabaseService
 
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Authorization Decision API", version="1.0.0")
+
 
 security = HTTPBearer()
 
@@ -266,5 +273,71 @@ def health_check(request: Request):
     
     if result["status"] == "unhealthy":
         raise HTTPException(status_code=503, detail=result)
-    
+
+    return result
+
+
+@app.get("/v1/evidence-packs/{pack_id}:export")
+async def export_evidence_pack(
+    pack_id: str,
+    request: Request,
+    response: Response,
+    x_trace_id: str = Header(..., alias="x-trace-id"),
+    x_request_id: str = Header(..., alias="x-request-id"),
+    token_payload: dict = Depends(verify_token),
+):
+    """Export a fully assembled evidence pack by pack_id."""
+    logger.info(f"GET /v1/evidence-packs/{pack_id}:export - URL: {request.url}")
+    logger.debug(f"Headers: {dict(request.headers)}")
+
+    # Set response headers
+    response.headers["x-trace-id"] = x_trace_id
+    response.headers["x-request-id"] = x_request_id
+
+    # Validate pack_id as UUID via Pydantic.
+    try:
+        EvidencePackExportRequest(pack_id=pack_id)
+    except ValidationError:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid pack_id '{pack_id}': must be a valid UUID"
+        )
+
+    db = DatabaseService()
+    try:
+        await db.connect()
+        service = EvidencePackExportService(db)
+        result = await service.export(
+            pack_id,
+            token_payload=token_payload,
+            trace_id=x_trace_id,
+            request_id=x_request_id,
+        )
+    except EvidencePackExportError as exc:
+        logger.error("EvidencePackExportError for pack %s: %s", pack_id, exc)
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected server error occurred during evidence processing"
+        )
+    except Exception as exc:
+        logger.error("Unexpected error exporting pack %s: %s", pack_id, exc)
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected server error occurred during evidence processing"
+        )
+    finally:
+        await db.disconnect()
+
+    # Return 400 for PACK_NOT_FOUND errors, 200 for success.
+    if "error" in result:
+        if result["error"]["code"] == "PACK_NOT_FOUND":
+            raise HTTPException(
+                status_code=400,
+                detail=f"Evidence pack '{pack_id}' not found"
+            )
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected server error occurred during evidence processing"
+        )
+
     return result

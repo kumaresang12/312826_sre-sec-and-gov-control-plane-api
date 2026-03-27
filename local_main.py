@@ -44,6 +44,20 @@ os.environ.setdefault("POSTGRES_USER", "audit")
 os.environ.setdefault("POSTGRES_PASSWORD", "password")
 os.environ.setdefault("POSTGRES_SCHEMA", "secgov_audit")
 
+# ── Kafka consumer configuration ────────────────────────────────────────────
+os.environ.setdefault("KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:9092")
+os.environ.setdefault("KAFKA_CONSUMER_TOPIC", "secgov.audit.events")
+os.environ.setdefault("KAFKA_CONSUMER_GROUP_ID", "audit-events-consumer-group")
+os.environ.setdefault("KAFKA_CONSUMER_AUTO_OFFSET_RESET", "earliest")
+os.environ.setdefault("KAFKA_CONSUMER_ENABLE_AUTO_COMMIT", "false")
+
+# ── Kafka SASL authentication ───────────────────────────────────────────────
+os.environ.setdefault("KAFKA_SECURITY_PROTOCOL", "SASL_PLAINTEXT")
+os.environ.setdefault("KAFKA_SASL_MECHANISM", "PLAIN")
+os.environ.setdefault("KAFKA_SASL_USERNAME", "admin")
+os.environ.setdefault("KAFKA_SASL_PASSWORD", "admin-secret")
+
+
 from app.main import app
 
 if __name__ == "__main__":
@@ -54,6 +68,9 @@ if __name__ == "__main__":
     print(f"OPA URL: {os.environ.get('OPA_URL')}")
     print(f"Keycloak: {os.environ.get('KEYCLOAK_URL')}")
     print(f"Log Level: {os.environ.get('LOG_LEVEL')}")
+    print(f"Kafka: {os.environ.get('KAFKA_BOOTSTRAP_SERVERS')}")
+    print(f"Topic: {os.environ.get('KAFKA_CONSUMER_TOPIC')}")
+    print(f"Group: {os.environ.get('KAFKA_CONSUMER_GROUP_ID')}")
     print("=" * 60)
     print("\nMake sure OPA port-forward is running:")
     print("  kubectl port-forward service/opa 8181:8181 -n opa")

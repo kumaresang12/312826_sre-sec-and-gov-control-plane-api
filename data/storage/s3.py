@@ -139,7 +139,8 @@ class S3StorageAdapter(StorageAdapter):
                 Bucket=self.bucket_name,
                 Key=zip_key,
                 Body=zip_buffer,
-                ContentType='application/zip'
+                ContentType='application/zip',
+                ChecksumAlgorithm='SHA256'
             )
             logger.info(f"Uploaded zip file: {zip_key}")
         except ClientError as e:
@@ -337,7 +338,36 @@ class S3StorageAdapter(StorageAdapter):
             logger.error(f"Failed to download file '{file_path}' from zip: {str(e)}")
             raise
     
-    def get_s3_url(self, pack_id: str) -> str:
-        """Returns the S3 URL for the given pack_id's zip file."""
-        zip_key = self._get_zip_key(pack_id)
-        return f"s3://{self.bucket_name}/{zip_key}"
+    def get_presigned_url(
+        self,
+        s3_url: str,
+        expires_in: int = 3600
+    ) -> str:
+        """
+        Generate a presigned download URL for the pack archive.
+        Accepts the S3 URI (e.g. s3://bucket/evidence-pack-abc-123.zip) directly.
+        Returns the presigned URL string.
+        Raises FileNotFoundError if the archive does not exist.
+        Example: get_presigned_url("s3://my-bucket/evidence-pack-abc-123.zip")
+                 -> "https://..."
+        """
+        print(f"Generating presigned URL for: {s3_url}")
+        if not s3_url:
+            raise ValueError("s3_url is required")
+
+        # Parse key from s3://bucket/key
+        if not s3_url.startswith("s3://"):
+            raise ValueError(f"Invalid S3 URL format, expected s3://bucket/key: {s3_url}")
+        zip_key = s3_url.split("/", 3)[-1]
+
+        if not self._zip_exists(zip_key):
+            raise FileNotFoundError(f"Evidence pack not found in S3: {zip_key}")
+
+        presigned_url = self.s3_client.generate_presigned_url(
+            "get_object",
+            Params={"Bucket": self.bucket_name, "Key": zip_key},
+            ExpiresIn=expires_in,
+        )
+
+        logger.info(f"Generated presigned URL for {s3_url} (key: {zip_key})")
+        return presigned_url
