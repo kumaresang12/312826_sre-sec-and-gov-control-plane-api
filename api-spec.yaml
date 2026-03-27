@@ -4,7 +4,7 @@ info:
   description: |
     Multi-tenant authorization API that evaluates access decisions based on JWT claims,
     tenant configuration, role-based access control (RBAC), API/GraphQL endpoint permissions,
-    and access controls for AI agents, data connectors, and tools.
+    and access controls for AI agents, data connectors, tools, and LLM models.
 
     **Authorization Flow:**
     1. Client sends request with Keycloak JWT token
@@ -15,6 +15,7 @@ info:
        - Agent access (associated clients, role, tool/connector scope)
        - Connector access (region, classification, role, action)
        - Tool access (region, classification, role, action)
+       - Model access (region, classification, role, usage type)
        - Data residency enforcement
     4. Returns allow/deny decision with detailed reasons and optional waiver metadata
 
@@ -213,6 +214,26 @@ paths:
                       action: "execute"
                     classification_context:
                       data_class: "public"
+
+              modelAccess:
+                summary: LLM model access check
+                value:
+                  data:
+                    model:
+                      model_id: "gpt-4o"
+                      usage_type: "chat"
+                    classification_context:
+                      data_class: "internal"
+
+              modelAccessRestricted:
+                summary: LLM model access denied — restricted data
+                value:
+                  data:
+                    model:
+                      model_id: "gpt-5-1"
+                      usage_type: "summarization"
+                    classification_context:
+                      data_class: "restricted"
       
       responses:
         '200':
@@ -418,6 +439,38 @@ paths:
                       tenant_id: "tenant_a"
                       policy_version: "v1.0.0"
                       timestamp: 1768906300000000000
+
+                modelDenied:
+                  summary: Access denied - model classification denied for restricted data
+                  value:
+                    result:
+                      decision: "deny"
+                      reasons:
+                        - code: "MODEL_CLASSIFICATION_DENIED"
+                          message: "Model 'gpt-5-1' is not allowed for data classification 'restricted'"
+                          source: "model_access"
+                          model_id: "gpt-5-1"
+                          classification: "restricted"
+                      waivers_applied: []
+                      tenant_id: "tenant_a"
+                      policy_version: "v1.0.0"
+                      timestamp: 1768906400000000000
+
+                modelUsageTypeDenied:
+                  summary: Access denied - model usage type not allowed
+                  value:
+                    result:
+                      decision: "deny"
+                      reasons:
+                        - code: "MODEL_USAGE_TYPE_DENIED"
+                          message: "Usage type 'chat' is not allowed on model 'dall-e-3'"
+                          source: "model_access"
+                          model_id: "dall-e-3"
+                          usage_type: "chat"
+                      waivers_applied: []
+                      tenant_id: "tenant_a"
+                      policy_version: "v1.0.0"
+                      timestamp: 1768906500000000000
         
         '400':
           description: Bad request - invalid input format
@@ -667,11 +720,29 @@ components:
                   enum: [read, write, execute]
                   example: "execute"
 
+            model:
+              type: object
+              description: |
+                LLM model access context. Activates model_access module.
+                Evaluated against the tenant's model_rules configuration.
+              required:
+                - model_id
+              properties:
+                model_id:
+                  type: string
+                  description: Identifier of the LLM model being accessed
+                  example: "gpt-4o"
+                usage_type:
+                  type: string
+                  description: Usage type for the model invocation
+                  enum: [chat, summarization, embeddings, image_generation]
+                  example: "chat"
+
             classification_context:
               type: object
               description: |
                 Data classification context. Used by connector_access, tool_access,
-                and residency modules.
+                model_access, and residency modules.
               properties:
                 data_class:
                   type: string
@@ -807,6 +878,15 @@ components:
             - TOOL_CLASSIFICATION_DENIED
             - TOOL_ROLE_DENIED
             - TOOL_ACTION_DENIED
+            # Model — gate
+            - MODEL_ID_REQUIRED
+            - MODEL_NOT_FOUND
+            - MODEL_DISABLED
+            # Model — policy (waiverable)
+            - MODEL_REGION_DENIED
+            - MODEL_CLASSIFICATION_DENIED
+            - MODEL_ROLE_DENIED
+            - MODEL_USAGE_TYPE_DENIED
             # Data residency
             - CROSS_REGION_RESTRICTED
             - CROSS_REGION_NOT_ALLOWED
@@ -829,6 +909,7 @@ components:
             - agent_access
             - connector_access
             - tool_access
+            - model_access
             - rbac
             - residency
           example: "api_access"
@@ -880,6 +961,17 @@ components:
           description: Tool identifier (tool_access denials)
           example: "tool-image-gen"
 
+        # Model context
+        model_id:
+          type: string
+          description: Model identifier (model_access denials)
+          example: "gpt-4o"
+
+        usage_type:
+          type: string
+          description: Usage type that was denied (model_access denials)
+          example: "chat"
+
         # Region / classification context
         region:
           type: string
@@ -907,7 +999,7 @@ components:
         policy:
           type: string
           description: Policy module where the waiver was applied
-          enum: [connector_access, tool_access, agent_access]
+          enum: [connector_access, tool_access, agent_access, model_access]
           example: "connector_access"
 
         waiver_id:
