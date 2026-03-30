@@ -68,7 +68,7 @@ class EvidencePackSearchFilters(BaseModel):
     """Filters for evidence pack search."""
     model_config = ConfigDict(extra="forbid")
     
-    tenant_id: str
+    tenant_id: Optional[str] = None  # Optional - always overridden by JWT in endpoint
     control_set: Optional[str] = None
     status: Optional[list[PackStatus]] = None
     time_range: Optional[TimeRange] = None

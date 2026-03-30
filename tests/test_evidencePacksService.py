@@ -159,7 +159,7 @@ class TestSearchEvidencePacksService:
     async def test_always_adds_tenant_id_filter(self, mock_adapter):
         """Test that tenant_id filter is always added for isolation."""
         request = SearchEvidencePacksRequest(
-            filters=EvidencePackSearchFilters(tenant_id="tenant-123")
+            filters=EvidencePackSearchFilters()  # tenant_id not required
         )
 
         await search_evidence_packs_service(mock_adapter, "tenant-123", request)
@@ -174,7 +174,6 @@ class TestSearchEvidencePacksService:
         """Test that control_set filter is added when provided."""
         request = SearchEvidencePacksRequest(
             filters=EvidencePackSearchFilters(
-                tenant_id="tenant-123",
                 control_set="SOC2",
             )
         )
@@ -190,7 +189,6 @@ class TestSearchEvidencePacksService:
         """Test that status filter uses IN operator for array matching."""
         request = SearchEvidencePacksRequest(
             filters=EvidencePackSearchFilters(
-                tenant_id="tenant-123",
                 status=[PackStatus.generated, PackStatus.validated],
             )
         )
@@ -212,7 +210,6 @@ class TestSearchEvidencePacksService:
         
         request = SearchEvidencePacksRequest(
             filters=EvidencePackSearchFilters(
-                tenant_id="tenant-123",
                 time_range=TimeRange(start_time=start_time, end_time=end_time),
             )
         )
@@ -245,7 +242,6 @@ class TestSearchEvidencePacksService:
         
         request = SearchEvidencePacksRequest(
             filters=EvidencePackSearchFilters(
-                tenant_id="tenant-123",
                 time_range=TimeRange(start_time=start_time),
             )
         )
@@ -262,7 +258,7 @@ class TestSearchEvidencePacksService:
     async def test_uses_default_sort_when_not_provided(self, mock_adapter):
         """Test that default sort is created_at DESC."""
         request = SearchEvidencePacksRequest(
-            filters=EvidencePackSearchFilters(tenant_id="tenant-123")
+            filters=EvidencePackSearchFilters()
         )
 
         await search_evidence_packs_service(mock_adapter, "tenant-123", request)
@@ -275,7 +271,7 @@ class TestSearchEvidencePacksService:
     async def test_uses_custom_sort_when_provided(self, mock_adapter):
         """Test that custom sort configuration is applied."""
         request = SearchEvidencePacksRequest(
-            filters=EvidencePackSearchFilters(tenant_id="tenant-123"),
+            filters=EvidencePackSearchFilters(),
             sort=EvidencePackSortConfig(
                 field=SortField.completed_at,
                 order=SortOrder.asc,
@@ -292,7 +288,7 @@ class TestSearchEvidencePacksService:
     async def test_applies_pagination_correctly(self, mock_adapter):
         """Test that pagination is applied with correct limit and offset."""
         request = SearchEvidencePacksRequest(
-            filters=EvidencePackSearchFilters(tenant_id="tenant-123"),
+            filters=EvidencePackSearchFilters(),
             pagination=PaginationConfig(page=3, page_size=10),
         )
 
@@ -306,7 +302,7 @@ class TestSearchEvidencePacksService:
     async def test_calls_count_and_find_in_parallel(self, mock_adapter):
         """Test that count and find are called (via asyncio.gather)."""
         request = SearchEvidencePacksRequest(
-            filters=EvidencePackSearchFilters(tenant_id="tenant-123")
+            filters=EvidencePackSearchFilters()
         )
 
         await search_evidence_packs_service(mock_adapter, "tenant-123", request)
@@ -321,7 +317,7 @@ class TestSearchEvidencePacksService:
         mock_adapter.find.return_value = []
         
         request = SearchEvidencePacksRequest(
-            filters=EvidencePackSearchFilters(tenant_id="tenant-123"),
+            filters=EvidencePackSearchFilters(),
             pagination=PaginationConfig(page=2, page_size=25),
         )
 
@@ -339,7 +335,7 @@ class TestSearchEvidencePacksService:
         mock_adapter.find.return_value = []
         
         request = SearchEvidencePacksRequest(
-            filters=EvidencePackSearchFilters(tenant_id="tenant-123")
+            filters=EvidencePackSearchFilters()
         )
 
         result = await search_evidence_packs_service(mock_adapter, "tenant-123", request)
@@ -358,7 +354,7 @@ class TestSearchEvidencePacksService:
         mock_adapter.find.return_value = [row1, row2]
         
         request = SearchEvidencePacksRequest(
-            filters=EvidencePackSearchFilters(tenant_id="tenant-123")
+            filters=EvidencePackSearchFilters()
         )
 
         result = await search_evidence_packs_service(mock_adapter, "tenant-123", request)
@@ -371,7 +367,7 @@ class TestSearchEvidencePacksService:
     async def test_uses_correct_table_name(self, mock_adapter):
         """Test that correct table name is used for queries."""
         request = SearchEvidencePacksRequest(
-            filters=EvidencePackSearchFilters(tenant_id="tenant-123")
+            filters=EvidencePackSearchFilters()
         )
 
         await search_evidence_packs_service(mock_adapter, "tenant-123", request)
@@ -388,7 +384,6 @@ class TestSearchEvidencePacksService:
         """Test that all filter types can be combined in one query."""
         request = SearchEvidencePacksRequest(
             filters=EvidencePackSearchFilters(
-                tenant_id="tenant-123",
                 control_set="SOC2",
                 status=[PackStatus.generated],
                 time_range=TimeRange(

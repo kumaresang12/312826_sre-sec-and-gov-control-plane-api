@@ -153,7 +153,7 @@ class TestSearchEvidencePacksEndpoint:
             response = authed_client.post(
                 "/v1/evidence-packs:search",
                 json={
-                    "filters": {"tenant_id": "tenant-123"},
+                    "filters": {},  # tenant_id not required - comes from JWT
                     "pagination": {"page": 1, "page_size": 25},
                 },
             )
@@ -177,7 +177,6 @@ class TestSearchEvidencePacksEndpoint:
                 "/v1/evidence-packs:search",
                 json={
                     "filters": {
-                        "tenant_id": "tenant-123",
                         "control_set": "SOC2",
                     },
                 },
@@ -202,7 +201,6 @@ class TestSearchEvidencePacksEndpoint:
                 "/v1/evidence-packs:search",
                 json={
                     "filters": {
-                        "tenant_id": "tenant-123",
                         "status": ["generated", "validated"],
                     },
                 },
@@ -228,7 +226,6 @@ class TestSearchEvidencePacksEndpoint:
                 "/v1/evidence-packs:search",
                 json={
                     "filters": {
-                        "tenant_id": "tenant-123",
                         "time_range": {
                             "start_time": "2025-01-01T00:00:00Z",
                             "end_time": "2025-03-31T23:59:59Z",
@@ -256,7 +253,7 @@ class TestSearchEvidencePacksEndpoint:
             response = authed_client.post(
                 "/v1/evidence-packs:search",
                 json={
-                    "filters": {"tenant_id": "tenant-123"},
+                    "filters": {},
                     "sort": {"field": "completed_at", "order": "asc"},
                 },
             )
@@ -280,7 +277,7 @@ class TestSearchEvidencePacksEndpoint:
             response = authed_client.post(
                 "/v1/evidence-packs:search",
                 json={
-                    "filters": {"tenant_id": "tenant-123"},
+                    "filters": {},
                     "pagination": {"page": 2, "page_size": 50},
                 },
             )
@@ -319,7 +316,7 @@ class TestSearchEvidencePacksEndpoint:
         response = authed_client.post(
             "/v1/evidence-packs:search",
             json={
-                "filters": {"tenant_id": "tenant-123"},
+                "filters": {},
                 "pagination": {"page": 1, "page_size": 101},  # Max is 100
             },
         )
@@ -331,7 +328,7 @@ class TestSearchEvidencePacksEndpoint:
         response = authed_client.post(
             "/v1/evidence-packs:search",
             json={
-                "filters": {"tenant_id": "tenant-123"},
+                "filters": {},
                 "pagination": {"page": 1, "page_size": 0},
             },
         )
@@ -344,7 +341,6 @@ class TestSearchEvidencePacksEndpoint:
             "/v1/evidence-packs:search",
             json={
                 "filters": {
-                    "tenant_id": "tenant-123",
                     "status": ["invalid_status"],
                 },
             },
@@ -358,7 +354,6 @@ class TestSearchEvidencePacksEndpoint:
             "/v1/evidence-packs:search",
             json={
                 "filters": {
-                    "tenant_id": "tenant-123",
                     "status": [],
                 },
             },
@@ -371,7 +366,7 @@ class TestSearchEvidencePacksEndpoint:
         response = authed_client.post(
             "/v1/evidence-packs:search",
             json={
-                "filters": {"tenant_id": "tenant-123"},
+                "filters": {},
                 "sort": {"field": "invalid_field", "order": "asc"},
             },
         )
@@ -384,7 +379,6 @@ class TestSearchEvidencePacksEndpoint:
             "/v1/evidence-packs:search",
             json={
                 "filters": {
-                    "tenant_id": "tenant-123",
                     "time_range": {
                         "start_time": "2025-03-31T23:59:59Z",
                         "end_time": "2025-01-01T00:00:00Z",
@@ -400,7 +394,7 @@ class TestSearchEvidencePacksEndpoint:
         response = authed_client.post(
             "/v1/evidence-packs:search",
             json={
-                "filters": {"tenant_id": "tenant-123"},
+                "filters": {},
                 "unknown_field": "value",
             },
         )
@@ -412,7 +406,7 @@ class TestSearchEvidencePacksEndpoint:
         response = unauthed_client.post(
             "/v1/evidence-packs:search",
             json={
-                "filters": {"tenant_id": "tenant-123"},
+                "filters": {},
             },
         )
 
@@ -428,7 +422,7 @@ class TestSearchEvidencePacksEndpoint:
             response = authed_client.post(
                 "/v1/evidence-packs:search",
                 json={
-                    "filters": {"tenant_id": "tenant-123"},
+                    "filters": {},
                 },
             )
 
@@ -447,7 +441,6 @@ class TestSearchEvidencePacksEndpoint:
                 "/v1/evidence-packs:search",
                 json={
                     "filters": {
-                        "tenant_id": "tenant-123",
                         "control_set": "NONEXISTENT",
                     },
                 },
@@ -471,7 +464,7 @@ class TestSearchEvidencePacksEndpoint:
             response = authed_client.post(
                 "/v1/evidence-packs:search",
                 json={
-                    "filters": {"tenant_id": "tenant-123"},
+                    "filters": {},
                 },
             )
 
@@ -492,7 +485,6 @@ class TestSearchEvidencePacksEndpoint:
                 "/v1/evidence-packs:search",
                 json={
                     "filters": {
-                        "tenant_id": "tenant-123",
                         "control_set": "SOC2",
                         "status": ["generated", "validated"],
                         "time_range": {
