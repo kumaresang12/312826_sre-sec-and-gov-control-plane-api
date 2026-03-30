@@ -398,3 +398,58 @@ async def get_control_endpoint(
     except DatabaseServiceError as exc:
         logger.error(f"DatabaseServiceError in get_control_endpoint: {exc}")
         raise HTTPException(status_code=500, detail=str(exc))
+
+
+# ---------------------------------------------------------------------------
+# Evidence Packs Search endpoint
+# ---------------------------------------------------------------------------
+
+
+@app.post("/v1/evidence-packs:search", response_model=SearchEvidencePacksResponse)
+async def search_evidence_packs_endpoint(
+    request_body: SearchEvidencePacksRequest,
+    response: Response,
+    x_trace_id: str = Header(..., alias="x-trace-id"),
+    x_request_id: str = Header(..., alias="x-request-id"),
+    token_payload: dict = Depends(verify_token),
+    adapter=Depends(get_adapter)
+):
+    """Search evidence packs with filters, sorting, and pagination.
+    
+    Supports filtering by control_set, status (array), and time_range.
+    Results are tenant-isolated based on the JWT token.
+    Requires a valid Keycloak Bearer token.
+    """
+    logger.debug(
+        f"POST /v1/evidence-packs:search - x-trace-id: {x_trace_id}, x-request-id: {x_request_id}"
+    )
+    
+    # Set response headers
+    response.headers["x-trace-id"] = x_trace_id
+    response.headers["x-request-id"] = x_request_id
+    
+    # Extract tenant_id from JWT token for tenant isolation
+    mapped_claims = map_jwt_claims(token_payload)
+    tenant_id = mapped_claims.get("tenant_id")
+    
+    if not tenant_id:
+        logger.error("Failed to extract tenant_id from JWT token")
+        raise HTTPException(status_code=401, detail="Invalid token: missing tenant_id")
+    
+    logger.debug(f"Extracted tenant_id from token: {tenant_id}")
+    
+    # Override tenant_id in filters to enforce tenant isolation
+    request_body.filters.tenant_id = tenant_id
+    
+    try:
+        result = await evidencePacksService.search_evidence_packs_service(
+            adapter, tenant_id, request_body
+        )
+        logger.debug(
+            f"Evidence packs search result: count={len(result.evidence_packs)} "
+            f"page={result.pagination.page} total={result.pagination.total_count}"
+        )
+        return result
+    except DatabaseServiceError as exc:
+        logger.error(f"DatabaseServiceError in search_evidence_packs_endpoint: {exc}")
+        raise HTTPException(status_code=500, detail=str(exc))
