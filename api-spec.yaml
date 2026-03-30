@@ -223,7 +223,7 @@ paths:
                       model_id: "gpt-4o"
                       usage_type: "chat"
                     classification_context:
-                      data_class: "internal"
+                      data_class: "confidential"
 
               modelAccessRestricted:
                 summary: LLM model access denied — restricted data

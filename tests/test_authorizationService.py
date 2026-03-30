@@ -743,7 +743,7 @@ class TestAuthorizationService:
                     "usage_type": "chat"
                 },
                 "classification_context": {
-                    "data_class": "internal"
+                    "data_class": "confidential"
                 }
             }
         }
