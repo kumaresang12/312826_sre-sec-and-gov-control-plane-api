@@ -173,7 +173,40 @@ class EvidencePackExportService:
         controls_warning = sum(1 for f in findings if f.get("severity") == "WARNING")
 
         completed_at = datetime.now(timezone.utc)
+        
+        try:
+        # 5. Assemble response -------------------------------------------------------
+            resObj = {
+                "pack_id": str(pack["pack_id"]),
+                "tenant_id": pack.get("tenant_id"),
+                "control_set": pack.get("control_set"),
+                "time_window": {
+                    "start": _to_iso(pack.get("time_window_start")),
+                    "end": _to_iso(pack.get("time_window_end")),
+                },
+                "status": pack.get("status"),
+                "requested_by": token_payload.get("preferred_username"),
+                "requested_at": _to_iso(requested_at),
+                "completed_at": _to_iso(completed_at),
+                "summary": {
+                    "total_controls": pack.get("total_controls", 0),
+                    "controls_complete": pack.get("controls_with_evidence", 0),
+                    "controls_warning": controls_warning,
+                    "controls_incomplete": pack.get("controls_missing_evidence", 0),
+                },
+                "validation_status": pack.get("validation_status"),
+                "validation_details": validation_details,
+                "evidence_items": [_build_evidence_item(item) for item in items],
+                "artifact_ref": artifact_refs,
+                "export_uri": presigned_url,
+                "created_at": _to_iso(datetime.now(timezone.utc)),
+            }
+        
+        except Exception as exc:
+            logger.error("Failed building export response for %s: %s", pack_id, exc)
+            raise EvidencePackExportError(str(exc)) from exc
 
+        # 6. Log Audit Event  -------------------------------------------------------
         asyncio.create_task(
             call_audit_event(
                 pack_id=pack_id,
@@ -183,33 +216,8 @@ class EvidencePackExportService:
                 request_id=request_id,
             )
         )
-
-        # 5. Assemble response -------------------------------------------------------
-        return {
-            "pack_id": str(pack["pack_id"]),
-            "tenant_id": pack.get("tenant_id"),
-            "control_set": pack.get("control_set"),
-            "time_window": {
-                "start": _to_iso(pack.get("time_window_start")),
-                "end": _to_iso(pack.get("time_window_end")),
-            },
-            "status": pack.get("status"),
-            "requested_by": token_payload.get("preferred_username"),
-            "requested_at": _to_iso(requested_at),
-            "completed_at": _to_iso(completed_at),
-            "summary": {
-                "total_controls": pack.get("total_controls", 0),
-                "controls_complete": pack.get("controls_with_evidence", 0),
-                "controls_warning": controls_warning,
-                "controls_incomplete": pack.get("controls_missing_evidence", 0),
-            },
-            "validation_status": pack.get("validation_status"),
-            "validation_details": validation_details,
-            "evidence_items": [_build_evidence_item(item) for item in items],
-            "artifact_ref": artifact_refs,
-            "export_uri": presigned_url,
-            "created_at": _to_iso(datetime.now(timezone.utc)),
-        }
+        
+        return resObj
 
 class EvidencePackExportError(Exception):
     """Raised when an unexpected error occurs during evidence pack export."""
