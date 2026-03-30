@@ -15,10 +15,11 @@ from service.controlsService import ControlNotFoundError
 
 from app.config import get_config
 from data.keycloakAdapter import fetch_realm_public_key
-from service import authorizationService, controlsService
-from service.authorizationService import extract_realm_from_issuer, validate_issuer
+from service import authorizationService, controlsService, evidencePacksService
+from service.authorizationService import extract_realm_from_issuer, validate_issuer, map_jwt_claims
 from middleware.securityHeaders import SecurityHeadersMiddleware
 from schemas.controls import ControlDefinition, ControlListResponse, GetControlParams, ListControlsParams
+from schemas.evidence_packs import SearchEvidencePacksRequest, SearchEvidencePacksResponse
 
 logger = logging.getLogger(__name__)
 
