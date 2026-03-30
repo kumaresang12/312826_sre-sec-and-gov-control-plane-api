@@ -209,12 +209,13 @@ def evaluate_authorization(
     has_agent = "agent" in auth_request.data
     has_connector = "connector" in auth_request.data
     has_tool = "tool" in auth_request.data
+    has_model = "model" in auth_request.data
 
     # At least one request context must be provided
-    if not any([has_api, has_graphql, has_agent, has_connector, has_tool]):
+    if not any([has_api, has_graphql, has_agent, has_connector, has_tool, has_model]):
         raise HTTPException(
             status_code=400,
-            detail="Missing required field: at least one of data.api, data.graphql, data.agent, data.connector, or data.tool must be provided"
+            detail="Missing required field: at least one of data.api, data.graphql, data.agent, data.connector, data.tool, or data.model must be provided"
         )
 
     # Validate API request if present
@@ -344,6 +345,25 @@ def evaluate_authorization(
             raise HTTPException(
                 status_code=400,
                 detail="Invalid action: data.tool.action must be one of: read, write, execute"
+            )
+
+    # Validate model context if present
+    if has_model:
+        model_data = auth_request.data["model"]
+        if not isinstance(model_data, dict):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid format: data.model must be an object"
+            )
+        if "model_id" not in model_data or not isinstance(model_data["model_id"], str) or not model_data["model_id"].strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Missing required field: data.model.model_id is required when model context is provided"
+            )
+        if "usage_type" in model_data and model_data["usage_type"] not in ["chat", "summarization", "embeddings", "image_generation"]:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid usage_type: data.model.usage_type must be one of: chat, summarization, embeddings, image_generation"
             )
 
     # Validate classification_context if present
