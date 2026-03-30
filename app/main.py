@@ -24,7 +24,6 @@ from service.evidencePackExportService import (
     EvidencePackExportService,
     EvidencePackExportError,
 )
-from service.databaseService import DatabaseService
 
 logger = logging.getLogger(__name__)
 
@@ -417,6 +416,7 @@ async def export_evidence_pack(
     x_trace_id: str = Header(..., alias="x-trace-id"),
     x_request_id: str = Header(..., alias="x-request-id"),
     token_payload: dict = Depends(verify_token),
+    adapter=Depends(get_adapter),
 ):
     """Export a fully assembled evidence pack by pack_id."""
     logger.info(f"GET /v1/evidence-packs/{pack_id}:export - URL: {request.url}")
@@ -435,9 +435,9 @@ async def export_evidence_pack(
             detail=f"Invalid pack_id '{pack_id}': must be a valid UUID"
         )
 
-    db = DatabaseService()
+    # Use the app-wide adapter provided by the lifespan handler (via get_adapter).
+    db = adapter
     try:
-        await db.connect()
         service = EvidencePackExportService(db)
         result = await service.export(
             pack_id,
@@ -457,8 +457,6 @@ async def export_evidence_pack(
             status_code=500,
             detail="An unexpected server error occurred during evidence processing"
         )
-    finally:
-        await db.disconnect()
 
     # Return 400 for PACK_NOT_FOUND errors, 200 for success.
     if "error" in result:

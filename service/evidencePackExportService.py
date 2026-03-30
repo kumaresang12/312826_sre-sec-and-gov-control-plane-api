@@ -65,13 +65,10 @@ def _pack_not_found_error(pack_id: str, trace_id: str = "abc-123-def") -> dict:
         }
     }
 
-def _build_evidence_item(item: dict, control_map: dict[str, str]) -> dict:
+def _build_evidence_item(item: dict) -> dict:
     """Map a single evidence_pack_items row to the export response shape."""
     control_id = item.get("control_id", "")
     evidence_type = item.get("evidence_type", "")
-    sample_events: list = item.get("sample_events") or []
-
-
 
     # Populate only when evidence_type is 'audit_events'.
     # audit_event_query (JSONB) is stored as-is and used as the filter field.
@@ -85,12 +82,9 @@ def _build_evidence_item(item: dict, control_map: dict[str, str]) -> dict:
             "total_count": item.get("audit_event_count", 0),
         }
 
-    artifact_ref = item.get("artifact_ref")
-
     return {
         "item_id": str(item.get("item_id", "")),
         "control_id": control_id,
-        "control_title": control_map.get(control_id, ""),
         "status": item.get("item_status", ""),
         "audit_events_summary": audit_events_summary,
     }
@@ -132,7 +126,6 @@ class EvidencePackExportService:
                 table="evidence_packs",
                 filters=[{"field": "pack_id", "value": uuid.UUID(pack_id)}],
             )
-            print('Fetched packs:', packs)
         except (DatabaseServiceError, ValueError) as exc:
             logger.error("DB error fetching pack %s: %s", pack_id, exc)
             raise EvidencePackExportError(str(exc)) from exc
@@ -148,8 +141,7 @@ class EvidencePackExportService:
         storage = S3StorageAdapter(s3_cfg)
 
         artifact_refs = pack.get("artifact_refs")
-        print('Artifact refs:', artifact_refs)
-        s3_url = artifact_refs.get("uri") if isinstance(artifact_refs, dict) else None
+        s3_url = artifact_refs.get("artifact_uri") if isinstance(artifact_refs, dict) else None
 
         if not s3_url:
             logger.info("No artifact_uri in artifact_refs for pack %s", pack_id)
@@ -167,26 +159,11 @@ class EvidencePackExportService:
                 table="evidence_pack_items",
                 filters=[{"field": "pack_id", "value": uuid.UUID(pack_id)}],
             )
-            print('Fetched items:', items)
         except (DatabaseServiceError, ValueError) as exc:
             logger.error("DB error fetching items for pack %s: %s", pack_id, exc)
             raise EvidencePackExportError(str(exc)) from exc
 
-        # 4. Build control_id -> title map (one DB query per unique control) ------
-        control_map: dict[str, str] = {}
-        seen_control_ids = {item.get("control_id") for item in items if item.get("control_id")}
-        for cid in seen_control_ids:
-            try:
-                controls = await self._db.find(
-                    table="controls",
-                    filters=[{"field": "control_id", "value": cid}],
-                )
-                control_map[cid] = controls[0].get("title", "") if controls else ""
-            except (DatabaseServiceError, ValueError) as exc:
-                logger.warning("Could not fetch title for control %s: %s", cid, exc)
-                control_map[cid] = ""
-
-        # 5. Count WARNING-severity findings from validation_details --------------
+        # 4. Count WARNING-severity findings from validation_details ---------
         validation_details = pack.get("validation_details") or {}
         findings: list = (
             validation_details.get("findings", [])
@@ -207,7 +184,7 @@ class EvidencePackExportService:
             )
         )
 
-        # 6. Assemble response ----------------------------------------------------
+        # 5. Assemble response -------------------------------------------------------
         return {
             "pack_id": str(pack["pack_id"]),
             "tenant_id": pack.get("tenant_id"),
@@ -217,7 +194,7 @@ class EvidencePackExportService:
                 "end": _to_iso(pack.get("time_window_end")),
             },
             "status": pack.get("status"),
-            "requested_by": "",
+            "requested_by": token_payload.get("preferred_username"),
             "requested_at": _to_iso(requested_at),
             "completed_at": _to_iso(completed_at),
             "summary": {
@@ -228,7 +205,7 @@ class EvidencePackExportService:
             },
             "validation_status": pack.get("validation_status"),
             "validation_details": validation_details,
-            "evidence_items": [_build_evidence_item(item, control_map) for item in items],
+            "evidence_items": [_build_evidence_item(item) for item in items],
             "artifact_ref": artifact_refs,
             "export_uri": presigned_url,
             "created_at": _to_iso(datetime.now(timezone.utc)),
@@ -257,7 +234,6 @@ def _build_export_audit_event(
     once _publish_audit_event is ported from the POC, this dict can be
     passed directly to it.
     """
-    import json as _json
 
     return {
         # ── Envelope ────────────────────────────────────────────────

@@ -38,6 +38,9 @@ class ConcreteStorageAdapter(StorageAdapter):
     ) -> bytes:
         raise NotImplementedError("zipDownloadStreaming is not implemented")
 
+    def get_presigned_url(self, s3_url: str, expires_in: int = 3600) -> str:
+        raise NotImplementedError("get_presigned_url is not implemented")
+
 
 class TestStorageAdapter:
     """Test suite for StorageAdapter abstract base class."""
@@ -158,6 +161,9 @@ class TestStorageAdapterBaseClassMethods:
             file_path: str
         ) -> bytes:
             raise NotImplementedError("Not needed for this test")
+
+        def get_presigned_url(self, s3_url: str, expires_in: int = 3600) -> str:
+            return super().get_presigned_url(s3_url, expires_in)
 
     def test_base_class_zipUpload_raises_not_implemented(self):
         """Test that base class zipUpload raises NotImplementedError."""

@@ -397,10 +397,10 @@ class StorageAdapter(ABC):
 All methods from `StorageAdapter` interface, plus:
 
 ```python
-def get_presigned_url_and_etag(pack_id: str, expires_in: int = 3600) -> tuple[str, str]:
+def get_presigned_url(s3_url: str, expires_in: int = 3600) -> tuple[str, str]:
     """
-    Generate a presigned download URL and retrieve the ETag for the pack archive.
-    Returns (presigned_url, etag).
+    Generate a presigned download URL for the given S3 object URL.
+    Returns the presigned URL.
     Raises FileNotFoundError if the archive does not exist.
     """
 ```

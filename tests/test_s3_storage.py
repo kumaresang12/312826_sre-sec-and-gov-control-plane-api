@@ -555,7 +555,7 @@ class TestS3StorageAdapterIntegration:
         def mock_get_object(Bucket, Key):
             return {'Body': io.BytesIO(stored_zip[Key])}
         
-        def mock_put_object(Bucket, Key, Body, ContentType):
+        def mock_put_object(Bucket, Key, Body, ContentType, **kwargs):
             if isinstance(Body, io.BytesIO):
                 Body.seek(0)
                 stored_zip[Key] = Body.read()
@@ -608,7 +608,7 @@ class TestS3StorageAdapterIntegration:
         def mock_get_object(Bucket, Key):
             return {'Body': io.BytesIO(stored_zip[Key])}
         
-        def mock_put_object(Bucket, Key, Body, ContentType):
+        def mock_put_object(Bucket, Key, Body, ContentType, **kwargs):
             if isinstance(Body, io.BytesIO):
                 Body.seek(0)
                 stored_zip[Key] = Body.read()
@@ -653,7 +653,7 @@ class TestS3StorageAdapterIntegration:
         def mock_get_object(Bucket, Key):
             return {'Body': io.BytesIO(stored_zip[Key])}
         
-        def mock_put_object(Bucket, Key, Body, ContentType):
+        def mock_put_object(Bucket, Key, Body, ContentType, **kwargs):
             if isinstance(Body, io.BytesIO):
                 Body.seek(0)
                 stored_zip[Key] = Body.read()
@@ -712,7 +712,7 @@ class TestS3StorageAdapterIntegration:
         def mock_get_object(Bucket, Key):
             return {'Body': io.BytesIO(stored_zip[Key])}
         
-        def mock_put_object(Bucket, Key, Body, ContentType):
+        def mock_put_object(Bucket, Key, Body, ContentType, **kwargs):
             if isinstance(Body, io.BytesIO):
                 Body.seek(0)
                 stored_zip[Key] = Body.read()

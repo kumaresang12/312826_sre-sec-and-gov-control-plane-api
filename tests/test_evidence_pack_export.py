@@ -50,7 +50,15 @@ def _url(pack_id: str = VALID_PACK_ID) -> str:
 def client():
     """TestClient with auth dependency overridden and heavy deps mocked."""
     with patch("app.main.fetch_realm_public_key"), \
-         patch("app.main.validate_issuer", return_value=True):
+         patch("app.main.validate_issuer", return_value=True), \
+         patch("app.main.DatabaseService") as mock_db_cls:
+        # Ensure the app lifespan uses a mocked DatabaseService so startup
+        # doesn't attempt real DB connections during tests.
+        mock_db = MagicMock()
+        mock_db.connect = AsyncMock()
+        mock_db.disconnect = AsyncMock()
+        mock_db_cls.return_value = mock_db
+
         from app.main import app, verify_token
         app.dependency_overrides[verify_token] = lambda: {"sub": "test-user", "tenant_id": "test-tenant"}
         yield TestClient(app)
@@ -257,17 +265,18 @@ class TestExportEndpointSuccess:
         assert captured.get("trace_id") == DEFAULT_HEADERS["x-trace-id"]
 
     def test_db_disconnect_called_on_success(self, client, export_success_payload):
+        # Endpoint now uses the app-level adapter from get_adapter (app.state.db).
+        # Ensure that the app-level DB is not disconnected per request.
+        client.app.state.db.disconnect.reset_mock()
         with patch(
             "app.main.EvidencePackExportService.export",
             new=AsyncMock(return_value=export_success_payload),
-        ), patch("app.main.DatabaseService") as mock_db_cls:
-            mock_db = MagicMock()
-            mock_db.connect = AsyncMock()
-            mock_db.disconnect = AsyncMock()
-            mock_db_cls.return_value = mock_db
-            client.get(_url(), headers=DEFAULT_HEADERS)
+        ):
+            response = client.get(_url(), headers=DEFAULT_HEADERS)
 
-        mock_db.disconnect.assert_awaited_once()
+        assert response.status_code == 200
+        # The lifespan-created adapter is available at client.app.state.db
+        client.app.state.db.disconnect.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
@@ -330,21 +339,17 @@ class TestBuildEvidenceItem:
 
     def test_basic_fields_mapped(self):
         item = self._base_item()
-        result = _build_evidence_item(item, {"AC-01": "Access Control"})
+        result = _build_evidence_item(item)
         assert result["item_id"] == "item-uuid-001"
         assert result["control_id"] == "AC-01"
-        assert result["control_title"] == "Access Control"
         assert result["status"] == "complete"
         assert result["audit_events_summary"] == {}
-
-    def test_control_title_missing_from_map(self):
-        assert _build_evidence_item(self._base_item(), {})["control_title"] == ""
 
     def test_artifact_ref_does_not_affect_output_fields(self):
         """artifact_ref is no longer surfaced in the response; verify the function
         still runs without error and returns the expected keys."""
         item = self._base_item(artifact_ref="s3://bucket/file.json")
-        result = _build_evidence_item(item, {})
+        result = _build_evidence_item(item)
         assert result["item_id"] == "item-uuid-001"
         assert result["audit_events_summary"] == {}
 
@@ -352,14 +357,14 @@ class TestBuildEvidenceItem:
         """evidence_type='test_results' is no longer a special case; audit_events_summary
         should be empty and there is no test_results key in the output."""
         item = self._base_item(evidence_type="test_results")
-        result = _build_evidence_item(item, {})
+        result = _build_evidence_item(item)
         assert result["audit_events_summary"] == {}
         assert "test_results" not in result
 
     def test_output_has_no_test_results_key(self):
         """The response shape no longer includes a test_results field."""
         item = self._base_item(evidence_type="test_results", test_name=None)
-        result = _build_evidence_item(item, {})
+        result = _build_evidence_item(item)
         assert "test_results" not in result
 
     def test_audit_events_summary_populated(self):
@@ -369,7 +374,7 @@ class TestBuildEvidenceItem:
             audit_event_query={"pattern": "login", "filter": {"user": "alice"}},
             audit_event_count=42,
         )
-        result = _build_evidence_item(item, {})
+        result = _build_evidence_item(item)
         aes = result["audit_events_summary"]
         assert aes["pattern"] == "login"
         assert aes["filter"] == {"user": "alice"}
@@ -380,7 +385,7 @@ class TestBuildEvidenceItem:
         """When audit_event_query is None the service defaults to {} so
         filter and pattern are both empty / None."""
         item = self._base_item(evidence_type="audit_events", audit_event_query=None)
-        aes = _build_evidence_item(item, {})["audit_events_summary"]
+        aes = _build_evidence_item(item)["audit_events_summary"]
         assert aes["filter"] == {}
         assert aes["pattern"] is None
 
@@ -401,7 +406,7 @@ _SAMPLE_PACK = {
     "controls_missing_evidence": 1,
     "validation_status": "complete",
     "validation_details": {"findings": [{"severity": "WARNING", "rule_id": "VAL-001"}]},
-    "artifact_refs": {"uri": "s3://bucket/evidence-pack.zip"},
+    "artifact_refs": {"artifact_uri": "s3://bucket/evidence-pack.zip"},
 }
 
 _SAMPLE_ITEM = {
@@ -416,7 +421,7 @@ _SAMPLE_ITEM = {
 }
 
 
-def _make_db(packs=None, items=None, controls=None):
+def _make_db(packs=None, items=None):
     db = MagicMock()
 
     async def find(table, filters):
@@ -424,8 +429,6 @@ def _make_db(packs=None, items=None, controls=None):
             return packs if packs is not None else [_SAMPLE_PACK]
         if table == "evidence_pack_items":
             return items if items is not None else [_SAMPLE_ITEM]
-        if table == "controls":
-            return controls if controls is not None else [{"title": "Access Control"}]
         return []
 
     db.find = find
@@ -532,25 +535,6 @@ class TestEvidencePackExportServiceExport:
         assert result["summary"]["controls_warning"] == 2
 
     @pytest.mark.asyncio
-    async def test_control_title_fetch_failure_falls_back_to_empty(self, mock_storage, mock_config):
-        async def find(table, filters):
-            if table == "evidence_packs":
-                return [_SAMPLE_PACK]
-            if table == "evidence_pack_items":
-                return [_SAMPLE_ITEM]
-            raise DatabaseServiceError("controls db error")
-
-        db = MagicMock()
-        db.find = find
-        result = await EvidencePackExportService(db).export(VALID_PACK_ID, token_payload={})
-        assert result["evidence_items"][0]["control_title"] == ""
-
-    @pytest.mark.asyncio
-    async def test_control_not_found_in_db_returns_empty_title(self, mock_storage, mock_config):
-        result = await EvidencePackExportService(_make_db(controls=[])).export(VALID_PACK_ID, token_payload={})
-        assert result["evidence_items"][0]["control_title"] == ""
-
-    @pytest.mark.asyncio
     async def test_validation_details_non_dict_gives_zero_warnings(self, mock_storage, mock_config):
         pack = {**_SAMPLE_PACK, "validation_details": None}
         result = await EvidencePackExportService(_make_db(packs=[pack])).export(VALID_PACK_ID, token_payload={})
@@ -597,14 +581,14 @@ class TestExportEndpointErrors:
         self._assert_generation_error(response)
 
     def test_db_disconnect_called_even_on_error(self, client):
+        # When the endpoint raises, the app-level adapter should not be
+        # disconnected per-request (lifespan manages disconnect at shutdown).
+        client.app.state.db.disconnect.reset_mock()
         with patch(
             "app.main.EvidencePackExportService.export",
             new=AsyncMock(side_effect=RuntimeError("boom")),
-        ), patch("app.main.DatabaseService") as mock_db_cls:
-            mock_db = MagicMock()
-            mock_db.connect = AsyncMock()
-            mock_db.disconnect = AsyncMock()
-            mock_db_cls.return_value = mock_db
-            client.get(_url(), headers=DEFAULT_HEADERS)
+        ):
+            response = client.get(_url(), headers=DEFAULT_HEADERS)
 
-        mock_db.disconnect.assert_awaited_once()
+        self._assert_generation_error(response)
+        client.app.state.db.disconnect.assert_not_called()

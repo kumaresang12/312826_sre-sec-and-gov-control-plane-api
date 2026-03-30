@@ -351,7 +351,7 @@ class S3StorageAdapter(StorageAdapter):
         Example: get_presigned_url("s3://my-bucket/evidence-pack-abc-123.zip")
                  -> "https://..."
         """
-        print(f"Generating presigned URL for: {s3_url}")
+        logger.debug(f"Generating presigned URL for: {s3_url}")
         if not s3_url:
             raise ValueError("s3_url is required")
 
