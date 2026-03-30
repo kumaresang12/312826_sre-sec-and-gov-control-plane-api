@@ -248,7 +248,7 @@ def _build_export_audit_event(
         "event_id": str(uuid.uuid4()),
         "event_type": "evidence.pack.exported",
         "event_version": "1.0",
-        "tenant_id": tenant_id or token_payload.get("tenant_id", "unknown"),
+        "tenant_id": tenant_id or token_payload.get("iss", "unknown"),
         "timestamp": datetime.now(timezone.utc).isoformat(),
         # ── Actor ───────────────────────────────────────────────────
         "actor_id": token_payload.get("preferred_username") or token_payload.get("sub", "unknown"),
@@ -266,7 +266,7 @@ def _build_export_audit_event(
         "trace_id": trace_id,
         "request_id": request_id,
         # ── Provenance ──────────────────────────────────────────────
-        "service": "decision-service",
+        "service": "evidence-service",
         "region": token_payload.get("region", "unknown"),
         # ── Integrity (MVP — null) ───────────────────────────────────
         "previous_event_hash": None,
