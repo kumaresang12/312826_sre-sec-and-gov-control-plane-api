@@ -188,6 +188,36 @@ def build_opa_input(mapped_claims: Dict[str, Any], request_data: Dict[str, Any],
                 "type": request_data.get("data", {}).get("graphql", {}).get("type"),
                 "operation": request_data.get("data", {}).get("graphql", {}).get("operation")
             }
+        if "agent" in request_data.get("data", {}):
+            agent_data = request_data["data"]["agent"]
+            result["agent"] = {
+                "agent_id": agent_data.get("agent_id"),
+                "source_agent_id": agent_data.get("source_agent_id"),
+                "tools": agent_data.get("tools"),
+                "connectors": agent_data.get("connectors")
+            }
+        if "connector" in request_data.get("data", {}):
+            conn_data = request_data["data"]["connector"]
+            result["connector"] = {
+                "connector_id": conn_data.get("connector_id"),
+                "action": conn_data.get("action")
+            }
+        if "tool" in request_data.get("data", {}):
+            tool_data = request_data["data"]["tool"]
+            result["tool"] = {
+                "tool_id": tool_data.get("tool_id"),
+                "action": tool_data.get("action")
+            }
+        if "model" in request_data.get("data", {}):
+            model_data = request_data["data"]["model"]
+            result["model"] = {
+                "model_id": model_data.get("model_id"),
+                "usage_type": model_data.get("usage_type")
+            }
+        if "classification_context" in request_data.get("data", {}):
+            result["classification_context"] = request_data["data"]["classification_context"]
+        if "resource" in request_data.get("data", {}):
+            result["resource"] = request_data["data"]["resource"]
         return result
     
     # Use template mapping
@@ -350,6 +380,11 @@ def _build_audit_event(
             "api_verb": data.get("api", {}).get("verb") if isinstance(data.get("api"), dict) else None,
             "graphql_type": data.get("graphql", {}).get("type") if isinstance(data.get("graphql"), dict) else None,
             "graphql_operation": data.get("graphql", {}).get("operation") if isinstance(data.get("graphql"), dict) else None,
+            "agent_id": data.get("agent", {}).get("agent_id") if isinstance(data.get("agent"), dict) else None,
+            "connector_id": data.get("connector", {}).get("connector_id") if isinstance(data.get("connector"), dict) else None,
+            "tool_id": data.get("tool", {}).get("tool_id") if isinstance(data.get("tool"), dict) else None,
+            "model_id": data.get("model", {}).get("model_id") if isinstance(data.get("model"), dict) else None,
+            "model_usage_type": data.get("model", {}).get("usage_type") if isinstance(data.get("model"), dict) else None,
         },
         # ── Tracing ──────────────────────────────────────────────────
         "trace_id": headers.get("x-trace-id"),
@@ -368,6 +403,17 @@ def _build_audit_event(
         "api_uri": data.get("api", {}).get("uri") if isinstance(data.get("api"), dict) else None,
         "api_verb": data.get("api", {}).get("verb") if isinstance(data.get("api"), dict) else None,
         # GraphQL context
+        "graphql_type": data.get("graphql", {}).get("type") if isinstance(data.get("graphql"), dict) else None,
+        "graphql_operation": data.get("graphql", {}).get("operation") if isinstance(data.get("graphql"), dict) else None,
+        # Agent context
+        "agent_id": data.get("agent", {}).get("agent_id") if isinstance(data.get("agent"), dict) else None,
+        # Connector context
+        "connector_id": data.get("connector", {}).get("connector_id") if isinstance(data.get("connector"), dict) else None,
+        # Tool context
+        "tool_id": data.get("tool", {}).get("tool_id") if isinstance(data.get("tool"), dict) else None,
+        # Model context
+        "model_id": data.get("model", {}).get("model_id") if isinstance(data.get("model"), dict) else None,
+        "model_usage_type": data.get("model", {}).get("usage_type") if isinstance(data.get("model"), dict) else None,
         "graphql_type": data.get("graphql", {}).get("type") if isinstance(data.get("graphql"), dict) else None,
         "graphql_operation": data.get("graphql", {}).get("operation") if isinstance(data.get("graphql"), dict) else None,
         # Classification context
@@ -463,6 +509,7 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
                     "message": f"JWT missing required claims: {', '.join(missing_claims)}",
                     "source": "jwt_validation"
                 }],
+                "waivers_applied": [],
                 "tenant_id": mapped_claims.get("tenant_id", "unknown"),
                 "policy_version": "v1.0.0",
                 "timestamp": timestamp
@@ -491,6 +538,7 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
                     "message": "Failed to evaluate authorization policy",
                     "source": "opa"
                 }],
+                "waivers_applied": [],
                 "tenant_id": mapped_claims.get("tenant_id", "unknown"),
                 "policy_version": "v1.0.0",
                 "timestamp": timestamp
@@ -514,9 +562,12 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
                     "source": "policy"
                 })
         
+        waivers_applied = result.get("waivers_applied", [])
+
         response = {
             "decision": decision,
             "reasons": reasons,
+            "waivers_applied": waivers_applied,
             "tenant_id": mapped_claims.get("tenant_id", "unknown"),
             "policy_version": result.get("policy_version", "v1.0.0"),
             "timestamp": result.get("timestamp", timestamp)
@@ -536,6 +587,7 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
                 "message": "Internal server error during authorization",
                 "source": "system"
             }],
+            "waivers_applied": [],
             "tenant_id": "unknown",
             "policy_version": "v1.0.0",
             "timestamp": timestamp

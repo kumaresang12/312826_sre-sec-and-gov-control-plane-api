@@ -474,6 +474,40 @@ class TestAuthorizationService:
         if 'aud' in result['jwt']:
             assert result['jwt']['aud'] is not None
 
+    def test_build_opa_input_with_agent_context(self):
+        """Test building OPA input with agent context data."""
+        from service.authorizationService import map_jwt_claims, build_opa_input
+
+        jwt_payload = {
+            "azp": "canvas-web-core",
+            "aud": "canvas-backend-core",
+            "iss": "https://test.com/realms/tenant_a",
+            "region": "us-east-1",
+            "preferred_username": "admin_role_user",
+            "resource_access": {
+                "canvas-web-core": {"roles": ["admin"]}
+            }
+        }
+
+        request_data = {
+            "data": {
+                "region": "us-east-1",
+                "agent": {
+                    "agent_id": "canvas-design-assistant",
+                    "tools": ["tool-image-gen", "tool-color-palette"],
+                    "connectors": ["connector-asset-store"]
+                }
+            }
+        }
+
+        headers = {"x-trace-id": "trace-123", "x-request-id": "req-456"}
+
+        mapped = map_jwt_claims(jwt_payload)
+        result = build_opa_input(mapped, request_data, headers)
+
+        assert 'agent' in result
+        assert result['agent']['agent_id'] == 'canvas-design-assistant'
+
 
 class TestBuildAuditEvent:
     """Test suite for _build_audit_event helper."""

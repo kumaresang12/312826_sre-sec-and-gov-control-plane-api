@@ -85,6 +85,10 @@ DECISION_AUDIT_MAPPER = {
     "resourceTypeDetection": [
         {"requestField": "api", "type": "api", "resourceIdField": "uri", "actionField": "verb"},
         {"requestField": "graphql", "type": "graphql", "resourceIdField": "operation", "actionField": "type"},
+        {"requestField": "agent", "type": "agent", "resourceIdField": "agent_id", "actionField": "agent_id"},
+        {"requestField": "connector", "type": "connector", "resourceIdField": "connector_id", "actionField": "action"},
+        {"requestField": "tool", "type": "tool", "resourceIdField": "tool_id", "actionField": "action"},
+        {"requestField": "model", "type": "model", "resourceIdField": "model_id", "actionField": "usage_type"},
     ],
     "defaultValues": {
         "tenant_id": "unknown",
@@ -112,8 +116,7 @@ JWT_MAPPER = {
     "requiredClaims": [
         "roles",
         "azp",
-        "iss",
-        "region"
+        "iss"
     ],
     "defaultValues": {
         "tenant_id": "unknown"
@@ -133,6 +136,24 @@ JWT_MAPPER = {
             "graphql": {
                 "type": "{{request.data.graphql.type}}",
                 "operation": "{{request.data.graphql.operation}}"
+            },
+            "agent": {
+                "agent_id": "{{request.data.agent.agent_id}}",
+                "source_agent_id": "{{request.data.agent.source_agent_id}}",
+                "tools": "{{request.data.agent.tools}}",
+                "connectors": "{{request.data.agent.connectors}}"
+            },
+            "connector": {
+                "connector_id": "{{request.data.connector.connector_id}}",
+                "action": "{{request.data.connector.action}}"
+            },
+            "tool": {
+                "tool_id": "{{request.data.tool.tool_id}}",
+                "action": "{{request.data.tool.action}}"
+            },
+            "model": {
+                "model_id": "{{request.data.model.model_id}}",
+                "usage_type": "{{request.data.model.usage_type}}"
             },
             "classification_context": "{{request.data.classification_context}}",
             "resource": "{{request.data.resource}}",
