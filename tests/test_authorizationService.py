@@ -154,8 +154,7 @@ class TestAuthorizationService:
     
     def test_evaluate_authorization_service_success(self, sample_jwt_payload, sample_authorization_request):
         """Test successful authorization evaluation."""
-        with patch('service.authorizationService.evaluate_policy') as mock_eval, \
-             patch('service.authorizationService._publish_audit_event'):
+        with patch('service.authorizationService.evaluate_policy') as mock_eval:
             mock_eval.return_value = {
                 "decision": "allow",
                 "reasons": [],
@@ -172,8 +171,7 @@ class TestAuthorizationService:
     
     def test_evaluate_authorization_service_deny(self, sample_jwt_payload, sample_authorization_request):
         """Test authorization denial."""
-        with patch('service.authorizationService.evaluate_policy') as mock_eval, \
-             patch('service.authorizationService._publish_audit_event'):
+        with patch('service.authorizationService.evaluate_policy') as mock_eval:
             mock_eval.return_value = {
                 "decision": "deny",
                 "reasons": [{"code": "ACCESS_DENIED", "message": "Access denied"}],
@@ -195,17 +193,15 @@ class TestAuthorizationService:
             # Missing required claims
         }
         
-        with patch('service.authorizationService._publish_audit_event'):
-            from service.authorizationService import evaluate_authorization_service
-            result = evaluate_authorization_service(jwt_payload, sample_authorization_request)
+        from service.authorizationService import evaluate_authorization_service
+        result = evaluate_authorization_service(jwt_payload, sample_authorization_request)
         
         assert result['decision'] == 'deny'
         assert any('JWT_VALIDATION_FAILED' in str(r) for r in result['reasons'])
     
     def test_evaluate_authorization_service_opa_failure(self, sample_jwt_payload, sample_authorization_request):
         """Test authorization when OPA evaluation fails."""
-        with patch('service.authorizationService.evaluate_policy') as mock_eval, \
-             patch('service.authorizationService._publish_audit_event'):
+        with patch('service.authorizationService.evaluate_policy') as mock_eval:
             mock_eval.return_value = None
             
             from service.authorizationService import evaluate_authorization_service
@@ -216,8 +212,7 @@ class TestAuthorizationService:
     
     def test_evaluate_authorization_service_exception(self, sample_jwt_payload, sample_authorization_request):
         """Test authorization with exception during evaluation."""
-        with patch('service.authorizationService.evaluate_policy') as mock_eval, \
-             patch('service.authorizationService._publish_audit_event'):
+        with patch('service.authorizationService.evaluate_policy') as mock_eval:
             mock_eval.side_effect = Exception("OPA connection error")
             
             from service.authorizationService import evaluate_authorization_service
@@ -348,8 +343,7 @@ class TestAuthorizationService:
     
     def test_evaluate_authorization_service_with_deny_and_no_reasons(self, sample_jwt_payload, sample_authorization_request):
         """Test authorization denial without reasons in OPA response."""
-        with patch('service.authorizationService.evaluate_policy') as mock_eval, \
-             patch('service.authorizationService._publish_audit_event'):
+        with patch('service.authorizationService.evaluate_policy') as mock_eval:
             mock_eval.return_value = {
                 "decision": "deny",
                 # No reasons field at all
@@ -366,8 +360,7 @@ class TestAuthorizationService:
     
     def test_evaluate_authorization_service_with_empty_reasons(self, sample_jwt_payload, sample_authorization_request):
         """Test authorization denial with empty reasons list."""
-        with patch('service.authorizationService.evaluate_policy') as mock_eval, \
-             patch('service.authorizationService._publish_audit_event'):
+        with patch('service.authorizationService.evaluate_policy') as mock_eval:
             mock_eval.return_value = {
                 "decision": "deny",
                 "reasons": [],  # Empty list
@@ -692,95 +685,12 @@ class TestBuildAuditEvent:
         assert event["service"] == "decision-service"
 
 
-class TestPublishAuditEvent:
-    """Test suite for _publish_audit_event and _async_publish."""
-
-    def test_publish_audit_event_dispatches_to_kafka(self):
-        """_publish_audit_event should call _async_publish with the configured topic."""
-        from service.authorizationService import _publish_audit_event
-
-        audit_event = {"event_id": "test-id", "tenant_id": "tenant_a"}
-
-        with patch('service.authorizationService._async_publish', new_callable=AsyncMock) as mock_pub, \
-             patch('service.authorizationService.get_config') as mock_config:
-            mock_config.return_value = {"kafka": {"auditTopic": "my-audit-topic"}}
-
-            _publish_audit_event(audit_event)
-
-            mock_pub.assert_called_once_with("my-audit-topic", audit_event)
-
-    def test_publish_audit_event_uses_default_topic(self):
-        """Should default to 'secgov.audit.events' when auditTopic is not configured."""
-        from service.authorizationService import _publish_audit_event
-
-        audit_event = {"event_id": "test-id", "tenant_id": "tenant_a"}
-
-        with patch('service.authorizationService._async_publish', new_callable=AsyncMock) as mock_pub, \
-             patch('service.authorizationService.get_config') as mock_config:
-            mock_config.return_value = {"kafka": {}}
-
-            _publish_audit_event(audit_event)
-
-            mock_pub.assert_called_once_with("secgov.audit.events", audit_event)
-
-    def test_publish_audit_event_logs_error_on_failure(self):
-        """_publish_audit_event should log and swallow exceptions."""
-        from service.authorizationService import _publish_audit_event
-
-        with patch('service.authorizationService._async_publish', side_effect=Exception("boom")), \
-             patch('service.authorizationService.get_config') as mock_config, \
-             patch('service.authorizationService.logger') as mock_logger:
-            mock_config.return_value = {"kafka": {"auditTopic": "t"}}
-
-            _publish_audit_event({"event_id": "x"})
-
-            mock_logger.error.assert_called()
-
-    @pytest.mark.asyncio
-    async def test_async_publish_sends_message(self):
-        """_async_publish should call send_message on the singleton producer."""
-        from service.authorizationService import _async_publish
-
-        mock_producer = AsyncMock()
-        mock_producer.send_message = AsyncMock()
-
-        with patch('service.authorizationService.KafkaProducerAdapter') as MockAdapter:
-            MockAdapter.get_instance = AsyncMock(return_value=mock_producer)
-
-            await _async_publish("audit-topic", {"event_id": "e1", "tenant_id": "t1"})
-
-            mock_producer.send_message.assert_awaited_once_with(
-                topic="audit-topic",
-                value={"event_id": "e1", "tenant_id": "t1"},
-                key="t1",
-                headers={"event_type": "decision_audit"},
-            )
-
-    @pytest.mark.asyncio
-    async def test_async_publish_logs_kafka_error(self):
-        """_async_publish should log KafkaProducerError without propagating."""
-        from service.authorizationService import _async_publish
-        from data.kafkaProducerAdapter import KafkaProducerError
-
-        mock_producer = AsyncMock()
-        mock_producer.send_message = AsyncMock(side_effect=KafkaProducerError("delivery fail"))
-
-        with patch('service.authorizationService.KafkaProducerAdapter') as MockAdapter, \
-             patch('service.authorizationService.logger') as mock_logger:
-            MockAdapter.get_instance = AsyncMock(return_value=mock_producer)
-
-            await _async_publish("audit-topic", {"event_id": "e1", "tenant_id": "t1"})
-
-            mock_logger.error.assert_called()
-
-
 class TestEvaluateAuthorizationServiceAudit:
-    """Test that evaluate_authorization_service publishes audit events on every path."""
+    """Test that evaluate_authorization_service populates audit_sink on every path."""
 
-    def test_audit_published_on_success(self, sample_jwt_payload, sample_authorization_request):
-        """A successful allow decision should publish an audit event."""
-        with patch('service.authorizationService.evaluate_policy') as mock_eval, \
-             patch('service.authorizationService._publish_audit_event') as mock_pub:
+    def test_audit_set_on_success(self, sample_jwt_payload, sample_authorization_request):
+        """A successful allow decision should set audit_event on audit_sink."""
+        with patch('service.authorizationService.evaluate_policy') as mock_eval:
             mock_eval.return_value = {
                 "decision": "allow",
                 "reasons": [],
@@ -788,20 +698,20 @@ class TestEvaluateAuthorizationServiceAudit:
                 "timestamp": int(time.time_ns()),
             }
 
+            audit_sink = MagicMock()
             from service.authorizationService import evaluate_authorization_service
-            result = evaluate_authorization_service(sample_jwt_payload, sample_authorization_request)
+            result = evaluate_authorization_service(sample_jwt_payload, sample_authorization_request, audit_sink=audit_sink)
 
             assert result["decision"] == "allow"
-            mock_pub.assert_called_once()
-            audit_event = mock_pub.call_args[0][0]
+            assert hasattr(audit_sink, 'audit_event')
+            audit_event = audit_sink.audit_event
             assert audit_event["payload"]["decision"] == "allow"
             assert audit_event["payload"]["evaluation_time_ms"] >= 0
 
-    def test_audit_published_on_deny(self, sample_jwt_payload, sample_authorization_request):
-        """A deny decision should publish an audit event with denial_reasons."""
+    def test_audit_set_on_deny(self, sample_jwt_payload, sample_authorization_request):
+        """A deny decision should set audit_event with denial_reasons."""
         deny_reasons = [{"code": "API_ACCESS_DENIED", "message": "denied", "source": "api_access"}]
-        with patch('service.authorizationService.evaluate_policy') as mock_eval, \
-             patch('service.authorizationService._publish_audit_event') as mock_pub:
+        with patch('service.authorizationService.evaluate_policy') as mock_eval:
             mock_eval.return_value = {
                 "decision": "deny",
                 "reasons": deny_reasons,
@@ -809,58 +719,52 @@ class TestEvaluateAuthorizationServiceAudit:
                 "timestamp": int(time.time_ns()),
             }
 
+            audit_sink = MagicMock()
             from service.authorizationService import evaluate_authorization_service
-            result = evaluate_authorization_service(sample_jwt_payload, sample_authorization_request)
+            result = evaluate_authorization_service(sample_jwt_payload, sample_authorization_request, audit_sink=audit_sink)
 
             assert result["decision"] == "deny"
-            mock_pub.assert_called_once()
-            audit_event = mock_pub.call_args[0][0]
+            audit_event = audit_sink.audit_event
             assert audit_event["payload"]["decision"] == "deny"
             assert audit_event["payload"]["denial_reasons"] == deny_reasons
 
-    def test_audit_published_on_missing_claims(self, sample_authorization_request):
-        """Missing required claims should still publish an audit event."""
+    def test_audit_set_on_missing_claims(self, sample_authorization_request):
+        """Missing required claims should still set audit_event."""
         jwt_payload = {"sub": "user123", "iss": "https://test.com/realms/test"}
 
-        with patch('service.authorizationService._publish_audit_event') as mock_pub:
+        audit_sink = MagicMock()
+        from service.authorizationService import evaluate_authorization_service
+        result = evaluate_authorization_service(jwt_payload, sample_authorization_request, audit_sink=audit_sink)
+
+        assert result["decision"] == "deny"
+        audit_event = audit_sink.audit_event
+        assert audit_event["payload"]["evaluation_time_ms"] == 0
+
+    def test_audit_set_on_opa_failure(self, sample_jwt_payload, sample_authorization_request):
+        """OPA returning None should still set audit_event."""
+        with patch('service.authorizationService.evaluate_policy', return_value=None):
+            audit_sink = MagicMock()
             from service.authorizationService import evaluate_authorization_service
-            result = evaluate_authorization_service(jwt_payload, sample_authorization_request)
+            result = evaluate_authorization_service(sample_jwt_payload, sample_authorization_request, audit_sink=audit_sink)
 
             assert result["decision"] == "deny"
-            mock_pub.assert_called_once()
-            audit_event = mock_pub.call_args[0][0]
+            audit_event = audit_sink.audit_event
+            assert audit_event["payload"]["evaluation_time_ms"] >= 0
+
+    def test_audit_set_on_exception(self, sample_jwt_payload, sample_authorization_request):
+        """An unexpected exception should still set audit_event."""
+        with patch('service.authorizationService.evaluate_policy', side_effect=Exception("boom")):
+            audit_sink = MagicMock()
+            from service.authorizationService import evaluate_authorization_service
+            result = evaluate_authorization_service(sample_jwt_payload, sample_authorization_request, audit_sink=audit_sink)
+
+            assert result["decision"] == "deny"
+            audit_event = audit_sink.audit_event
             assert audit_event["payload"]["evaluation_time_ms"] == 0
 
-    def test_audit_published_on_opa_failure(self, sample_jwt_payload, sample_authorization_request):
-        """OPA returning None should publish an audit event."""
-        with patch('service.authorizationService.evaluate_policy', return_value=None), \
-             patch('service.authorizationService._publish_audit_event') as mock_pub:
-
-            from service.authorizationService import evaluate_authorization_service
-            result = evaluate_authorization_service(sample_jwt_payload, sample_authorization_request)
-
-            assert result["decision"] == "deny"
-            mock_pub.assert_called_once()
-            audit_event = mock_pub.call_args[0][0]
-            assert audit_event["payload"]["evaluation_time_ms"] >= 0  # OPA was called
-
-    def test_audit_published_on_exception(self, sample_jwt_payload, sample_authorization_request):
-        """An unexpected exception should still publish an audit event."""
-        with patch('service.authorizationService.evaluate_policy', side_effect=Exception("boom")), \
-             patch('service.authorizationService._publish_audit_event') as mock_pub:
-
-            from service.authorizationService import evaluate_authorization_service
-            result = evaluate_authorization_service(sample_jwt_payload, sample_authorization_request)
-
-            assert result["decision"] == "deny"
-            mock_pub.assert_called_once()
-            audit_event = mock_pub.call_args[0][0]
-            assert audit_event["payload"]["evaluation_time_ms"] == 0
-
-    def test_audit_failure_does_not_affect_response(self, sample_jwt_payload, sample_authorization_request):
-        """A Kafka publish failure should not change the authorization response."""
-        with patch('service.authorizationService.evaluate_policy') as mock_eval, \
-             patch('service.authorizationService._publish_audit_event', side_effect=Exception("kafka down")):
+    def test_no_audit_sink_does_not_fail(self, sample_jwt_payload, sample_authorization_request):
+        """Calling without audit_sink (default None) should not raise."""
+        with patch('service.authorizationService.evaluate_policy') as mock_eval:
             mock_eval.return_value = {
                 "decision": "allow",
                 "reasons": [],
@@ -871,13 +775,11 @@ class TestEvaluateAuthorizationServiceAudit:
             from service.authorizationService import evaluate_authorization_service
             result = evaluate_authorization_service(sample_jwt_payload, sample_authorization_request)
 
-            # Response should still be returned despite audit failure
             assert result["decision"] == "allow"
 
     def test_audit_event_has_trace_headers(self, sample_jwt_payload, sample_authorization_request, trace_headers):
         """Audit event should include trace_id and request_id from headers."""
-        with patch('service.authorizationService.evaluate_policy') as mock_eval, \
-             patch('service.authorizationService._publish_audit_event') as mock_pub:
+        with patch('service.authorizationService.evaluate_policy') as mock_eval:
             mock_eval.return_value = {
                 "decision": "allow",
                 "reasons": [],
@@ -885,9 +787,10 @@ class TestEvaluateAuthorizationServiceAudit:
                 "timestamp": int(time.time_ns()),
             }
 
+            audit_sink = MagicMock()
             from service.authorizationService import evaluate_authorization_service
-            evaluate_authorization_service(sample_jwt_payload, sample_authorization_request, trace_headers)
+            evaluate_authorization_service(sample_jwt_payload, sample_authorization_request, trace_headers, audit_sink=audit_sink)
 
-            audit_event = mock_pub.call_args[0][0]
+            audit_event = audit_sink.audit_event
             assert audit_event["trace_id"] == trace_headers["x-trace-id"]
             assert audit_event["request_id"] == trace_headers["x-request-id"]

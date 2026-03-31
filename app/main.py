@@ -16,6 +16,7 @@ from service import authorizationService
 from service.authorizationService import extract_realm_from_issuer, validate_issuer
 from middleware.securityHeaders import SecurityHeadersMiddleware
 from middleware.requestLogging import RequestLoggingMiddleware
+from middleware.auditLogging import AuditLoggingMiddleware
 
 logger = logging.getLogger(__name__)
 tracer = get_tracer("controller")
@@ -89,20 +90,27 @@ def setup_app():
     # NOTE: logging.basicConfig removed – console setup is now handled
     # inside init_otel() → _setup_console_logging() which respects LOG_LEVEL.
 
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=config['cors']['origins'],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+    # Guard against re-adding middleware (e.g. when setup_app is called
+    # multiple times in tests).  Starlette ≥0.28 raises RuntimeError if
+    # middleware is added after the ASGI app has started.
+    try:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=config['cors']['origins'],
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
 
-    app.add_middleware(RequestLoggingMiddleware)
+        app.add_middleware(RequestLoggingMiddleware)
+        app.add_middleware(AuditLoggingMiddleware)
 
-    if config.get('apiFeatures', {}).get('enableSecurityHeaders', False):
-        headers = config['apiFeatures']['securityHeaders']['defaultHeaders']
-        app.add_middleware(SecurityHeadersMiddleware, headers=headers)
-        logger.info("Security headers middleware enabled")
+        if config.get('apiFeatures', {}).get('enableSecurityHeaders', False):
+            headers = config['apiFeatures']['securityHeaders']['defaultHeaders']
+            app.add_middleware(SecurityHeadersMiddleware, headers=headers)
+            logger.info("Security headers middleware enabled")
+    except RuntimeError:
+        logger.debug("Middleware already registered (app already started)")
 
     # Auto-instrument FastAPI (creates spans for every inbound request)
     try:
@@ -442,7 +450,7 @@ def evaluate_authorization(
         "x-request-id": x_request_id
     }
     
-    result = authorizationService.evaluate_authorization_service(token_payload, auth_request.dict(), headers)
+    result = authorizationService.evaluate_authorization_service(token_payload, auth_request.dict(), headers, audit_sink=request.state)
     
     # Set response headers
     response.headers["x-trace-id"] = x_trace_id

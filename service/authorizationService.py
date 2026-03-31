@@ -1,4 +1,3 @@
-import asyncio
 import json
 import time
 import logging
@@ -8,7 +7,6 @@ from typing import Dict, Any, List, Optional
 
 from config.config import get_config, get_jwt_mapper, get_decision_audit_mapper
 from data.opaAdapter import evaluate_policy
-from data.kafkaProducerAdapter import KafkaProducerAdapter, KafkaProducerError
 
 logger = logging.getLogger(__name__)
 
@@ -437,49 +435,16 @@ def _build_audit_event(
     }
 
 
-def _publish_audit_event(audit_event: Dict[str, Any]) -> None:
-    """
-    Publish an audit event to Kafka (fire-and-forget).
-
-    A Kafka failure is logged but never propagated — the authorization
-    response must not be affected by audit publishing issues.
-    """
-    try:
-        config = get_config()
-        topic = config.get("kafka", {}).get("auditTopic", "secgov.audit.events")
-
-        loop: Optional[asyncio.AbstractEventLoop] = None
+def _set_audit_event(audit_sink: Any, audit_event: Dict[str, Any]) -> None:
+    """Store an audit event on the sink so the middleware can publish it."""
+    if audit_sink is not None:
         try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            pass
-
-        if loop and loop.is_running():
-            loop.create_task(_async_publish(topic, audit_event))
-        else:
-            asyncio.run(_async_publish(topic, audit_event))
-    except Exception as exc:
-        logger.error("Failed to publish audit event: %s", exc)
+            audit_sink.audit_event = audit_event
+        except Exception as exc:
+            logger.warning("Failed to set audit event on sink: %s", exc)
 
 
-async def _async_publish(topic: str, audit_event: Dict[str, Any]) -> None:
-    """Async helper that obtains the producer singleton and sends the message."""
-    try:
-        producer = await KafkaProducerAdapter.get_instance()
-        await producer.send_message(
-            topic=topic,
-            value=audit_event,
-            key=audit_event.get("tenant_id"),
-            headers={"event_type": "decision_audit"},
-        )
-        logger.info("Audit event published: event_id=%s", audit_event.get("event_id"))
-    except KafkaProducerError as exc:
-        logger.error("Kafka delivery failed for audit event: %s", exc)
-    except Exception as exc:
-        logger.error("Unexpected error publishing audit event: %s", exc)
-
-
-def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Dict[str, Any], headers: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Dict[str, Any], headers: Optional[Dict[str, Any]] = None, audit_sink: Any = None) -> Dict[str, Any]:
     """
     Evaluate authorization decision using OPA.
     
@@ -514,7 +479,7 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
                 "policy_version": "v1.0.0",
                 "timestamp": timestamp
             }
-            _publish_audit_event(_build_audit_event(mapped_claims, request_data, response, headers, evaluation_time_ms=0))
+            _set_audit_event(audit_sink, _build_audit_event(mapped_claims, request_data, response, headers, evaluation_time_ms=0))
             return response
         
         # Build OPA input
@@ -543,10 +508,7 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
                 "policy_version": "v1.0.0",
                 "timestamp": timestamp
             }
-            try:
-                _publish_audit_event(_build_audit_event(mapped_claims, request_data, response, headers, evaluation_time_ms))
-            except Exception:
-                logger.warning("Failed to publish audit event")
+            _set_audit_event(audit_sink, _build_audit_event(mapped_claims, request_data, response, headers, evaluation_time_ms))
             return response
         
         # Format response
@@ -572,10 +534,7 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
             "policy_version": result.get("policy_version", "v1.0.0"),
             "timestamp": result.get("timestamp", timestamp)
         }
-        try:
-            _publish_audit_event(_build_audit_event(mapped_claims, request_data, response, headers, evaluation_time_ms, opa_result=result))
-        except Exception:
-            logger.warning("Failed to publish audit event")
+        _set_audit_event(audit_sink, _build_audit_event(mapped_claims, request_data, response, headers, evaluation_time_ms, opa_result=result))
         return response
         
     except Exception as e:
@@ -592,10 +551,7 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
             "policy_version": "v1.0.0",
             "timestamp": timestamp
         }
-        try:
-            _publish_audit_event(_build_audit_event(mapped_claims, request_data, response, headers, evaluation_time_ms=0))
-        except Exception:
-            logger.warning("Failed to publish audit event for error response")
+        _set_audit_event(audit_sink, _build_audit_event(mapped_claims, request_data, response, headers, evaluation_time_ms=0))
         return response
 
 def health_check_service() -> Dict[str, Any]:

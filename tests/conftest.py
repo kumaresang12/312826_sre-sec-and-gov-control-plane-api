@@ -63,6 +63,13 @@ def reset_env_vars():
     os.environ.update(original_env)
 
 
+@pytest.fixture(autouse=True)
+def mock_audit_publish():
+    """Prevent actual Kafka publishing via audit middleware during tests."""
+    with patch('middleware.auditLogging._publish_audit_event'):
+        yield
+
+
 @pytest.fixture
 def sample_jwt_payload() -> Dict[str, Any]:
     """Sample JWT payload for testing with client-specific roles."""
