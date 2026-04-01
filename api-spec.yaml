@@ -964,6 +964,7 @@ components:
             - FORBIDDEN
             - NOT_FOUND
             - CONTROL_NOT_FOUND
+            - VALIDATION_ERROR
             - INTERNAL_SERVER_ERROR
           example: "BAD_REQUEST"
         
