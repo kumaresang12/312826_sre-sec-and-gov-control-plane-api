@@ -150,29 +150,30 @@ class TestGetControlParams:
 
 class TestRequiredEvidence:
     def test_audit_event_type_is_valid(self):
-        ev = RequiredEvidence(type="audit_event", pattern="deploy_*")
+        ev = RequiredEvidence(type="audit_event", pattern="deploy_*", filename="deploy_events.csv")
         assert ev.type == "audit_event"
         assert ev.pattern == "deploy_*"
 
     def test_test_result_type_is_valid(self):
-        ev = RequiredEvidence(type="test_result", pattern="unit_*")
+        ev = RequiredEvidence(type="test_result", pattern="unit_*", filename="unit_results.json")
         assert ev.type == "test_result"
 
     def test_invalid_type_raises_validation_error(self):
         with pytest.raises(ValidationError):
-            RequiredEvidence(type="log_event", pattern="*")
+            RequiredEvidence(type="log_event", pattern="*", filename="evidence.json")
 
-    def test_optional_fields_default_to_none(self):
-        ev = RequiredEvidence(type="audit_event", pattern="*")
+    def test_optional_fields_default_to_none_except_filename(self):
+        ev = RequiredEvidence(type="audit_event", pattern="*", filename="audit_events.csv")
         assert ev.filter is None
         assert ev.description is None
-        assert ev.filename is None
+        assert ev.filename == "audit_events.csv"
 
     def test_filter_dict_is_accepted(self):
         ev = RequiredEvidence(
             type="audit_event",
             pattern="*",
             filter={"service": "auth-api"},
+            filename="auth_events.csv",
         )
         assert ev.filter == {"service": "auth-api"}
 
@@ -186,9 +187,13 @@ class TestRequiredEvidence:
         assert ev.description == "SAST scan"
         assert ev.filename == "scan_report.json"
 
+    def test_missing_filename_raises_validation_error(self):
+        with pytest.raises(ValidationError):
+            RequiredEvidence(type="audit_event", pattern="*")
+
     def test_missing_pattern_raises_validation_error(self):
         with pytest.raises(ValidationError):
-            RequiredEvidence(type="audit_event")
+            RequiredEvidence(type="audit_event", filename="audit_events.csv")
 
 
 # ---------------------------------------------------------------------------
@@ -236,7 +241,7 @@ class TestControlDefinition:
         assert ctrl.required_tests == ["test_auth"]
 
     def test_required_evidence_list_is_stored_correctly(self):
-        evidence = [{"type": "audit_event", "pattern": "deploy_*"}]
+        evidence = [{"type": "audit_event", "pattern": "deploy_*", "filename": "deploy_events.csv"}]
         ctrl = ControlDefinition(**self._valid_data(required_evidence=evidence))
         assert len(ctrl.required_evidence) == 1
         assert ctrl.required_evidence[0].type == "audit_event"

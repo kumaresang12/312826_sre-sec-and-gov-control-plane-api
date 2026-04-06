@@ -1139,6 +1139,7 @@ components:
       required:
         - type
         - pattern
+          - filename
       properties:
         type:
           type: string
@@ -1157,7 +1158,7 @@ components:
           description: Optional human-readable evidence notes
         filename:
           type: string
-          description: Optional evidence filename
+          description: Required evidence filename
 
     ControlDefinition:
       type: object

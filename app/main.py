@@ -21,6 +21,11 @@ from service.authorizationService import extract_realm_from_issuer, validate_iss
 from middleware.securityHeaders import SecurityHeadersMiddleware
 from schemas.controls import ControlDefinition, ControlListResponse, GetControlParams, ListControlsParams
 from schemas.evidence_packs import SearchEvidencePacksRequest, SearchEvidencePacksResponse
+from service.evidencePackExportService import (
+    EvidencePackExportRequest,
+    EvidencePackExportService,
+    EvidencePackExportError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -380,7 +385,7 @@ def health_check(request: Request):
     
     if result["status"] == "unhealthy":
         raise HTTPException(status_code=503, detail=result)
-    
+
     return result
 
 
@@ -530,3 +535,72 @@ async def search_evidence_packs_endpoint(
     except DatabaseServiceError as exc:
         logger.error(f"DatabaseServiceError in search_evidence_packs_endpoint: {exc}")
         raise HTTPException(status_code=500, detail=str(exc))
+        
+        
+# ---------------------------------------------------------------------------
+# Evidence Pack endpoints
+# ---------------------------------------------------------------------------
+
+@app.get("/v1/evidence-packs/{pack_id}:export")
+async def export_evidence_pack(
+    pack_id: str,
+    request: Request,
+    response: Response,
+    x_trace_id: str = Header(..., alias="x-trace-id"),
+    x_request_id: str = Header(..., alias="x-request-id"),
+    token_payload: dict = Depends(verify_token),
+    adapter=Depends(get_adapter),
+):
+    """Export a fully assembled evidence pack by pack_id."""
+    logger.info(f"GET /v1/evidence-packs/{pack_id}:export - URL: {request.url}")
+    logger.debug(f"Headers: {dict(request.headers)}")
+
+    # Set response headers
+    response.headers["x-trace-id"] = x_trace_id
+    response.headers["x-request-id"] = x_request_id
+
+    # Validate pack_id as UUID via Pydantic.
+    try:
+        EvidencePackExportRequest(pack_id=pack_id)
+    except ValidationError:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid pack_id '{pack_id}': must be a valid UUID"
+        )
+
+    # Use the app-wide adapter provided by the lifespan handler (via get_adapter).
+    db = adapter
+    try:
+        service = EvidencePackExportService(db)
+        result = await service.export(
+            pack_id,
+            token_payload=token_payload,
+            trace_id=x_trace_id,
+            request_id=x_request_id,
+        )
+    except EvidencePackExportError as exc:
+        logger.error("EvidencePackExportError for pack %s: %s", pack_id, exc)
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected server error occurred during evidence processing"
+        )
+    except Exception as exc:
+        logger.error("Unexpected error exporting pack %s: %s", pack_id, exc)
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected server error occurred during evidence processing"
+        )
+
+    # Return 400 for PACK_NOT_FOUND errors, 200 for success.
+    if "error" in result:
+        if result["error"]["code"] == "PACK_NOT_FOUND":
+            raise HTTPException(
+                status_code=400,
+                detail=f"Evidence pack '{pack_id}' not found"
+            )
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected server error occurred during evidence processing"
+        )
+
+    return result

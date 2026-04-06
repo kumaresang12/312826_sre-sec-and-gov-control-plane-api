@@ -45,3 +45,17 @@ class StorageAdapter(ABC):
         Raises FileNotFoundError if the zip or file does not exist.
         """
         pass
+
+    @abstractmethod
+    def get_presigned_url(
+        self,
+        s3_url: str,
+        expires_in: int = 3600
+    ) -> str:
+        """
+        Generate a presigned download URL for the pack archive.
+        Accepts the S3 URI (e.g. s3://bucket/evidence-pack-abc-123.zip) directly.
+        Returns the presigned URL string.
+        Raises FileNotFoundError if the archive does not exist.
+        """
+        pass
