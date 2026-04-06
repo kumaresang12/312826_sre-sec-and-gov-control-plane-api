@@ -57,8 +57,18 @@ class AuditLoggingMiddleware(BaseHTTPMiddleware):
 
         start = time.perf_counter()
 
-        # Cache request body before call_next (for rejection event building)
+        # Cache request body before call_next (for rejection event building).
+        # IMPORTANT: reading the body consumes the ASGI receive channel.
+        # We must replace request._receive so downstream middleware and the
+        # endpoint can re-read the body; otherwise uvicorn blocks on
+        # receive() waiting for http.disconnect — causing a deadlock
+        # (Starlette <0.36 BaseHTTPMiddleware bug).
         body_bytes = await request.body()
+
+        async def _replay_receive():
+            return {"type": "http.request", "body": body_bytes, "more_body": False}
+
+        request._receive = _replay_receive
 
         response = await call_next(request)
 
