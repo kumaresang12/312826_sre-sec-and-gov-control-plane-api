@@ -335,12 +335,13 @@ print(f"Downloaded {len(pdf_data)} bytes of PDF")
 print(csv_text)
 ```
 
-### Get Evidence Pack URL
+### Get Presigned URL and ETag
 
 ```python
-# Get S3 URL without uploading
-url = storage.get_s3_url("2024-Q1-audit")
-print(url)  # "s3://riai-evidence-packs/evidence-pack-2024-Q1-audit.zip"
+# Generate a presigned download URL and retrieve the ETag checksum
+url, etag = storage.get_presigned_url_and_etag("2024-Q1-audit")
+print(url)   # "https://riai-evidence-packs.s3.amazonaws.com/evidence-pack-2024-Q1-audit.zip?..."
+print(etag)  # "a1b2c3d4e5f6"
 ```
 
 ## API Reference
@@ -396,8 +397,12 @@ class StorageAdapter(ABC):
 All methods from `StorageAdapter` interface, plus:
 
 ```python
-def get_s3_url(pack_id: str) -> str:
-    """Get the S3 URL for an evidence pack."""
+def get_presigned_url(s3_url: str, expires_in: int = 3600) -> tuple[str, str]:
+    """
+    Generate a presigned download URL for the given S3 object URL.
+    Returns the presigned URL.
+    Raises FileNotFoundError if the archive does not exist.
+    """
 ```
 
 ## Error Handling

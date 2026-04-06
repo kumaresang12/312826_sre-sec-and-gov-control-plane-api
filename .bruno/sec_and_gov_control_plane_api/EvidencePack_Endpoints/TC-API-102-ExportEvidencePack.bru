@@ -1,0 +1,42 @@
+meta {
+  name: TC-API-102-ExportEvidencePack
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{evidence_pack_endpoint_url}}/{{pack_id}}:export
+  body: none
+  auth: bearer
+}
+
+headers {
+  x-request-id: {{generated_uuid}}
+  x-trace-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+vars:pre-request {
+  pack_id: aaea25d1-77c5-4d7a-9d8d-01e198131529
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  
+  bru.setEnvVar("generated_uuid", uuidv4());
+  
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

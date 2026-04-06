@@ -58,6 +58,29 @@ CONFIG = {
             "secretAccessKey": os.getenv("AWS_SECRET_ACCESS_KEY"),
             "sessionToken": os.getenv("AWS_SESSION_TOKEN")
         }
+    },
+    "kafka": {
+        "bootstrapServers": os.getenv("KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:9092"),
+        "consumer": {
+            "topic": os.getenv("KAFKA_CONSUMER_TOPIC", "secgov.audit.events"),
+            "groupId": os.getenv("KAFKA_CONSUMER_GROUP_ID", "audit-events-consumer-group"),
+            "autoOffsetReset": os.getenv("KAFKA_CONSUMER_AUTO_OFFSET_RESET", "earliest"),
+            "enableAutoCommit": os.getenv("KAFKA_CONSUMER_ENABLE_AUTO_COMMIT", "false").lower() == "true",
+            "maxPollIntervalMs": int(os.getenv("KAFKA_CONSUMER_MAX_POLL_INTERVAL_MS", "300000")),
+            "sessionTimeoutMs": int(os.getenv("KAFKA_CONSUMER_SESSION_TIMEOUT_MS", "45000")),
+            "heartbeatIntervalMs": int(os.getenv("KAFKA_CONSUMER_HEARTBEAT_INTERVAL_MS", "3000")),
+            "pollTimeoutSeconds": float(os.getenv("KAFKA_CONSUMER_POLL_TIMEOUT_SECONDS", "1.0")),
+        },
+        "security": {
+            "protocol": os.getenv("KAFKA_SECURITY_PROTOCOL", "PLAINTEXT"),
+            "saslMechanism": os.getenv("KAFKA_SASL_MECHANISM", "PLAIN"),
+            "saslUsername": os.getenv("KAFKA_SASL_USERNAME", ""),
+            "saslPassword": os.getenv("KAFKA_SASL_PASSWORD", ""),
+            "sslCaLocation": os.getenv("KAFKA_SSL_CA_LOCATION", ""),
+            "sslCertificateLocation": os.getenv("KAFKA_SSL_CERTIFICATE_LOCATION", ""),
+            "sslKeyLocation": os.getenv("KAFKA_SSL_KEY_LOCATION", ""),
+            "sslKeyPassword": os.getenv("KAFKA_SSL_KEY_PASSWORD", ""),
+        },
     }
 }
 

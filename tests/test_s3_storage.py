@@ -475,20 +475,59 @@ class TestS3StorageAdapterZipDownloadStreaming:
             )
 
 
-class TestS3StorageAdapterGetS3Url:
-    """Test suite for get_s3_url helper method."""
-    
+class TestS3StorageAdapterGetPresignedUrl:
+    """Test suite for get_presigned_url method."""
+
     @pytest.fixture
     def adapter(self):
         """Create an S3StorageAdapter instance for testing."""
         config = {"bucketName": "test-bucket"}
         with patch('boto3.client'):
-            return S3StorageAdapter(config)
-    
-    def test_get_s3_url_standard(self, adapter):
-        """Test getting standard S3 URL."""
-        url = adapter.get_s3_url("pack123")
-        assert url == "s3://test-bucket/evidence-pack-pack123.zip"
+            adapter = S3StorageAdapter(config)
+            adapter.s3_client = Mock()
+            return adapter
+
+    def test_returns_presigned_url(self, adapter):
+        """Returns presigned URL when pack exists."""
+        adapter.s3_client.head_object.return_value = {}
+        adapter.s3_client.generate_presigned_url.return_value = "https://s3.example.com/presigned"
+
+        url = adapter.get_presigned_url("s3://test-bucket/evidence-pack-pack123.zip")
+
+        assert url == "https://s3.example.com/presigned"
+        adapter.s3_client.generate_presigned_url.assert_called_once_with(
+            "get_object",
+            Params={"Bucket": "test-bucket", "Key": "evidence-pack-pack123.zip"},
+            ExpiresIn=3600,
+        )
+
+    def test_custom_expires_in(self, adapter):
+        """Passes custom expiry to generate_presigned_url."""
+        adapter.s3_client.head_object.return_value = {}
+        adapter.s3_client.generate_presigned_url.return_value = "https://s3.example.com/presigned"
+
+        adapter.get_presigned_url("s3://test-bucket/evidence-pack-pack123.zip", expires_in=7200)
+
+        adapter.s3_client.generate_presigned_url.assert_called_once_with(
+            "get_object",
+            Params={"Bucket": "test-bucket", "Key": "evidence-pack-pack123.zip"},
+            ExpiresIn=7200,
+        )
+
+    def test_raises_file_not_found_when_pack_missing(self, adapter):
+        """Raises FileNotFoundError when the zip does not exist in S3."""
+        from botocore.exceptions import ClientError
+        adapter.s3_client.head_object.side_effect = ClientError(
+            {"Error": {"Code": "404", "Message": "Not Found"}}, "HeadObject"
+        )
+
+        with pytest.raises(FileNotFoundError):
+            adapter.get_presigned_url("s3://test-bucket/evidence-pack-missing-pack.zip")
+
+    def test_raises_value_error_for_empty_s3_url(self, adapter):
+        """Raises ValueError when s3_url is empty."""
+        with pytest.raises(ValueError, match="s3_url is required"):
+            adapter.get_presigned_url("")
 
 
 class TestS3StorageAdapterIntegration:
@@ -516,7 +555,7 @@ class TestS3StorageAdapterIntegration:
         def mock_get_object(Bucket, Key):
             return {'Body': io.BytesIO(stored_zip[Key])}
         
-        def mock_put_object(Bucket, Key, Body, ContentType):
+        def mock_put_object(Bucket, Key, Body, ContentType, **kwargs):
             if isinstance(Body, io.BytesIO):
                 Body.seek(0)
                 stored_zip[Key] = Body.read()
@@ -569,7 +608,7 @@ class TestS3StorageAdapterIntegration:
         def mock_get_object(Bucket, Key):
             return {'Body': io.BytesIO(stored_zip[Key])}
         
-        def mock_put_object(Bucket, Key, Body, ContentType):
+        def mock_put_object(Bucket, Key, Body, ContentType, **kwargs):
             if isinstance(Body, io.BytesIO):
                 Body.seek(0)
                 stored_zip[Key] = Body.read()
@@ -614,7 +653,7 @@ class TestS3StorageAdapterIntegration:
         def mock_get_object(Bucket, Key):
             return {'Body': io.BytesIO(stored_zip[Key])}
         
-        def mock_put_object(Bucket, Key, Body, ContentType):
+        def mock_put_object(Bucket, Key, Body, ContentType, **kwargs):
             if isinstance(Body, io.BytesIO):
                 Body.seek(0)
                 stored_zip[Key] = Body.read()
@@ -673,7 +712,7 @@ class TestS3StorageAdapterIntegration:
         def mock_get_object(Bucket, Key):
             return {'Body': io.BytesIO(stored_zip[Key])}
         
-        def mock_put_object(Bucket, Key, Body, ContentType):
+        def mock_put_object(Bucket, Key, Body, ContentType, **kwargs):
             if isinstance(Body, io.BytesIO):
                 Body.seek(0)
                 stored_zip[Key] = Body.read()
