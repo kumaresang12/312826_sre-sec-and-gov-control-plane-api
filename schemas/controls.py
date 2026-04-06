@@ -27,7 +27,7 @@ class RequiredEvidence(BaseModel):
     pattern: str
     filter: dict[str, str] | None = None
     description: str | None = None
-    filename: str | None = None
+    filename: str
 
 
 class ControlDefinition(BaseModel):

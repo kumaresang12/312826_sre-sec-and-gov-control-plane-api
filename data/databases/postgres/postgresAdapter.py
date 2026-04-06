@@ -38,6 +38,7 @@ Supported filter shapes (see DatabaseAdapter docstring):
                WHERE (_elem->>'code') IS NOT DISTINCT FROM %s
            )
 """
+import json
 import logging
 import re
 from typing import Any
@@ -508,6 +509,8 @@ class PostgresAdapter(DatabaseAdapter):
         values: list[Any] = []
         set_clauses: list[str] = []
         for col, val in updates.items():
+            if isinstance(val, (dict, list)):
+                val = json.dumps(val)
             values.append(val)
             set_clauses.append(f"{_quote(col)} = %s")
 

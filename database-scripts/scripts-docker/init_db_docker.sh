@@ -215,7 +215,7 @@ CREATE TABLE IF NOT EXISTS evidence_packs (
     CONSTRAINT chk_time_window CHECK (time_window_end > time_window_start),
     CONSTRAINT chk_time_window_not_future CHECK (time_window_end <= NOW()),
     CONSTRAINT chk_validation_status CHECK (validation_status IS NULL OR validation_status IN (
-        'complete', 'incomplete', 'failed'
+        'complete', 'incomplete', 'failed' , 'complete_with_warnings'
     ))
 );
 " "Creating evidence_packs table"

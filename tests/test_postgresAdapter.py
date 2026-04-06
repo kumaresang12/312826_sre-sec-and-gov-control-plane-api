@@ -12,6 +12,7 @@ Covers:
 External dependencies (psycopg, psycopg_pool) are fully mocked — no real
 database is needed.
 """
+import json
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -654,6 +655,19 @@ class TestPostgresAdapterUpdate:
         assert sql.count("%s") >= 4   # 3 SET params + 1 WHERE param
         assert result == 1
         assert "uuid-abc" in params
+
+    async def test_update_when_updates_contain_dict_and_list_should_serialize_to_json_strings(self, adapter):
+        pool, _, cur = _make_pool_with_query(rowcount=1)
+        adapter._pool = pool
+        await adapter.update(
+            "events",
+            {"audit_id": "uuid-abc"},
+            {"metadata": {"reason": "ok"}, "tags": ["a", "b"]},
+        )
+        params = cur.execute.call_args.args[1]
+        assert json.loads(params[0]) == {"reason": "ok"}
+        assert json.loads(params[1]) == ["a", "b"]
+        assert params[-1] == "uuid-abc"
 
 
 # ---------------------------------------------------------------------------

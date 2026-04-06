@@ -193,7 +193,7 @@ class TestMapControl:
         assert isinstance(result, ControlDefinition)
 
     def test_required_evidence_dict_list_parsed_to_model_objects(self):
-        evidence = [{"type": "audit_event", "pattern": "deploy_*"}]
+        evidence = [{"type": "audit_event", "pattern": "deploy_*", "filename": "deploy_events.csv"}]
         row = _make_row(required_evidence=evidence)
         result = _map_control(row)
         assert len(result.required_evidence) == 1
