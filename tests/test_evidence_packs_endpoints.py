@@ -1,16 +1,5 @@
-"""
-Tests for evidence packs search endpoint in app/main.py
-
-Covers:
-  - POST /v1/evidence-packs:search:
-      200 with various filter combinations
-      422 on invalid request parameters
-      401 when no auth token
-      500 on database errors
-  - Tenant isolation enforcement
-  - Filter, sort, and pagination logic
-
-All DB and service interactions are mocked — no real database needed.
+"""Tests for POST /v1/evidence-packs:search endpoint.
+Covers success, validation, auth, errors, tenant isolation, filters, sort, pagination. All interactions mocked.
 """
 import pytest
 from datetime import datetime, timezone

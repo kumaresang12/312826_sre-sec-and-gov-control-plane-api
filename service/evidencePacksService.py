@@ -78,17 +78,7 @@ async def search_evidence_packs_service(
     tenant_id: str,
     request: SearchEvidencePacksRequest,
 ) -> SearchEvidencePacksResponse:
-    """
-    Search evidence packs with filters, sorting, and pagination.
-    
-    Args:
-        adapter: Database service adapter
-        tenant_id: Tenant ID from JWT token (enforces tenant isolation)
-        request: Search request with filters, sort, and pagination
-        
-    Returns:
-        SearchEvidencePacksResponse with matching packs and pagination info
-    """
+    """Search evidence packs with filters, sorting, and pagination. Enforces tenant isolation."""
     logger.debug(
         "search_evidence_packs_service called with tenant_id=%s, filters=%s",
         tenant_id,

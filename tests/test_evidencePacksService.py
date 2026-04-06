@@ -1,11 +1,4 @@
-"""
-Tests for service.evidencePacksService module.
-
-Covers:
-  - _map_sort_field_to_db_column: API field to DB column mapping
-  - _map_evidence_pack: DB row to schema mapping
-  - search_evidence_packs_service: main search logic with filters, sort, pagination
-  
+"""Tests for evidencePacksService: field mapping, schema mapping, search logic.
 All database interactions are mocked.
 """
 import pytest
