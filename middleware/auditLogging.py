@@ -213,64 +213,24 @@ def _build_rejection_audit_event(
         "resource_type": resource_type,
         "resource_id": resource_id,
         "action": action,
-        # ── Payload (decision-specific context) ──────────────────────
+        # ── Payload (request/response only) ──────────────────────────
         "payload": {
-            "decision_id": str(uuid.uuid4()),
-            "decision": "deny",
-            "policy_version": "N/A",
-            "evaluation_time_ms": evaluation_time_ms,
-            "denial_reasons": denial_reasons,
-            "waivers_applied": [],
-            "client_azp": azp,
-            "client_aud": aud,
-            "data_class": (
-                data.get("classification_context", {}).get("data_class")
-                if isinstance(data.get("classification_context"), dict) else None
-            ),
-            "target_region": (
-                data.get("resource", {}).get("target_region")
-                if isinstance(data.get("resource"), dict) else None
-            ),
             "request_payload": request_data or None,
             "response_payload": None,
-            "api_uri": data.get("api", {}).get("uri") if isinstance(data.get("api"), dict) else None,
-            "api_verb": data.get("api", {}).get("verb") if isinstance(data.get("api"), dict) else None,
-            "graphql_type": data.get("graphql", {}).get("type") if isinstance(data.get("graphql"), dict) else None,
-            "graphql_operation": data.get("graphql", {}).get("operation") if isinstance(data.get("graphql"), dict) else None,
-            "agent_id": data.get("agent", {}).get("agent_id") if isinstance(data.get("agent"), dict) else None,
-            "connector_id": data.get("connector", {}).get("connector_id") if isinstance(data.get("connector"), dict) else None,
-            "tool_id": data.get("tool", {}).get("tool_id") if isinstance(data.get("tool"), dict) else None,
-            "model_id": data.get("model", {}).get("model_id") if isinstance(data.get("model"), dict) else None,
-            "model_usage_type": data.get("model", {}).get("usage_type") if isinstance(data.get("model"), dict) else None,
         },
-        # ── Tracing ──────────────────────────────────────────────────
-        "trace_id": headers.get("x-trace-id"),
-        "request_id": headers.get("x-request-id"),
-        "tenant_id": tenant_id,
-        # Decision outcome
+        # ── Decision context ─────────────────────────────────────────
+        "decision_id": str(uuid.uuid4()),
         "decision": "deny",
         "policy_version": "N/A",
-        # Request / response payloads
-        "request_payload": request_data or None,
-        "response_payload": None,
-        # Actor context
+        "evaluation_time_ms": evaluation_time_ms,
+        "denial_reasons": denial_reasons,
+        "waivers_applied": [],
+        # ── JWT metadata ─────────────────────────────────────────────
+        "client_azp": azp,
+        "client_aud": aud,
         "actor_username": actor_id,
-        # API context
-        "api_uri": data.get("api", {}).get("uri") if isinstance(data.get("api"), dict) else None,
-        "api_verb": data.get("api", {}).get("verb") if isinstance(data.get("api"), dict) else None,
-        # GraphQL context
-        "graphql_type": data.get("graphql", {}).get("type") if isinstance(data.get("graphql"), dict) else None,
-        "graphql_operation": data.get("graphql", {}).get("operation") if isinstance(data.get("graphql"), dict) else None,
-        # Agent context
-        "agent_id": data.get("agent", {}).get("agent_id") if isinstance(data.get("agent"), dict) else None,
-        # Connector context
-        "connector_id": data.get("connector", {}).get("connector_id") if isinstance(data.get("connector"), dict) else None,
-        # Tool context
-        "tool_id": data.get("tool", {}).get("tool_id") if isinstance(data.get("tool"), dict) else None,
-        # Model context
-        "model_id": data.get("model", {}).get("model_id") if isinstance(data.get("model"), dict) else None,
-        "model_usage_type": data.get("model", {}).get("usage_type") if isinstance(data.get("model"), dict) else None,
-        # Classification context
+        "source_region": data.get("region") if isinstance(data, dict) else None,
+        # ── Classification context ───────────────────────────────────
         "data_class": (
             data.get("classification_context", {}).get("data_class")
             if isinstance(data.get("classification_context"), dict) else None
@@ -279,14 +239,21 @@ def _build_rejection_audit_event(
             data.get("resource", {}).get("target_region")
             if isinstance(data.get("resource"), dict) else None
         ),
-        # Denial details
-        "denial_reasons": denial_reasons,
-        # JWT metadata
-        "client_azp": azp,
-        "client_aud": aud,
-        "source_region": data.get("region") if isinstance(data, dict) else None,
-        # Metadata
-        "evaluation_time_ms": evaluation_time_ms,
+        # ── API context ──────────────────────────────────────────────
+        "api_uri": data.get("api", {}).get("uri") if isinstance(data.get("api"), dict) else None,
+        "api_verb": data.get("api", {}).get("verb") if isinstance(data.get("api"), dict) else None,
+        # ── GraphQL context ──────────────────────────────────────────
+        "graphql_type": data.get("graphql", {}).get("type") if isinstance(data.get("graphql"), dict) else None,
+        "graphql_operation": data.get("graphql", {}).get("operation") if isinstance(data.get("graphql"), dict) else None,
+        # ── Agent / Connector / Tool / Model context ─────────────────
+        "agent_id": data.get("agent", {}).get("agent_id") if isinstance(data.get("agent"), dict) else None,
+        "connector_id": data.get("connector", {}).get("connector_id") if isinstance(data.get("connector"), dict) else None,
+        "tool_id": data.get("tool", {}).get("tool_id") if isinstance(data.get("tool"), dict) else None,
+        "model_id": data.get("model", {}).get("model_id") if isinstance(data.get("model"), dict) else None,
+        "model_usage_type": data.get("model", {}).get("usage_type") if isinstance(data.get("model"), dict) else None,
+        # ── Tracing ──────────────────────────────────────────────────
+        "trace_id": headers.get("x-trace-id"),
+        "request_id": headers.get("x-request-id"),
         # ── Provenance ───────────────────────────────────────────────
         "service": mapper.get("service", "decision-service"),
         "region": (
