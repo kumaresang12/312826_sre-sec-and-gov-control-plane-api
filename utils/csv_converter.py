@@ -4,7 +4,7 @@ Complex fields are flattened to readable strings without escape characters.
 
 import csv
 from io import StringIO
-from typing import Any, Dict, List, Union
+from typing import Any, Dict, List, Optional
 import logging
 
 logger = logging.getLogger(__name__)
@@ -30,12 +30,11 @@ def _format_value(value: Any, depth: int = 0) -> str:
     
     # Handle strings
     if isinstance(value, str):
-        # Escape only if contains comma or quotes to preserve CSV integrity
-        if "," in value or '"' in value or "\n" in value:
-            # Replace double quotes with single quotes to avoid CSV escaping
-            clean_value = value.replace('"', "'")
-            return clean_value
-        return value
+        # Normalize newlines to prevent multi-line CSV rows
+        clean_value = value.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+        # Replace double quotes with single quotes to avoid CSV escaping
+        clean_value = clean_value.replace('"', "'")
+        return clean_value
     
     # Handle dictionaries/objects
     if isinstance(value, dict):
@@ -64,7 +63,7 @@ def _format_value(value: Any, depth: int = 0) -> str:
 def json_to_csv(
     data: List[Dict[str, Any]], 
     include_headers: bool = True,
-    column_order: List[str] = None
+    column_order: Optional[List[str]] = None
 ) -> str:
     """Convert JSON objects to CSV string for S3 upload. Complex fields are flattened to readable strings.
     Raises ValueError if data is empty or invalid.
@@ -86,6 +85,10 @@ def json_to_csv(
     
     # Determine column order
     if column_order:
+        # Validate for duplicate column names
+        if len(column_order) != len(set(column_order)):
+            raise ValueError("column_order contains duplicate column names")
+        
         # Validate that all specified columns exist
         missing_cols = set(column_order) - all_keys
         if missing_cols:

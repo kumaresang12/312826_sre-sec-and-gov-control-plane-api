@@ -33,6 +33,19 @@ class TestFormatValue:
         result = _format_value('He said "hello"')
         assert result == "He said 'hello'"
     
+    def test_format_string_with_newline_normalizes_to_space(self):
+        """Test that newlines are normalized to prevent multi-line CSV rows."""
+        result = _format_value("Line 1\nLine 2")
+        assert result == "Line 1 Line 2"
+        assert "\n" not in result
+    
+    def test_format_string_with_carriage_return_normalizes_to_space(self):
+        """Test that carriage returns are normalized."""
+        result = _format_value("Line 1\r\nLine 2\rLine 3")
+        assert result == "Line 1 Line 2 Line 3"
+        assert "\r" not in result
+        assert "\n" not in result
+    
     def test_format_empty_dict_returns_empty_braces(self):
         assert _format_value({}) == "{}"
     
@@ -217,6 +230,12 @@ class TestJsonToCsv:
         with pytest.raises(ValueError, match="All items in data must be dictionaries"):
             json_to_csv([1, 2, 3])
     
+    def test_duplicate_column_order_raises_value_error(self):
+        """Test that duplicate column names in column_order raise an error."""
+        data = [{"id": 1, "name": "Alice", "age": 30}]
+        with pytest.raises(ValueError, match="column_order contains duplicate column names"):
+            json_to_csv(data, column_order=["id", "name", "id"])
+    
     def test_audit_data_example(self):
         """Test with realistic audit data structure."""
         data = [
@@ -282,13 +301,16 @@ class TestJsonToCsv:
         result = json_to_csv(data)
         lines = result.strip().split('\n')
         
-        # CSV should handle special characters properly
-        assert len(lines) >= 2
+        # CSV should handle special characters properly - should be 2 lines (header + 1 row)
+        assert len(lines) == 2  # Newlines normalized, so single-line row
         
         # Check that quotes in strings are converted to single quotes
         row = lines[1]
-        # The CSV library will quote fields with commas, newlines, etc.
-        assert 'This has a comma' in row or "'This has a comma'" in row
+        assert "This has 'quotes' in it" in row
+        
+        # Check that newlines are normalized to spaces
+        assert "Line 1 Line 2" in row
+        assert "\n" not in row  # No actual newlines in the data
 
 
 class TestCsvStringForS3Upload:
