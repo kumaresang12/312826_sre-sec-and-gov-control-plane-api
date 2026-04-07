@@ -32,6 +32,9 @@ CONFIG = {
         "schema": os.getenv("POSTGRES_SCHEMA"),
         "pool_min_size": os.getenv("POSTGRES_POOL_MIN"),
         "pool_max_size": os.getenv("POSTGRES_POOL_MAX"),
+        "tables": {
+            "evidence_packs": os.getenv("POSTGRES_TABLE_EVIDENCE_PACKS", "evidence_packs")
+        }
     },
     "cors": {
         "origins": json.loads(os.getenv("CORS_ORIGINS", '["http://localhost:3000", "http://127.0.0.1:3000"]'))

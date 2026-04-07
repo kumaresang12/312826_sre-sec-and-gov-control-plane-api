@@ -12,10 +12,11 @@ from schemas.evidence_packs import (
     SortField,
 )
 from service.databaseService import DatabaseService
+from app.config import get_config
 
 logger = logging.getLogger(__name__)
 
-EVIDENCE_PACKS_TABLE = "evidence_packs"
+EVIDENCE_PACKS_TABLE = get_config()["postgres"]["tables"]["evidence_packs"]
 
 
 class EvidencePackNotFoundError(Exception):
