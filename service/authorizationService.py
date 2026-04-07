@@ -360,72 +360,41 @@ def _build_audit_event(
         "resource_type": resource_type,
         "resource_id": resource_id,
         "action": action,
-        # ── Payload (decision-specific context) ──────────────────────
+        # ── Payload (request/response only) ──────────────────────────
         "payload": {
-            "decision_id": str(uuid.uuid4()),
-            "decision": decision,
-            "policy_version": response_payload.get("policy_version", "v1.0.0"),
-            "evaluation_time_ms": evaluation_time_ms,
-            "denial_reasons": response_payload.get("reasons", []),
-            "waivers_applied": waivers_applied,
-            "client_azp": mapped_claims.get("azp"),
-            "client_aud": mapped_claims.get("aud"),
-            "data_class": data.get("classification_context", {}).get("data_class") if isinstance(data.get("classification_context"), dict) else None,
-            "target_region": data.get("resource", {}).get("target_region") if isinstance(data.get("resource"), dict) else None,
             "request_payload": request_data,
             "response_payload": response_payload,
-            "api_uri": data.get("api", {}).get("uri") if isinstance(data.get("api"), dict) else None,
-            "api_verb": data.get("api", {}).get("verb") if isinstance(data.get("api"), dict) else None,
-            "graphql_type": data.get("graphql", {}).get("type") if isinstance(data.get("graphql"), dict) else None,
-            "graphql_operation": data.get("graphql", {}).get("operation") if isinstance(data.get("graphql"), dict) else None,
-            "agent_id": data.get("agent", {}).get("agent_id") if isinstance(data.get("agent"), dict) else None,
-            "connector_id": data.get("connector", {}).get("connector_id") if isinstance(data.get("connector"), dict) else None,
-            "tool_id": data.get("tool", {}).get("tool_id") if isinstance(data.get("tool"), dict) else None,
-            "model_id": data.get("model", {}).get("model_id") if isinstance(data.get("model"), dict) else None,
-            "model_usage_type": data.get("model", {}).get("usage_type") if isinstance(data.get("model"), dict) else None,
         },
+        # ── Decision context ─────────────────────────────────────────
+        "decision_id": str(uuid.uuid4()),
+        "decision": decision,
+        "policy_version": response_payload.get("policy_version", "v1.0.0"),
+        "evaluation_time_ms": evaluation_time_ms,
+        "denial_reasons": response_payload.get("reasons", []),
+        "waivers_applied": waivers_applied,
+        # ── JWT metadata ─────────────────────────────────────────────
+        "client_azp": mapped_claims.get("azp"),
+        "client_aud": mapped_claims.get("aud"),
+        "actor_username": mapped_claims.get("preferred_username"),
+        "source_region": data.get("region") or mapped_claims.get("region"),
+        # ── Classification context ───────────────────────────────────
+        "data_class": data.get("classification_context", {}).get("data_class") if isinstance(data.get("classification_context"), dict) else None,
+        "target_region": data.get("resource", {}).get("target_region") if isinstance(data.get("resource"), dict) else None,
+        # ── API context ──────────────────────────────────────────────
+        "api_uri": data.get("api", {}).get("uri") if isinstance(data.get("api"), dict) else None,
+        "api_verb": data.get("api", {}).get("verb") if isinstance(data.get("api"), dict) else None,
+        # ── GraphQL context ──────────────────────────────────────────
+        "graphql_type": data.get("graphql", {}).get("type") if isinstance(data.get("graphql"), dict) else None,
+        "graphql_operation": data.get("graphql", {}).get("operation") if isinstance(data.get("graphql"), dict) else None,
+        # ── Agent / Connector / Tool / Model context ─────────────────
+        "agent_id": data.get("agent", {}).get("agent_id") if isinstance(data.get("agent"), dict) else None,
+        "connector_id": data.get("connector", {}).get("connector_id") if isinstance(data.get("connector"), dict) else None,
+        "tool_id": data.get("tool", {}).get("tool_id") if isinstance(data.get("tool"), dict) else None,
+        "model_id": data.get("model", {}).get("model_id") if isinstance(data.get("model"), dict) else None,
+        "model_usage_type": data.get("model", {}).get("usage_type") if isinstance(data.get("model"), dict) else None,
         # ── Tracing ──────────────────────────────────────────────────
         "trace_id": headers.get("x-trace-id"),
         "request_id": headers.get("x-request-id"),
-        "tenant_id": mapped_claims.get("tenant_id", "unknown"),
-        # Decision outcome
-        "decision": response_payload.get("decision", "deny"),
-        "policy_version": response_payload.get("policy_version", "v1.0.0"),
-        # Request / response payloads
-        "request_payload": request_data,
-        "response_payload": response_payload,
-        # Actor context
-        "actor_username": mapped_claims.get("preferred_username"),
-        "actor_roles": mapped_claims.get("roles", []),
-        # API context
-        "api_uri": data.get("api", {}).get("uri") if isinstance(data.get("api"), dict) else None,
-        "api_verb": data.get("api", {}).get("verb") if isinstance(data.get("api"), dict) else None,
-        # GraphQL context
-        "graphql_type": data.get("graphql", {}).get("type") if isinstance(data.get("graphql"), dict) else None,
-        "graphql_operation": data.get("graphql", {}).get("operation") if isinstance(data.get("graphql"), dict) else None,
-        # Agent context
-        "agent_id": data.get("agent", {}).get("agent_id") if isinstance(data.get("agent"), dict) else None,
-        # Connector context
-        "connector_id": data.get("connector", {}).get("connector_id") if isinstance(data.get("connector"), dict) else None,
-        # Tool context
-        "tool_id": data.get("tool", {}).get("tool_id") if isinstance(data.get("tool"), dict) else None,
-        # Model context
-        "model_id": data.get("model", {}).get("model_id") if isinstance(data.get("model"), dict) else None,
-        "model_usage_type": data.get("model", {}).get("usage_type") if isinstance(data.get("model"), dict) else None,
-        "graphql_type": data.get("graphql", {}).get("type") if isinstance(data.get("graphql"), dict) else None,
-        "graphql_operation": data.get("graphql", {}).get("operation") if isinstance(data.get("graphql"), dict) else None,
-        # Classification context
-        "data_class": data.get("classification_context", {}).get("data_class") if isinstance(data.get("classification_context"), dict) else None,
-        "target_region": data.get("resource", {}).get("target_region") if isinstance(data.get("resource"), dict) else None,
-        # Denial details
-        "denial_reasons": response_payload.get("reasons", []),
-        # JWT metadata
-        "client_azp": mapped_claims.get("azp"),
-        "client_aud": mapped_claims.get("aud"),
-        "source_region": data.get("region") or mapped_claims.get("region"),
-        # Metadata
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "evaluation_time_ms": evaluation_time_ms,
         # ── Provenance ───────────────────────────────────────────────
         "service": mapper.get("service", "decision-service"),
         "region": data.get("region") or mapped_claims.get("region") or defaults.get("region", "unknown"),

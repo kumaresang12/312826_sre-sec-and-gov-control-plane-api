@@ -542,19 +542,20 @@ class TestBuildAuditEvent:
         # Integrity (MVP)
         assert event["previous_event_hash"] is None
         assert event["signature"] is None
-        # Payload
+        # Decision context (top-level)
+        assert uuid.UUID(event["decision_id"])
+        assert event["decision"] == "allow"
+        assert event["policy_version"] == "v1.0.0"
+        assert event["evaluation_time_ms"] == 12
+        assert event["client_azp"] == "decision-api"
+        assert event["api_uri"] == "/api/assets/123"
+        assert event["api_verb"] == "GET"
+        assert event["waivers_applied"] == []
+        assert event["denial_reasons"] == []
+        # Payload (request/response only)
         payload = event["payload"]
-        assert uuid.UUID(payload["decision_id"])
-        assert payload["decision"] == "allow"
-        assert payload["policy_version"] == "v1.0.0"
-        assert payload["evaluation_time_ms"] == 12
         assert payload["request_payload"] == sample_authorization_request
         assert payload["response_payload"] == response
-        assert payload["client_azp"] == "decision-api"
-        assert payload["api_uri"] == "/api/assets/123"
-        assert payload["api_verb"] == "GET"
-        assert payload["waivers_applied"] == []
-        assert payload["denial_reasons"] == []
 
     def test_build_audit_event_deny_with_reasons(self, sample_jwt_payload, sample_authorization_request):
         """Audit event should capture denial_reasons in payload."""
@@ -573,8 +574,8 @@ class TestBuildAuditEvent:
         event = _build_audit_event(mapped, sample_authorization_request, response)
 
         assert event["event_type"] == "policy.decision.made.denied"
-        assert event["payload"]["decision"] == "deny"
-        assert event["payload"]["denial_reasons"] == reasons
+        assert event["decision"] == "deny"
+        assert event["denial_reasons"] == reasons
 
     def test_build_audit_event_allow_waived(self, sample_jwt_payload, sample_authorization_request):
         """Audit event should have event_type .allow.waived when waivers are present."""
@@ -594,7 +595,7 @@ class TestBuildAuditEvent:
         event = _build_audit_event(mapped, sample_authorization_request, response, opa_result=opa_result)
 
         assert event["event_type"] == "policy.decision.made.allow.waived"
-        assert event["payload"]["waivers_applied"] == opa_result["waivers_applied"]
+        assert event["waivers_applied"] == opa_result["waivers_applied"]
 
     def test_build_audit_event_graphql_request(self, sample_jwt_payload):
         """Audit event should populate graphql fields and set resource_type to graphql."""
@@ -616,10 +617,10 @@ class TestBuildAuditEvent:
         assert event["resource_type"] == "graphql"
         assert event["resource_id"] == "createProduct"
         assert event["action"] == "mutation"
-        assert event["payload"]["graphql_type"] == "mutation"
-        assert event["payload"]["graphql_operation"] == "createProduct"
-        assert event["payload"]["api_uri"] is None
-        assert event["payload"]["api_verb"] is None
+        assert event["graphql_type"] == "mutation"
+        assert event["graphql_operation"] == "createProduct"
+        assert event["api_uri"] is None
+        assert event["api_verb"] is None
 
     def test_build_audit_event_no_headers(self, sample_jwt_payload, sample_authorization_request):
         """Audit event should handle missing headers gracefully."""
@@ -650,8 +651,8 @@ class TestBuildAuditEvent:
 
         event = _build_audit_event(mapped, request_data, response)
 
-        assert event["payload"]["data_class"] == "restricted"
-        assert event["payload"]["target_region"] == "us-west-6"
+        assert event["data_class"] == "restricted"
+        assert event["target_region"] == "us-west-6"
         assert event["region"] == "eu-west-1"  # request body region takes precedence
 
     def test_build_audit_event_region_falls_back_to_jwt(self, sample_jwt_payload):
@@ -679,7 +680,7 @@ class TestBuildAuditEvent:
         assert event["tenant_id"] == "unknown"
         assert event["actor_id"] is None
         assert event["actor_roles"] == []
-        assert event["payload"]["client_azp"] is None
+        assert event["client_azp"] is None
         assert event["event_type"] == "policy.decision.made.denied"
         assert event["resource_type"] == "unknown"
         assert event["service"] == "decision-service"

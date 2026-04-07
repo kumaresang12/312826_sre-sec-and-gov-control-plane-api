@@ -250,7 +250,7 @@ class TestBuildRejectionAuditEvent:
         assert event["actor_roles"] == []
         assert event["tenant_id"] == "unknown"
         assert event["decision"] == "deny"
-        assert event["payload"]["denial_reasons"][0]["code"] == "AUTHENTICATION_FAILED"
+        assert event["denial_reasons"][0]["code"] == "AUTHENTICATION_FAILED"
 
     def test_handles_malformed_body_gracefully(self):
         """Rejection event with unparseable body should still produce event."""
@@ -284,8 +284,8 @@ class TestBuildRejectionAuditEvent:
             evaluation_time_ms=100.0,
         )
 
-        assert event["payload"]["denial_reasons"][0]["code"] == "INTERNAL_SERVER_ERROR"
-        assert event["payload"]["denial_reasons"][0]["source"] == "system"
+        assert event["denial_reasons"][0]["code"] == "INTERNAL_SERVER_ERROR"
+        assert event["denial_reasons"][0]["source"] == "system"
 
     def test_event_has_consistent_schema_fields(self):
         """Rejection event should match the same schema as service-layer events."""
@@ -310,19 +310,22 @@ class TestBuildRejectionAuditEvent:
         # Tracing
         assert "trace_id" in event
         assert "request_id" in event
-        # Payload
+        # Payload (request/response only)
         assert "payload" in event
-        assert "decision_id" in event["payload"]
-        assert "waivers_applied" in event["payload"]
+        assert "request_payload" in event["payload"]
+        assert "response_payload" in event["payload"]
+        # Decision context (top-level)
+        assert "decision_id" in event
+        assert uuid.UUID(event["decision_id"])  # valid UUID
+        assert "waivers_applied" in event
         # Provenance
         assert "service" in event
         assert "region" in event
         # Integrity
         assert "previous_event_hash" in event
         assert "signature" in event
-        # Agent context from body
+        # Agent context from body (top-level)
         assert event["agent_id"] == "a1"
-        assert event["payload"]["agent_id"] == "a1"
 
 
 class TestPublishAuditEvent:
