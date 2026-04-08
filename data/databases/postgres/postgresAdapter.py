@@ -452,6 +452,49 @@ class PostgresAdapter(DatabaseAdapter):
             return 0
         return int(row["count"])
 
+    async def insert(
+        self,
+        table: str,
+        row: dict[str, Any],
+    ) -> None:
+        """
+        Insert a single row into *table*.
+
+        All values are bound as parameters. dict/list values are JSON-serialised
+        before binding so PostgreSQL can store them as JSONB.
+        """
+        if not row:
+            raise ValueError("row must not be empty.")
+
+        pool = self._require_pool()
+
+        cols: list[str] = []
+        values: list[Any] = []
+        for col, val in row.items():
+            cols.append(_quote(col))
+            if isinstance(val, (dict, list)):
+                val = json.dumps(val)
+            values.append(val)
+
+        placeholders = ", ".join(["%s"] * len(cols))
+        sql = f"INSERT INTO {_quote(table)} ({', '.join(cols)}) VALUES ({placeholders})"
+        logger.debug("insert SQL: %s | param_count: %d", sql, len(values))
+
+        try:
+            async with pool.connection() as conn:
+                async with conn.transaction():
+                    async with conn.cursor() as cur:
+                        await cur.execute(sql, values)
+        except psycopg.errors.UniqueViolation as exc:
+            logger.error("Unique constraint violation in insert: %s", exc)
+            raise AdapterError("Duplicate key violation.") from exc
+        except (psycopg.OperationalError, psycopg.InterfaceError) as exc:
+            logger.error("PostgreSQL connectivity failure in insert: %s", exc)
+            raise AdapterError("Database is unavailable.") from exc
+        except psycopg.DatabaseError as exc:
+            logger.error("PostgreSQL error in insert: %s", exc)
+            raise AdapterError("Database query failed.") from exc
+
     async def delete(
         self,
         table: str,

@@ -9,6 +9,8 @@ from typing import Annotated, List, Optional, TypeVar
 import jwt
 import logging
 import time
+import uuid
+from datetime import datetime, timezone
 
 from service.databaseService import DatabaseService, DatabaseServiceError
 from service.controlsService import ControlNotFoundError
@@ -23,6 +25,16 @@ from service.evidencePackExportService import (
     EvidencePackExportRequest,
     EvidencePackExportService,
     EvidencePackExportError,
+)
+from schemas.evidence_packs import GenerateEvidencePackRequest, GetEvidencePackParams
+from service.evidencePackGenerationService import (
+    EvidencePackGenerationError,
+    evidencePackGenerationService,
+)
+from service.evidencePackRetrievalService import (
+    EvidencePackNotFoundError,
+    EvidencePackRetrievalError,
+    evidencePackRetrievalService,
 )
 
 logger = logging.getLogger(__name__)
@@ -468,6 +480,134 @@ async def export_evidence_pack(
         raise HTTPException(
             status_code=500,
             detail="An unexpected server error occurred during evidence processing"
+        )
+
+    return result
+
+
+@app.post("/v1/evidence-packs:generate", status_code=202)
+async def generate_evidence_pack(
+    request_body: GenerateEvidencePackRequest,
+    request: Request,
+    response: Response,
+    x_trace_id: str = Header(..., alias="x-trace-id"),
+    x_request_id: str = Header(..., alias="x-request-id"),
+    token_payload: dict = Depends(verify_token),
+    adapter=Depends(get_adapter),
+):
+    """Initiate evidence pack generation for a given control set and time window.
+    Persists the pack with status 'generating', returns immediately with
+    status 'in_progress', and runs evidence collection + validation in the
+    background.  Poll GET /v1/evidence-packs/{pack_id} for the final status.
+    """
+    logger.info("POST /v1/evidence-packs:generate - URL: %s", request.url)
+    logger.debug("Headers: %s, Body: %s", dict(request.headers), request_body.model_dump())
+
+    response.headers["x-trace-id"] = x_trace_id
+    response.headers["x-request-id"] = x_request_id
+
+    # Derive tenant_id from JWT issuer: extract the realm from the 'iss' claim.
+    # e.g. http://localhost:8080/realms/tenant_a -> tenant_a
+    jwt_tenant_id = extract_realm_from_issuer(token_payload.get("iss", ""))
+    if not jwt_tenant_id or jwt_tenant_id == "unknown":
+        logger.error("Cannot determine tenant_id from token issuer for trace_id=%s", x_trace_id)
+        raise HTTPException(status_code=401, detail="Cannot determine tenant from token issuer.")
+
+    generated_by = token_payload.get("sub", "")
+    pack_id = str(uuid.uuid4())
+    requested_at = datetime.now(timezone.utc)
+
+    s3_cfg = get_config().get("aws", {}).get("s3", {})
+    from data.storage.s3 import S3StorageAdapter
+    storage = S3StorageAdapter(s3_cfg)
+
+    time_start = request_body.time_window.start.astimezone(timezone.utc)
+    time_end = request_body.time_window.end.astimezone(timezone.utc)
+
+    db = adapter
+    try:
+        result = await evidencePackGenerationService(
+            pack_id=pack_id,
+            tenant_id=jwt_tenant_id,
+            control_set=request_body.control_set,
+            time_start=time_start,
+            time_end=time_end,
+            generated_by=generated_by,
+            requested_at=requested_at,
+            db=db,
+            storage=storage,
+        )
+    except EvidencePackGenerationError as exc:
+        logger.error("EvidencePackGenerationError for pack %s: %s", pack_id, exc)
+        raise HTTPException(status_code=500, detail=str(exc))
+    except Exception as exc:
+        logger.error("Unexpected error generating pack %s: %s", pack_id, exc)
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected server error occurred during evidence pack generation."
+        )
+
+    return result
+
+
+@app.get("/v1/evidence-packs/{pack_id}")
+async def get_evidence_pack(
+    params: Annotated[GetEvidencePackParams, _query_params_dependency(GetEvidencePackParams)],
+    request: Request,
+    response: Response,
+    pack_id: str = Path(...),
+    x_trace_id: str = Header(..., alias="x-trace-id"),
+    x_request_id: Optional[str] = Header(None, alias="x-request-id"),
+    token_payload: dict = Depends(verify_token),
+    adapter=Depends(get_adapter),
+):
+    """Retrieve an evidence pack by ID.
+
+    Returns an in-progress summary while the pack is generating/validating,
+    or the full completed response once done. Use include_items=false to omit
+    evidence_items, and include_validation_details=true to include validation
+    findings.
+    """
+    logger.info("GET /v1/evidence-packs/%s - trace_id=%s", pack_id, x_trace_id)
+    response.headers["x-trace-id"] = x_trace_id
+    if x_request_id:
+        response.headers["x-request-id"] = x_request_id
+
+    try:
+        uuid.UUID(pack_id)
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid pack_id '{pack_id}': must be a valid UUID"
+        )
+
+    db = adapter
+    try:
+        result = await evidencePackRetrievalService(
+            pack_id=pack_id,
+            include_items=params.include_items,
+            include_validation_details=params.include_validation_details,
+            db=db,
+            trace_id=x_trace_id,
+            request_id=x_request_id,
+        )
+    except EvidencePackNotFoundError:
+        logger.warning("Evidence pack not found: pack_id=%s trace_id=%s", pack_id, x_trace_id)
+        raise HTTPException(
+            status_code=404,
+            detail=f"Evidence pack '{pack_id}' not found"
+        )
+    except EvidencePackRetrievalError as exc:
+        logger.error("EvidencePackRetrievalError: pack_id=%s error=%s", pack_id, exc)
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected server error occurred while retrieving the evidence pack."
+        )
+    except Exception as exc:
+        logger.error("Unexpected error retrieving pack %s: %s", pack_id, exc)
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected server error occurred while retrieving the evidence pack."
         )
 
     return result

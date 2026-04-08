@@ -216,3 +216,21 @@ class DatabaseService:
         except (AdapterError, ValueError) as exc:
             logger.debug("Database error in update: %s", exc)
             raise DatabaseServiceError(str(exc)) from exc
+
+    async def insert(
+        self,
+        table: str,
+        row: dict[str, Any],
+    ) -> None:
+        """
+        Insert a single row into *table*.
+
+        Raises:
+            DatabaseServiceError: Database connectivity or query execution failure.
+            ValueError: If *row* is empty or contains unsafe identifiers.
+        """
+        try:
+            await self._adapter.insert(table=table, row=row)
+        except (AdapterError, ValueError) as exc:
+            logger.debug("Database error in insert: %s", exc)
+            raise DatabaseServiceError(str(exc)) from exc

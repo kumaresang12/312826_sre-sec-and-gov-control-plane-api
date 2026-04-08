@@ -141,6 +141,21 @@ class DatabaseAdapter(ABC):
         """
 
     @abstractmethod
+    async def insert(
+        self,
+        table: str,
+        row: dict[str, Any],
+    ) -> None:
+        """
+        Insert a single row into *table*.
+
+        Args:
+            table: Table name.
+            row:   Mapping of column name → value. All values are bound as
+                   query parameters. dict/list values are JSON-serialised.
+        """
+
+    @abstractmethod
     async def connect(self) -> None:
         """Open / initialise the underlying connection pool."""
 
