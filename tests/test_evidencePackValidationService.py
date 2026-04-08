@@ -70,6 +70,18 @@ def test__strip_internal_fields_removes_halt_key_only():
     ]
 
 
+def test__apply_strict_mode_promotes_warning_findings_to_errors():
+    findings = [
+        ev._make_finding("VAL004", "WARNING", "gap found", "C-1"),
+        ev._make_finding("VAL005", "ERROR", "outside window", "C-1"),
+    ]
+
+    promoted = ev._apply_strict_mode(findings, strict_mode=True)
+
+    assert promoted[0]["severity"] == "ERROR"
+    assert promoted[1]["severity"] == "ERROR"
+
+
 def test__extract_reason_codes_with_nested_and_direct_codes_returns_unique_set():
     payload = {
         "reason_code": "DIRECT",
@@ -381,6 +393,7 @@ def test__build_validation_details_derives_rule_counts_from_registry_and_finding
     assert details["rules_evaluated"] == len(ev.VALIDATOR_REGISTRY)
     assert details["rules_passed"] == 3
     assert details["rules_warning"] == 1
+    assert details["rules_failed"] == 1
     assert details["findings"] == pack_findings
 
 
@@ -549,6 +562,51 @@ async def test__validate_single_control_with_empty_cached_csv_matches_current_er
 
 
 @pytest.mark.asyncio
+async def test__validate_single_control_strict_mode_promotes_warning_to_error_status():
+    expected = ev.ExpectedControlEvidence(
+        control_id="C-1",
+        required_audit_evidence=[
+            ev.RequiredAuditEvidence(
+                pattern="auth.*",
+                reason_code=None,
+                raw_filter=None,
+                filename="evidence",
+            )
+        ],
+    )
+    item_id = uuid.uuid4()
+    csv_path = "control-C-1/evidence.csv"
+    csv_bytes = (
+        "timestamp,event_type,payload\n"
+        + _iso_csv_line("2026-01-01T00:00:00Z", "auth.allowed", "{}")
+        + _iso_csv_line("2026-01-03T00:00:00Z", "auth.allowed", "{}")
+    ).encode("utf-8")
+
+    result, findings = await ev._validate_single_control(
+        expected=expected,
+        item_id_by_control={"C-1": item_id},
+        title_by_control_id={"C-1": "Control One"},
+        zip_entries=[csv_path],
+        csv_cache={csv_path: (csv_bytes, [])},
+        time_start=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        time_end=datetime(2026, 1, 4, tzinfo=timezone.utc),
+        strict_mode=True,
+    )
+
+    assert result["item_status"] == "insufficient"
+    assert result["has_warning"] is False
+    assert "VAL004 failed" in result["validation_notes"]
+    assert findings == [
+        {
+            "rule_id": "VAL004",
+            "severity": "ERROR",
+            "message": "Gap of 48 hours detected between 2026-01-01T00:00:00+00:00 and 2026-01-03T00:00:00+00:00",
+            "control_id": "C-1",
+        }
+    ]
+
+
+@pytest.mark.asyncio
 async def test__persist_control_results_for_each_control_calls_db_update_with_normalized_values():
     db = AsyncMock()
     results = [
@@ -579,6 +637,7 @@ async def test__persist_pack_status_computes_counts_and_updates_pack_row():
         "rules_evaluated": len(ev.VALIDATOR_REGISTRY),
         "rules_passed": len(ev.VALIDATOR_REGISTRY),
         "rules_warning": 0,
+        "rules_failed": 0,
         "findings": [],
     }
     await ev._persist_pack_status(
@@ -600,16 +659,16 @@ async def test__persist_pack_status_computes_counts_and_updates_pack_row():
 @pytest.mark.parametrize(
     "pack_failed,pack_incomplete,pack_warnings_only,expected",
     [
-        (True, False, False, ("failed", "failed")),
-        (False, True, False, ("incomplete", "incomplete")),
-        (False, False, True, ("complete_with_warnings", "validated")),
-        (False, False, False, ("complete", "validated")),
+        (True, False, False, "failed"),
+        (False, True, False, "incomplete"),
+        (False, False, True, "complete_with_warnings"),
+        (False, False, False, "complete"),
     ],
 )
-def test__derive_pack_status_for_flag_combination_returns_expected_status_tuple(
+def test__derive_validation_status_for_flag_combination_returns_expected_value(
     pack_failed, pack_incomplete, pack_warnings_only, expected
 ):
-    assert ev._derive_pack_status(pack_failed, pack_incomplete, pack_warnings_only) == expected
+    assert ev._derive_validation_status(pack_failed, pack_incomplete, pack_warnings_only) == expected
 
 
 def test__build_response_maps_statuses_and_builds_summary_counts():
@@ -623,6 +682,7 @@ def test__build_response_maps_statuses_and_builds_summary_counts():
         "rules_evaluated": len(ev.VALIDATOR_REGISTRY),
         "rules_passed": len(ev.VALIDATOR_REGISTRY),
         "rules_warning": 0,
+        "rules_failed": 0,
         "findings": [],
     }
     response = ev._build_response(
@@ -643,9 +703,10 @@ def test__build_response_maps_statuses_and_builds_summary_counts():
     assert response["summary"]["total_controls"] == 3
     assert response["summary"]["controls_complete"] == 1
     assert response["summary"]["controls_warning"] == 1
-    assert response["summary"]["controls_incomplete"] == 1
-    assert response["evidence_items"][0]["status"] == "complete"
-    assert response["evidence_items"][2]["status"] == "incomplete"
+    assert response["summary"]["controls_failed"] == 1
+    assert response["summary"]["controls_incomplete"] == 0
+    assert response["evidence_items"][0]["status"] == "validated"
+    assert response["evidence_items"][2]["status"] == "insufficient"
 
 
 @pytest.mark.asyncio

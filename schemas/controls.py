@@ -25,7 +25,7 @@ class GetControlParams(BaseModel):
 class RequiredEvidence(BaseModel):
     type: Literal["audit_event", "test_result"]
     pattern: str
-    filter: dict[str, str] | None = None
+    filter: dict[str, str | None] | None = None
     description: str | None = None
     filename: str
 
