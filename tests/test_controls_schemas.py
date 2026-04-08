@@ -177,6 +177,15 @@ class TestRequiredEvidence:
         )
         assert ev.filter == {"service": "auth-api"}
 
+    def test_filter_dict_with_null_reason_code_is_accepted(self):
+        ev = RequiredEvidence(
+            type="audit_event",
+            pattern="policy.decision.made",
+            filter={"reason_code": None},
+            filename="policy_decision.csv",
+        )
+        assert ev.filter == {"reason_code": None}
+
     def test_description_and_filename_are_accepted(self):
         ev = RequiredEvidence(
             type="test_result",
@@ -245,6 +254,18 @@ class TestControlDefinition:
         ctrl = ControlDefinition(**self._valid_data(required_evidence=evidence))
         assert len(ctrl.required_evidence) == 1
         assert ctrl.required_evidence[0].type == "audit_event"
+
+    def test_required_evidence_with_null_reason_code_is_accepted(self):
+        evidence = [
+            {
+                "type": "audit_event",
+                "pattern": "policy.decision.made",
+                "filter": {"reason_code": None},
+                "filename": "policy_decision.csv",
+            }
+        ]
+        ctrl = ControlDefinition(**self._valid_data(required_evidence=evidence))
+        assert ctrl.required_evidence[0].filter == {"reason_code": None}
 
     def test_invalid_frequency_raises_validation_error(self):
         with pytest.raises(ValidationError):

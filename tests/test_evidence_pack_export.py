@@ -61,7 +61,8 @@ def client():
 
         from app.main import app, verify_token
         app.dependency_overrides[verify_token] = lambda: {"sub": "test-user", "tenant_id": "test-tenant"}
-        yield TestClient(app)
+        with TestClient(app) as test_client:
+            yield test_client
         app.dependency_overrides.pop(verify_token, None)
 
 

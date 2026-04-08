@@ -773,19 +773,19 @@ paths:
       summary: Export evidence pack
       description: |
         Assembles and returns a fully populated evidence pack for the given `pack_id`.
-        
+
         The response includes:
         - Pack metadata (status, control set, time window)
         - Summary counters (total controls, complete, warning, incomplete)
         - Per-control evidence items with audit event summaries
         - A presigned S3 download URL valid for a short period
-        
+
         **Response Codes:**
         - `200 OK`: Pack assembled and returned successfully
         - `400 Bad Request`: Invalid `pack_id` format or evidence pack not found
         - `401 Unauthorized`: Missing or invalid JWT token
         - `500 Internal Server Error`: Unexpected server-side failure
-        
+
         **Required Roles:** Any authenticated role with access to the tenant's evidence
       operationId: exportEvidencePack
       security:
@@ -874,7 +874,7 @@ paths:
                   artifact_uri: "s3://evidence-packs/tenant-123/SOC2/2025-Q1/770e8400.json"
                   created_at: "2025-04-01T10:00:00Z"
                 export_uri: "https://local-riai-secgov-audit-files.s3.amazonaws.com/evidence-pack-6b1670b3-a755-4fa6-8fcd-e7e9822222e4.zip...."
-        
+
         '400':
           description: Bad request — invalid `pack_id` format or pack not found
           headers:
@@ -905,7 +905,7 @@ paths:
                     error: "BAD_REQUEST"
                     message: "Evidence pack 'aaea25d1-77c5-4d7a-9d8d-01e198131529' not found"
                     timestamp: 1744102800000000000
-        
+
         '401':
           description: Unauthorized — missing or invalid JWT token
           content:
@@ -916,7 +916,7 @@ paths:
                 error: "UNAUTHORIZED"
                 message: "Invalid token"
                 timestamp: 1744102800000000000
-        
+
         '500':
           description: Internal server error
           content:
@@ -928,6 +928,171 @@ paths:
                 message: "An unexpected server error occurred during evidence processing"
                 timestamp: 1744102800000000000
 
+  /v1/evidence-packs/{pack_id}:validate:
+    post:
+      tags:
+        - Evidence
+      summary: Re-validate evidence pack
+      description: |
+        Re-runs the evidence-pack validation engine for an existing generated pack.
+        This iteration validates event-based controls only and persists the latest
+        validation details so they can be surfaced by future retrieval endpoints.
+      operationId: validateEvidencePack
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID for correlating requests across services
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        - name: pack_id
+          in: path
+          description: Evidence pack identifier
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "770e8400-e29b-41d4-a716-446655440002"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ValidateEvidencePackRequest'
+      responses:
+        '200':
+          description: Validation completed successfully
+          headers:
+            x-trace-id:
+              description: Distributed tracing ID echoed from the request
+              schema:
+                type: string
+            x-request-id:
+              description: Request ID echoed from the request
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidencePackValidationResponse'
+              example:
+                pack_id: "a28af0fb-a54b-4f8d-a2f9-d3474f3b9a10"
+                previous_validation_status: "complete"
+                new_validation_status: "incomplete"
+                validation_details:
+                  rules_evaluated: 5
+                  rules_passed: 3
+                  rules_warning: 1
+                  rules_failed: 1
+                  findings:
+                    - rule_id: "VAL004"
+                      severity: "WARNING"
+                      message: "Gap of 36 hours detected between 2024-01-05T12:00:00+00:00 and 2024-01-07T00:00:00+00:00"
+                      control_id: "AC-01"
+                    - rule_id: "VAL001"
+                      severity: "ERROR"
+                      message: "No evidence CSV found for control AC-02."
+                      control_id: "AC-02"
+                validated_at: "2026-04-07T17:37:13.637421+00:00"
+        '400':
+          description: Bad request
+          headers:
+            x-trace-id:
+              description: Distributed tracing ID echoed from the request
+              schema:
+                type: string
+            x-request-id:
+              description: Request ID echoed from the request
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "BAD_REQUEST"
+                message: "Invalid pack_id 'not-a-uuid': must be a valid UUID"
+                timestamp: 1768905388315571000
+        '401':
+          description: Unauthorized - missing or invalid JWT token
+          headers:
+            x-trace-id:
+              description: Distributed tracing ID echoed from the request
+              schema:
+                type: string
+            x-request-id:
+              description: Request ID echoed from the request
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Evidence pack not found
+          headers:
+            x-trace-id:
+              description: Distributed tracing ID echoed from the request
+              schema:
+                type: string
+            x-request-id:
+              description: Request ID echoed from the request
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "PACK_NOT_FOUND"
+                message: "Evidence pack with ID 770e8400-e29b-41d4-a716-446655440002 not found"
+                timestamp: 1768905388315571000
+        '409':
+          description: Invalid state for validation
+          headers:
+            x-trace-id:
+              description: Distributed tracing ID echoed from the request
+              schema:
+                type: string
+            x-request-id:
+              description: Request ID echoed from the request
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "INVALID_VALIDATION_STATE"
+                message: "Evidence pack '770e8400-e29b-41d4-a716-446655440002' cannot be validated from status 'generating'"
+                timestamp: 1768905388315571000
+        '500':
+          description: Internal server error
+          headers:
+            x-trace-id:
+              description: Distributed tracing ID echoed from the request
+              schema:
+                type: string
+            x-request-id:
+              description: Request ID echoed from the request
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 components:
   securitySchemes:
     BearerAuth:
@@ -1141,6 +1306,154 @@ components:
           format: int64
           description: Unix timestamp in nanoseconds when error occurred
           example: 1768905388315571000
+
+    ValidateEvidencePackRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        options:
+          type: object
+          additionalProperties: false
+          properties:
+            strict_mode:
+              type: boolean
+              default: false
+              description: |
+                When true, validation findings with severity `WARNING` are
+                promoted to `ERROR` before item and pack statuses are derived.
+
+    ValidationFinding:
+      type: object
+      required:
+        - rule_id
+        - severity
+        - message
+        - control_id
+      properties:
+        rule_id:
+          type: string
+          example: "VAL004"
+        severity:
+          type: string
+          enum: [ERROR, WARNING]
+          example: "WARNING"
+        message:
+          type: string
+          example: "Gap of 36 hours detected between 2024-01-05T12:00:00+00:00 and 2024-01-07T00:00:00+00:00"
+        control_id:
+          type: string
+          example: "AC-01"
+
+    ValidationDetails:
+      type: object
+      required:
+        - rules_evaluated
+        - rules_passed
+        - rules_warning
+        - rules_failed
+        - findings
+      properties:
+        rules_evaluated:
+          type: integer
+          example: 5
+        rules_passed:
+          type: integer
+          example: 3
+        rules_warning:
+          type: integer
+          example: 1
+        rules_failed:
+          type: integer
+          example: 1
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/ValidationFinding'
+      example:
+        rules_evaluated: 5
+        rules_passed: 3
+        rules_warning: 1
+        rules_failed: 1
+        findings:
+          - rule_id: "VAL004"
+            severity: "WARNING"
+            message: "Gap of 36 hours detected between 2024-01-05T12:00:00+00:00 and 2024-01-07T00:00:00+00:00"
+            control_id: "AC-01"
+          - rule_id: "VAL001"
+            severity: "ERROR"
+            message: "No evidence CSV found for control AC-02."
+            control_id: "AC-02"
+
+    EvidencePackValidationResponse:
+      type: object
+      required:
+        - pack_id
+        - new_validation_status
+        - validation_details
+        - validated_at
+      properties:
+        pack_id:
+          type: string
+          format: uuid
+          example: "a28af0fb-a54b-4f8d-a2f9-d3474f3b9a10"
+        previous_validation_status:
+          type: string
+          enum: [complete, complete_with_warnings, incomplete, failed]
+          nullable: true
+          example: "complete"
+        new_validation_status:
+          type: string
+          enum: [complete, complete_with_warnings, incomplete, failed]
+          example: "incomplete"
+        validation_details:
+          $ref: '#/components/schemas/ValidationDetails'
+        validated_at:
+          type: string
+          format: date-time
+          example: "2026-04-07T17:37:13.637421+00:00"
+      example:
+        pack_id: "a28af0fb-a54b-4f8d-a2f9-d3474f3b9a10"
+        previous_validation_status: "complete"
+        new_validation_status: "incomplete"
+        validation_details:
+          rules_evaluated: 5
+          rules_passed: 3
+          rules_warning: 1
+          rules_failed: 1
+          findings:
+            - rule_id: "VAL004"
+              severity: "WARNING"
+              message: "Gap of 36 hours detected between 2024-01-05T12:00:00+00:00 and 2024-01-07T00:00:00+00:00"
+              control_id: "AC-01"
+            - rule_id: "VAL001"
+              severity: "ERROR"
+              message: "No evidence CSV found for control AC-02."
+              control_id: "AC-02"
+        validated_at: "2026-04-07T17:37:13.637421+00:00"
+
+    EvidenceErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+            - details
+            - trace_id
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            details:
+              type: array
+              items:
+                type: string
+            trace_id:
+              type: string
     
     BundleVersionResponse:
       type: object

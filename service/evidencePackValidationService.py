@@ -21,12 +21,6 @@ logger = logging.getLogger(__name__)
 
 _CSV_PREFETCH_CONCURRENCY = 10
 
-_ITEM_STATUS_TO_RESPONSE = {
-    "validated": "complete",
-    "insufficient": "incomplete",
-    "missing": "missing",
-}
-
 
 @dataclass(frozen=True)
 class RequiredAuditEvidence:
@@ -95,6 +89,20 @@ def _make_finding(
 def _strip_internal_fields(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Remove internal routing fields (e.g. halt) before persisting or returning findings."""
     return [{k: v for k, v in f.items() if k != "halt"} for f in findings]
+
+
+def _apply_strict_mode(findings: list[dict[str, Any]], *, strict_mode: bool) -> list[dict[str, Any]]:
+    """Promote warning findings to errors when strict mode is enabled."""
+    if not strict_mode:
+        return findings
+
+    promoted_findings: list[dict[str, Any]] = []
+    for finding in findings:
+        if str(finding.get("severity", "")).upper() == "WARNING":
+            promoted_findings.append({**finding, "severity": "ERROR"})
+        else:
+            promoted_findings.append(finding)
+    return promoted_findings
 
 
 def _parse_datetime(value: Any, *, name: str) -> datetime:
@@ -211,8 +219,8 @@ def _normalize_expected_controls(expected_controls: list[dict[str, Any]]) -> lis
 
             filt = entry.get("filter") if isinstance(entry.get("filter"), dict) else None
             reason_code = None
-            if filt is not None and "reason_code" in filt and filt["reason_code"] is not None:
-                reason_code = str(filt["reason_code"])
+            if filt and (filt.get("reason_code") or "").strip():
+                reason_code = filt["reason_code"].strip()
 
             required_defs.append(
                 RequiredAuditEvidence(
@@ -438,6 +446,7 @@ def _build_validation_details(pack_findings: list[dict[str, Any]]) -> dict[str, 
         "rules_evaluated": len(VALIDATOR_REGISTRY),
         "rules_passed": sum(1 for status in rule_status_by_id.values() if status == "passed"),
         "rules_warning": sum(1 for status in rule_status_by_id.values() if status == "warning"),
+        "rules_failed": sum(1 for status in rule_status_by_id.values() if status == "failed"),
         "findings": pack_findings,
     }
 
@@ -586,6 +595,7 @@ async def _validate_single_control(
     csv_cache: dict[str, tuple[bytes, list[str]]],
     time_start: datetime,
     time_end: datetime,
+    strict_mode: bool = False,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Validate a single control by running the full validator registry."""
     control_id = expected.control_id
@@ -629,6 +639,7 @@ async def _validate_single_control(
     )
 
     raw_findings = _run_validators(ctx)
+    raw_findings = _apply_strict_mode(raw_findings, strict_mode=strict_mode)
     item_status, validation_notes = _derive_item_status(raw_findings, csv_errors=csv_errors)
 
 
@@ -682,7 +693,7 @@ async def _persist_control_results(
 
 async def _persist_pack_status(
     db: DatabaseService,
-    pack_id: str,
+    pack_id: uuid.UUID | str,
     status_response: str,
     validation_status: str,
     control_results: list[dict[str, Any]],
@@ -711,18 +722,18 @@ async def _persist_pack_status(
 
 
 # ---------------------------------------------------------------------------
-# Pack-level status derivation
+# Pack-level validation derivation
 # ---------------------------------------------------------------------------
 
-def _derive_pack_status(pack_failed: bool, pack_incomplete: bool, pack_warnings_only: bool) -> tuple[str, str]:
-    """Derive pack status from validation flags."""
+def _derive_validation_status(pack_failed: bool, pack_incomplete: bool, pack_warnings_only: bool) -> str:
+    """Derive the pack validation outcome from aggregated control flags."""
     if pack_failed:
-        return "failed", "failed"
+        return "failed"
     if pack_incomplete:
-        return "incomplete", "incomplete"
+        return "incomplete"
     if pack_warnings_only:
-        return "complete_with_warnings", "validated"
-    return "complete", "validated"
+        return "complete_with_warnings"
+    return "complete"
 
 
 # ---------------------------------------------------------------------------
@@ -756,7 +767,11 @@ def _build_response(
     )
     controls_incomplete = sum(
         1 for r in control_results
-        if r["item_status"] in ("insufficient", "missing")
+        if r["item_status"] == "missing"
+    )
+    controls_failed = sum(
+        1 for r in control_results
+        if r["item_status"] == "insufficient"
     )
 
     evidence_items = [
@@ -764,7 +779,7 @@ def _build_response(
             "item_id": r["item_id"],
             "control_id": r["control_id"],
             "control_title": r["control_title"],
-            "status": _ITEM_STATUS_TO_RESPONSE.get(r["item_status"], r["item_status"]),
+            "status": r["item_status"],
             "test_results": [],
         }
         for r in control_results
@@ -774,6 +789,7 @@ def _build_response(
         "total_controls": total_controls,
         "controls_complete": controls_complete,
         "controls_warning": controls_warning,
+        "controls_failed": controls_failed,
         "controls_incomplete": controls_incomplete,
     }
 
@@ -803,9 +819,10 @@ async def evidencePackValidationService(
     pack: EvidencePack,
     storage: S3StorageAdapter,
     db: DatabaseService,
+    strict_mode: bool = False,
 ) -> dict[str, Any]:
     """Validate an evidence pack ZIP and persist per-control validation results."""
-    pack_id = str(pack.pack_id)
+    pack_id = pack.pack_id
     logger.info("Starting evidence pack validation: pack_id=%s tenant_id=%s", pack_id, pack.tenant_id)
     if not hasattr(storage, "listFilesInZip") or not hasattr(storage, "zipDownloadStreaming"):
         logger.error("Storage adapter missing required methods for pack_id=%s", pack_id)
@@ -861,6 +878,7 @@ async def evidencePackValidationService(
             csv_cache=csv_cache,
             time_start=time_start,
             time_end=time_end,
+            strict_mode=strict_mode,
         )
         control_results.append(control_result)
         pack_findings.extend(findings)
@@ -880,7 +898,8 @@ async def evidencePackValidationService(
         and not pack_incomplete
         and pack_has_warning
     )
-    validation_status, status_response = _derive_pack_status(pack_failed, pack_incomplete, pack_warnings_only)
+    validation_status = _derive_validation_status(pack_failed, pack_incomplete, pack_warnings_only)
+    status_response = validation_status if validation_status in {"failed", "incomplete"} else "validated"
     validation_details = _build_validation_details(pack_findings)
 
     artifact_ref = (
