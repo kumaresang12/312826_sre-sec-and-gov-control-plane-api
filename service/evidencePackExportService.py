@@ -199,7 +199,6 @@ class EvidencePackExportService:
                 "evidence_items": [_build_evidence_item(item) for item in items],
                 "artifact_ref": artifact_refs,
                 "export_uri": presigned_url,
-                "created_at": _to_iso(datetime.now(timezone.utc)),
             }
         
         except Exception as exc:
