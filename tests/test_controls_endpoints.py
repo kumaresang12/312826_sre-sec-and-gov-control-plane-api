@@ -355,9 +355,9 @@ class TestGetControlEndpoint:
             response = authed_client.get("/v1/controls/CTRL-999")
 
         assert response.status_code == 404
-        data = response.json()
-        assert data["error"] == "CONTROL_NOT_FOUND"
-        assert "CTRL-999" in data["detail"]
+        body = response.json()
+        assert body["error"] == "CONTROL_NOT_FOUND"
+        assert "CTRL-999" in body["message"]
 
     def test_404_response_includes_timestamp(self, authed_client):
         with patch(

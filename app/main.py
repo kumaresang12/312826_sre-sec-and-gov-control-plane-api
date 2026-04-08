@@ -99,7 +99,7 @@ async def custom_http_exception_handler(request: Request, exc: HTTPException):
             status_code=exc.status_code,
             content={
                 "error": error_type_map.get(exc.status_code, "ERROR"),
-                "detail": str(exc.detail),
+                "message": str(exc.detail),
                 "timestamp": int(time.time_ns())
             },
             headers=headers
@@ -144,7 +144,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
         status_code=422,
         content={
             "error": "VALIDATION_ERROR",
-            "detail": message,
+            "message": message,
             "timestamp": int(time.time_ns())
         },
         headers=headers
@@ -171,7 +171,7 @@ async def control_not_found_exception_handler(request: Request, exc: ControlNotF
         status_code=404,
         content={
             "error": "CONTROL_NOT_FOUND",
-            "detail": f"Control with ID '{exc.control_id}' not found",
+            "message": f"Control with ID '{exc.control_id}' not found",
             "timestamp": int(time.time_ns())
         },
         headers=headers
@@ -210,7 +210,7 @@ class AuthorizationResponse(BaseModel):
 
 class ErrorResponse(BaseModel):
     error: str
-    detail: str
+    message: str
     timestamp: int
 
 def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
@@ -665,6 +665,12 @@ async def validate_evidence_pack(
         )
     except (EvidencePackValidationExecutionError, DatabaseServiceError) as exc:
         logger.error("Failed to validate evidence pack %s: %s", pack_id, exc)
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected server error occurred during evidence validation",
+        )
+    except Exception as exc:
+        logger.error("Unhandled error validating evidence pack %s: %s", pack_id, exc)
         raise HTTPException(
             status_code=500,
             detail="An unexpected server error occurred during evidence validation",

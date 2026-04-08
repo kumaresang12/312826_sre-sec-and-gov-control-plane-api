@@ -21,6 +21,7 @@ class PackStatus(str, Enum):
 class ValidationStatus(str, Enum):
     """Validation status values from database constraint."""
     complete = "complete"
+    complete_with_warnings = "complete_with_warnings"
     incomplete = "incomplete"
     failed = "failed"
 
@@ -195,6 +196,6 @@ class EvidencePackValidationResponse(BaseModel):
 
     pack_id: str
     previous_validation_status: str | None = None
-    new_validation_status: str
+    new_validation_status: ValidationStatus
     validation_details: ValidationDetailsResponse
-    validated_at: str
+    validated_at: datetime
