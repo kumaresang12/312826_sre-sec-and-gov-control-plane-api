@@ -82,12 +82,17 @@ def test__apply_strict_mode_promotes_warning_findings_to_errors():
     assert promoted[1]["severity"] == "ERROR"
 
 
-def test__extract_reason_codes_with_nested_and_direct_codes_returns_unique_set():
+def test__extract_reason_codes_with_response_payload_reasons_returns_unique_set():
     payload = {
-        "reason_code": "DIRECT",
-        "denial_reasons": [{"code": "A"}, {"code": "A"}, {"code": "B"}],
+        "response_payload": {
+            "reasons": [
+                {"code": "GRAPHQL_ACCESS_DENIED"},
+                {"code": "GRAPHQL_ACCESS_DENIED"},
+                {"code": "API_ACCESS_DENIED"},
+            ]
+        },
     }
-    assert ev._extract_reason_codes(payload) == {"DIRECT", "A", "B"}
+    assert ev._extract_reason_codes(payload) == {"GRAPHQL_ACCESS_DENIED", "API_ACCESS_DENIED"}
 
 
 def test__extract_reason_codes_non_dict_payload_returns_empty_set():
@@ -100,7 +105,7 @@ def test__parse_csv_events_valid_rows_returns_events_without_errors():
         + _iso_csv_line(
             "2026-01-01T00:00:00Z",
             "auth.denied",
-            '{"denial_reasons":[{"code":"R1"}]}',
+            '{"response_payload":{"reasons":[{"code":"R1"}]}}',
         )
     ).encode("utf-8")
 

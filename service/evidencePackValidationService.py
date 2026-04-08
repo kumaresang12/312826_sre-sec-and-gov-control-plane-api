@@ -131,16 +131,13 @@ def _extract_reason_codes(payload: Any) -> set[str]:
 
     codes: set[str] = set()
 
-    denial_reasons = payload.get("denial_reasons")
-    if isinstance(denial_reasons, list):
-        for item in denial_reasons:
-            if isinstance(item, dict) and "code" in item and item["code"] is not None:
-                codes.add(str(item["code"]))
-
-    direct = payload.get("reason_code")
-    if direct is not None:
-        codes.add(str(direct))
-
+    response_payload = payload.get("response_payload")
+    if isinstance(response_payload, dict):
+        reasons = response_payload.get("reasons")
+        if isinstance(reasons, list):
+            for item in reasons:
+                if isinstance(item, dict) and "code" in item and item["code"] is not None:
+                    codes.add(str(item["code"]))
     return codes
 
 
