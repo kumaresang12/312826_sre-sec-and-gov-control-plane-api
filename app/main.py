@@ -4,6 +4,7 @@ from fastapi import FastAPI, Depends, HTTPException, Request, Header, Response, 
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ValidationError
 from typing import Annotated, List, Optional, TypeVar
 import jwt
@@ -17,10 +18,11 @@ from service.controlsService import ControlNotFoundError
 
 from app.config import get_config
 from data.keycloakAdapter import fetch_realm_public_key
-from service import authorizationService, controlsService
-from service.authorizationService import extract_realm_from_issuer, validate_issuer
+from service import authorizationService, controlsService, evidencePacksService
+from service.authorizationService import extract_realm_from_issuer, validate_issuer, map_jwt_claims
 from middleware.securityHeaders import SecurityHeadersMiddleware
 from schemas.controls import ControlDefinition, ControlListResponse, GetControlParams, ListControlsParams
+from schemas.evidence_packs import SearchEvidencePacksRequest, SearchEvidencePacksResponse
 from service.evidencePackExportService import (
     EvidencePackExportRequest,
     EvidencePackExportService,
@@ -72,15 +74,30 @@ security = HTTPBearer()
 async def custom_http_exception_handler(request: Request, exc: HTTPException):
     """
     Custom exception handler that formats error responses according to API spec.
-    - 400, 401, 500: Return {error, message, timestamp}
+    - 400, 401, 403, 404, 422, 500: Return {error, message, timestamp}
+    - 503: Keep default format {status, message, timestamp} per API spec
     - Other status codes: Keep default behavior
+    - Always includes x-trace-id and x-request-id headers if present in request
     """
+    # Extract trace headers from request (if present)
+    headers = {}
+    x_trace_id = request.headers.get("x-trace-id")
+    x_request_id = request.headers.get("x-request-id")
+    
+    if x_trace_id:
+        headers["x-trace-id"] = x_trace_id
+    if x_request_id:
+        headers["x-request-id"] = x_request_id
+    
     # For error responses that should follow the ErrorResponse schema
-    if exc.status_code in [400, 401, 500]:
+    if exc.status_code in [400, 401, 403, 404, 422, 500]:
         # Map status codes to error types
         error_type_map = {
             400: "BAD_REQUEST",
             401: "UNAUTHORIZED",
+            403: "FORBIDDEN",
+            404: "NOT_FOUND",
+            422: "VALIDATION_ERROR",
             500: "INTERNAL_SERVER_ERROR"
         }
         
@@ -88,15 +105,82 @@ async def custom_http_exception_handler(request: Request, exc: HTTPException):
             status_code=exc.status_code,
             content={
                 "error": error_type_map.get(exc.status_code, "ERROR"),
-                "message": str(exc.detail),
+                "detail": str(exc.detail),
                 "timestamp": int(time.time_ns())
-            }
+            },
+            headers=headers
         )
     
-    # For other status codes, use default behavior
+    # For other status codes, use default behavior but still include trace headers
     return JSONResponse(
         status_code=exc.status_code,
-        content={"detail": exc.detail}
+        content={"detail": exc.detail},
+        headers=headers
+    )
+
+# Custom exception handler for RequestValidationError (422 validation errors)
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    """
+    Custom exception handler for Pydantic validation errors.
+    Returns a formatted error response with trace headers.
+    """
+    # Extract trace headers from request (if present)
+    headers = {}
+    x_trace_id = request.headers.get("x-trace-id")
+    x_request_id = request.headers.get("x-request-id")
+    
+    if x_trace_id:
+        headers["x-trace-id"] = x_trace_id
+    if x_request_id:
+        headers["x-request-id"] = x_request_id
+    
+    # Format validation errors into a readable message
+    errors = exc.errors()
+    if len(errors) == 1:
+        # Single error - use just the message
+        error = errors[0]
+        message = error.get("msg", "Validation error")
+    else:
+        # Multiple errors - combine them
+        error_messages = [e.get("msg", "Validation error") for e in errors]
+        message = "; ".join(error_messages)
+    
+    return JSONResponse(
+        status_code=422,
+        content={
+            "error": "VALIDATION_ERROR",
+            "detail": message,
+            "timestamp": int(time.time_ns())
+        },
+        headers=headers
+    )
+
+# Custom exception handler for ControlNotFoundError
+@app.exception_handler(ControlNotFoundError)
+async def control_not_found_exception_handler(request: Request, exc: ControlNotFoundError):
+    """
+    Custom exception handler for ControlNotFoundError.
+    Returns a 404 with CONTROL_NOT_FOUND error code and trace headers.
+    """
+    # Extract trace headers from request (if present)
+    headers = {}
+    x_trace_id = request.headers.get("x-trace-id")
+    x_request_id = request.headers.get("x-request-id")
+    
+    if x_trace_id:
+        headers["x-trace-id"] = x_trace_id
+    if x_request_id:
+        headers["x-request-id"] = x_request_id
+    
+    return JSONResponse(
+        status_code=404,
+        content={
+            "error": "CONTROL_NOT_FOUND",
+            "detail": f"Control with ID '{exc.control_id}' not found",
+            "timestamp": int(time.time_ns())
+        },
+        headers=headers
     )
 
 def setup_app():
@@ -132,7 +216,7 @@ class AuthorizationResponse(BaseModel):
 
 class ErrorResponse(BaseModel):
     error: str
-    message: str
+    detail: str
     timestamp: int
 
 def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
@@ -402,20 +486,69 @@ async def get_control_endpoint(
         result = await controlsService.get_control_service(adapter, control_id)
         logger.debug(f"Control fetched: control_id={control_id}")
         return result
-    except ControlNotFoundError as exc:
-        logger.warning(f"ControlNotFoundError: {exc}")
-        return JSONResponse(
-            status_code=404,
-            content=ErrorResponse(
-                error="CONTROL_NOT_FOUND",
-                message=f"Control with ID '{exc.control_id}' not found",
-                timestamp=int(time.time_ns()),
-            ).model_dump(),
-        )
+    except ControlNotFoundError:
+        # Let the custom exception handler handle it
+        raise
     except DatabaseServiceError as exc:
         logger.error(f"DatabaseServiceError in get_control_endpoint: {exc}")
         raise HTTPException(status_code=500, detail=str(exc))
 
+
+# ---------------------------------------------------------------------------
+# Evidence Packs Search endpoint
+# ---------------------------------------------------------------------------
+
+
+@app.post("/v1/evidence-packs:search", response_model=SearchEvidencePacksResponse)
+async def search_evidence_packs_endpoint(
+    request_body: SearchEvidencePacksRequest,
+    response: Response,
+    x_trace_id: str = Header(..., alias="x-trace-id"),
+    x_request_id: str = Header(..., alias="x-request-id"),
+    token_payload: dict = Depends(verify_token),
+    adapter=Depends(get_adapter)
+):
+    """Search evidence packs with filters, sorting, and pagination.
+    
+    Supports filtering by control_set, status (array), and time_range.
+    Results are tenant-isolated based on the JWT token.
+    Requires a valid Keycloak Bearer token.
+    """
+    logger.debug(
+        f"POST /v1/evidence-packs:search - x-trace-id: {x_trace_id}, x-request-id: {x_request_id}"
+    )
+    
+    # Set response headers
+    response.headers["x-trace-id"] = x_trace_id
+    response.headers["x-request-id"] = x_request_id
+    
+    # Extract tenant_id from JWT token for tenant isolation
+    mapped_claims = map_jwt_claims(token_payload)
+    tenant_id = mapped_claims.get("tenant_id")
+    
+    if not tenant_id:
+        logger.error("Failed to extract tenant_id from JWT token")
+        raise HTTPException(status_code=401, detail="Invalid token: missing tenant_id")
+    
+    logger.debug(f"Extracted tenant_id from token: {tenant_id}")
+    
+    # Override tenant_id in filters to enforce tenant isolation
+    request_body.filters.tenant_id = tenant_id
+    
+    try:
+        result = await evidencePacksService.search_evidence_packs_service(
+            adapter, tenant_id, request_body
+        )
+        logger.debug(
+            f"Evidence packs search result: count={len(result.evidence_packs)} "
+            f"page={result.pagination.page} total={result.pagination.total_count}"
+        )
+        return result
+    except DatabaseServiceError as exc:
+        logger.error(f"DatabaseServiceError in search_evidence_packs_endpoint: {exc}")
+        raise HTTPException(status_code=500, detail=str(exc))
+        
+        
 # ---------------------------------------------------------------------------
 # Evidence Pack endpoints
 # ---------------------------------------------------------------------------

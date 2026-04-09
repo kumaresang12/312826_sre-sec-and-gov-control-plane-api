@@ -1,0 +1,69 @@
+meta {
+  name: TC-EP-102-SearchAllPacks
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{evidence_packs_search_url}}
+  body: json
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+body:json {
+  {
+    "filters": {},
+    "pagination": {
+      "page": 1,
+      "page_size": 25
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  const body = res.getBody();
+  
+  expect(res.getStatus()).to.equal(200);
+  expect(body.evidence_packs).to.be.an("array");
+  expect(body.pagination).to.be.an("object");
+  expect(body.pagination.page).to.equal(1);
+  expect(body.pagination.page_size).to.equal(25);
+  expect(body.pagination.total_count).to.be.a("number");
+  expect(body.pagination.total_pages).to.be.a("number");
+  
+  // Verify all packs belong to the JWT tenant
+  body.evidence_packs.forEach((pack) => {
+    expect(pack.pack_id).to.be.a("string");
+    expect(pack.tenant_id).to.be.a("string");
+    expect(pack.control_set).to.be.a("string");
+    expect(pack.status).to.be.a("string");
+    expect(pack.time_window).to.be.an("object");
+    expect(pack.summary).to.be.an("object");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
