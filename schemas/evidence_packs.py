@@ -233,6 +233,25 @@ class EvidencePackValidationResponse(BaseModel):
     validated_at: datetime
 
 
+class GenerateEvidencePackOptions(BaseModel):
+    """Optional generation flags for POST /v1/evidence-packs:generate."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Accepted for API compatibility but hardcoded to True internally;
+    # the payload column is always included until selective exclusion is implemented.
+    include_raw_events: bool = True
+    # Maximum number of audit_event rows returned per control evidence file.
+    # None means no limit (return all matching rows).
+    max_events_per_control: Optional[int] = Field(
+        default=None,
+        ge=1,
+        description="Maximum audit events returned per control. Omit for no limit.",
+    )
+    # Placeholder — test-detail inclusion is not yet implemented.
+    include_test_details: bool = False
+
+
 class GenerateEvidencePackRequest(BaseModel):
     """Request body for POST /v1/evidence-packs:generate.
 
@@ -244,6 +263,7 @@ class GenerateEvidencePackRequest(BaseModel):
     tenant_id: str
     control_set: str = "baseline"
     time_window: TimeWindow
+    options: Optional[GenerateEvidencePackOptions] = None
 
     @field_validator("tenant_id")
     @classmethod
