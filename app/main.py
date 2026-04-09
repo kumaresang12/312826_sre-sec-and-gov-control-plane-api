@@ -1,6 +1,6 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Depends, HTTPException, Request, Header, Response, Path
+from fastapi import FastAPI, Depends, HTTPException, Request, Header, Response, Path, Body
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
@@ -22,7 +22,7 @@ from service import authorizationService, controlsService, evidencePacksService
 from service.authorizationService import extract_realm_from_issuer, validate_issuer, map_jwt_claims
 from middleware.securityHeaders import SecurityHeadersMiddleware
 from schemas.controls import ControlDefinition, ControlListResponse, GetControlParams, ListControlsParams
-from schemas.evidence_packs import SearchEvidencePacksRequest, SearchEvidencePacksResponse
+from schemas.evidence_packs import SearchEvidencePacksRequest, SearchEvidencePacksResponse, EvidencePackIdentifier, EvidencePackValidationResponse, ValidateEvidencePackRequest
 from service.evidencePackExportService import (
     EvidencePackExportRequest,
     EvidencePackExportService,
@@ -37,6 +37,12 @@ from service.evidencePackRetrievalService import (
     EvidencePackNotFoundError,
     EvidencePackRetrievalError,
     evidencePackRetrievalService,
+)
+from service.evidencePackValidateService import (
+    EvidencePackValidateService,
+    EvidencePackValidationConflictError,
+    EvidencePackValidationExecutionError,
+    EvidencePackValidationNotFoundError,
 )
 
 logger = logging.getLogger(__name__)
@@ -105,7 +111,7 @@ async def custom_http_exception_handler(request: Request, exc: HTTPException):
             status_code=exc.status_code,
             content={
                 "error": error_type_map.get(exc.status_code, "ERROR"),
-                "detail": str(exc.detail),
+                "message": str(exc.detail),
                 "timestamp": int(time.time_ns())
             },
             headers=headers
@@ -150,7 +156,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
         status_code=422,
         content={
             "error": "VALIDATION_ERROR",
-            "detail": message,
+            "message": message,
             "timestamp": int(time.time_ns())
         },
         headers=headers
@@ -177,7 +183,7 @@ async def control_not_found_exception_handler(request: Request, exc: ControlNotF
         status_code=404,
         content={
             "error": "CONTROL_NOT_FOUND",
-            "detail": f"Control with ID '{exc.control_id}' not found",
+            "message": f"Control with ID '{exc.control_id}' not found",
             "timestamp": int(time.time_ns())
         },
         headers=headers
@@ -216,7 +222,7 @@ class AuthorizationResponse(BaseModel):
 
 class ErrorResponse(BaseModel):
     error: str
-    detail: str
+    message: str
     timestamp: int
 
 def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
@@ -681,6 +687,71 @@ async def generate_evidence_pack(
         )
 
     return result
+
+
+@app.post(
+    "/v1/evidence-packs/{pack_id}:validate",
+    response_model=EvidencePackValidationResponse,
+)
+async def validate_evidence_pack(
+    pack_id: str,
+    request: Request,
+    response: Response,
+    validation_request: ValidateEvidencePackRequest | None = Body(default=None),
+    x_trace_id: str = Header(..., alias="x-trace-id"),
+    x_request_id: str = Header(..., alias="x-request-id"),
+    _token=Depends(verify_token),
+    adapter=Depends(get_adapter),
+):
+    """Re-run validation for an existing evidence pack using the persisted artifact."""
+    logger.info(f"POST /v1/evidence-packs/{pack_id}:validate - URL: {request.url}")
+    logger.debug(f"Headers: {dict(request.headers)}")
+    trace_headers = {"x-trace-id": x_trace_id, "x-request-id": x_request_id}
+    response.headers.update(trace_headers)
+
+    try:
+        EvidencePackIdentifier(pack_id=pack_id)
+    except ValidationError:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid pack_id '{pack_id}': must be a valid UUID",
+        )
+
+    service = EvidencePackValidateService(adapter)
+    try:
+        return await service.validate(pack_id, validation_request)
+    except EvidencePackValidationNotFoundError as exc:
+        return JSONResponse(
+            status_code=404,
+            content=ErrorResponse(
+                error="PACK_NOT_FOUND",
+                message=str(exc),
+                timestamp=int(time.time_ns()),
+            ).model_dump(),
+            headers=trace_headers,
+        )
+    except EvidencePackValidationConflictError as exc:
+        return JSONResponse(
+            status_code=409,
+            content=ErrorResponse(
+                error="INVALID_VALIDATION_STATE",
+                message=str(exc),
+                timestamp=int(time.time_ns()),
+            ).model_dump(),
+            headers=trace_headers,
+        )
+    except (EvidencePackValidationExecutionError, DatabaseServiceError) as exc:
+        logger.error("Failed to validate evidence pack %s: %s", pack_id, exc)
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected server error occurred during evidence validation",
+        )
+    except Exception as exc:
+        logger.error("Unhandled error validating evidence pack %s: %s", pack_id, exc)
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected server error occurred during evidence validation",
+        )
 
 
 @app.get("/v1/evidence-packs/{pack_id}")
