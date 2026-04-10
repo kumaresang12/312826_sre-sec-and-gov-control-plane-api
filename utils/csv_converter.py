@@ -1,5 +1,5 @@
 """CSV Converter: Converts JSON to clean CSV format for S3 upload.
-Complex fields are flattened to readable strings without escape characters.
+Complex fields are serialized as standard JSON for round-tripping.
 """
 
 import csv
@@ -11,52 +11,27 @@ logger = logging.getLogger(__name__)
 
 
 def _format_value(value: Any, depth: int = 0) -> str:
-    """Convert value to clean string format without escape characters."""
-    # Prevent infinite recursion
-    if depth > 10:
-        return "..."
+    """Serialize value to string. Dicts/lists use JSON for round-tripping with json.loads().
+    CSV writer handles quote escaping per RFC 4180 (no backslashes).
+    """
+    import json as _json
     
-    # Handle None/null
     if value is None:
         return ""
     
-    # Handle booleans
+    if isinstance(value, (dict, list, tuple)):
+        return _json.dumps(value, ensure_ascii=False)
+    
     if isinstance(value, bool):
         return str(value).lower()
     
-    # Handle numbers
     if isinstance(value, (int, float)):
         return str(value)
     
-    # Handle strings
     if isinstance(value, str):
-        # Normalize newlines to prevent multi-line CSV rows
-        clean_value = value.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
-        # Replace double quotes with single quotes to avoid CSV escaping
-        clean_value = clean_value.replace('"', "'")
-        return clean_value
+        # Normalize embedded newlines so one event stays on one CSV row
+        return value.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
     
-    # Handle dictionaries/objects
-    if isinstance(value, dict):
-        if not value:  # Empty dict
-            return "{}"
-        
-        items = []
-        for k, v in value.items():
-            formatted_val = _format_value(v, depth + 1)
-            items.append(f"{k}:{formatted_val}")
-        
-        return "{" + ", ".join(items) + "}"
-    
-    # Handle lists/arrays
-    if isinstance(value, (list, tuple)):
-        if not value:  # Empty list
-            return "[]"
-        
-        formatted_items = [_format_value(item, depth + 1) for item in value]
-        return "[" + ", ".join(formatted_items) + "]"
-    
-    # Fallback for any other type
     return str(value)
 
 
