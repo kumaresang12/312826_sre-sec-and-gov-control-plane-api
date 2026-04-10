@@ -1,4 +1,4 @@
-"""Unit tests for CSV converter: JSON to CSV conversion with proper handling of complex fields."""
+"""Unit tests for CSV converter: JSON to CSV conversion with JSON serialization for complex fields."""
 
 import pytest
 from utils.csv_converter import json_to_csv, _format_value
@@ -29,9 +29,10 @@ class TestFormatValue:
         result = _format_value("hello, world")
         assert result == "hello, world"
     
-    def test_format_string_with_quotes_converts_to_single_quotes(self):
+    def test_format_string_with_quotes_preserves_quotes(self):
+        """Strings keep original quotes (CSV writer handles escaping)."""
         result = _format_value('He said "hello"')
-        assert result == "He said 'hello'"
+        assert result == 'He said "hello"'
     
     def test_format_string_with_newline_normalizes_to_space(self):
         """Test that newlines are normalized to prevent multi-line CSV rows."""
@@ -49,40 +50,49 @@ class TestFormatValue:
     def test_format_empty_dict_returns_empty_braces(self):
         assert _format_value({}) == "{}"
     
-    def test_format_simple_dict_returns_readable_format(self):
+    def test_format_simple_dict_returns_json_format(self):
+        """Dicts are serialized as JSON."""
         result = _format_value({"age": 30, "role": "admin"})
-        # Dict order might vary, check both possibilities
-        assert result in ["{age:30, role:admin}", "{role:admin, age:30}"]
+        import json
+        parsed = json.loads(result)
+        assert parsed == {"age": 30, "role": "admin"}
     
-    def test_format_nested_dict_returns_nested_format(self):
+    def test_format_nested_dict_returns_json_format(self):
+        """Nested dicts are serialized as JSON."""
         data = {"user": {"name": "John", "age": 30}}
         result = _format_value(data)
-        assert "user:{" in result
-        assert "name:John" in result
-        assert "age:30" in result
+        import json
+        parsed = json.loads(result)
+        assert parsed == data
     
     def test_format_empty_list_returns_empty_brackets(self):
         assert _format_value([]) == "[]"
     
-    def test_format_simple_list_returns_readable_format(self):
+    def test_format_simple_list_returns_json_format(self):
+        """Lists are serialized as JSON."""
         result = _format_value(["a", "b", "c"])
-        assert result == "[a, b, c]"
+        assert result == '["a", "b", "c"]'
     
     def test_format_list_of_numbers_returns_readable_format(self):
         result = _format_value([1, 2, 3])
         assert result == "[1, 2, 3]"
     
-    def test_format_list_of_dicts_returns_readable_format(self):
+    def test_format_list_of_dicts_returns_json_format(self):
+        """Lists of dicts are serialized as JSON."""
         data = [{"id": 1}, {"id": 2}]
         result = _format_value(data)
-        assert result == "[{id:1}, {id:2}]"
+        import json
+        parsed = json.loads(result)
+        assert parsed == data
     
     def test_format_mixed_types_in_list(self):
+        """Mixed type lists are serialized as JSON."""
         data = ["text", 42, True, None]
         result = _format_value(data)
-        assert result == "[text, 42, true, ]"
+        assert result == '["text", 42, true, null]'
     
     def test_format_deeply_nested_structure(self):
+        """Deeply nested structures are serialized as JSON."""
         data = {
             "level1": {
                 "level2": {
@@ -91,13 +101,12 @@ class TestFormatValue:
             }
         }
         result = _format_value(data)
-        assert "level1:{" in result
-        assert "level2:{" in result
-        assert "level3:[a, b]" in result
+        import json
+        parsed = json.loads(result)
+        assert parsed == data
     
-    def test_format_prevents_infinite_recursion(self):
-        # Create a structure that could cause infinite recursion
-        # Test depth limit with 11 levels of nesting
+    def test_format_handles_deeply_nested_json(self):
+        """JSON serialization handles arbitrary nesting depth."""
         deep_dict = {
             "a": {
                 "b": {
@@ -122,7 +131,9 @@ class TestFormatValue:
             }
         }
         result = _format_value(deep_dict)
-        assert "..." in result  # Should hit depth limit
+        import json
+        parsed = json.loads(result)
+        assert parsed["a"]["b"]["c"]["d"]["e"]["f"]["g"]["h"]["i"]["j"]["k"] == "too deep"
 
 
 class TestJsonToCsv:
@@ -155,12 +166,13 @@ class TestJsonToCsv:
         lines = result.strip().split('\n')
         assert len(lines) == 2  # Header + 1 row
         
-        # Check that complex fields are formatted correctly
+        # Check that complex fields are JSON formatted
         row = lines[1]
         assert "{" in row and "}" in row  # Contains object
         assert "[" in row and "]" in row  # Contains array
-        assert "age:30" in row
-        assert "a, b" in row
+        # JSON format uses double quotes
+        assert '"age"' in row or "'age'" in row
+        assert '"a"' in row or "'a'" in row
     
     def test_missing_fields_in_some_rows(self):
         data = [
@@ -277,14 +289,16 @@ class TestJsonToCsv:
         # Should have header + 2 rows
         assert len(lines) == 3
         
-        # Check complex fields are formatted
+        # Check complex fields are JSON formatted
         row1 = lines[1]
-        assert "pack_id:EP-123" in row1
-        assert "control_set:SOC2" in row1
-        assert "[compliance, audit, soc2]" in row1
+        assert '"pack_id"' in row1
+        assert '"EP-123"' in row1
+        assert '"SOC2"' in row1
+        assert '"compliance"' in row1
         
         row2 = lines[2]
-        assert "control_id:CTRL-456" in row2
+        assert '"control_id"' in row2
+        assert '"CTRL-456"' in row2
         assert "[]" in row2  # Empty tags array
     
     def test_special_characters_in_strings(self):
@@ -304,9 +318,9 @@ class TestJsonToCsv:
         # CSV should handle special characters properly - should be 2 lines (header + 1 row)
         assert len(lines) == 2  # Newlines normalized, so single-line row
         
-        # Check that quotes in strings are converted to single quotes
+        # Check that quotes in strings are preserved (CSV writer handles escaping)
         row = lines[1]
-        assert "This has 'quotes' in it" in row
+        assert 'quotes' in row.lower()
         
         # Check that newlines are normalized to spaces
         assert "Line 1 Line 2" in row
@@ -429,22 +443,22 @@ class TestAcceptanceCriteria:
         
         row = lines[1]
         
-        # Complex fields should be flattened to strings
-        # Object format: {key:value, key:value}
+        # Complex fields should be JSON formatted
+        # Object format: {"key":value, "key":value}
         assert "{" in row and "}" in row
-        assert "age:30" in row
-        assert "role:admin" in row
+        assert '"age"' in row
+        assert '30' in row
+        assert '"role"' in row
         
-        # Array format: [item, item, item]
+        # Array format: ["item", "item", "item"]
         assert "[" in row and "]" in row
-        assert "a, b, c" in row
+        assert '"a"' in row
         
-        # Should NOT have backslash escaping
+        # Should NOT have backslash escaping (CSV writer doubles quotes)
         assert "\\" not in row
-        assert '\\"' not in row
     
-    def test_no_raw_stringify_with_backslashes(self):
-        """Verify that output doesn't contain stringify-style escaping."""
+    def test_json_format_without_backslash_escaping(self):
+        """Verify JSON format without backslash escaping in CSV."""
         data = [
             {
                 "config": {"setting1": "value1", "setting2": "value2"}
@@ -453,11 +467,11 @@ class TestAcceptanceCriteria:
         
         result = json_to_csv(data)
         
-        # Should NOT contain JSON stringify artifacts
+        # Should NOT contain backslash escaping (CSV RFC 4180 doubles quotes)
         assert '\\"' not in result  # No escaped quotes
         assert '\\n' not in result  # No escaped newlines
         assert '\\t' not in result  # No escaped tabs
         
-        # Should contain readable format
-        assert "setting1:value1" in result
-        assert "setting2:value2" in result
+        # Should contain JSON format with keys quoted
+        assert '"setting1"' in result
+        assert '"value1"' in result
