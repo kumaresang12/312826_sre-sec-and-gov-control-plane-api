@@ -141,6 +141,49 @@ def _extract_reason_codes(payload: Any) -> set[str]:
     return codes
 
 
+def _parse_payload_json(payload_raw: str) -> Any:
+    """Parse payload JSON, with support for single quoted JSON if standard parsing fails."""
+    try:
+        return json.loads(payload_raw)
+    except json.JSONDecodeError as first_error:
+        stripped_payload = payload_raw.strip()
+        if not stripped_payload or stripped_payload[0] not in "[{" or "'" not in stripped_payload:
+            raise first_error
+
+        normalized_chars: list[str] = []
+        in_single_quote = False
+        in_double_quote = False
+        is_escaped = False
+
+        for char in stripped_payload:
+            if is_escaped:
+                normalized_chars.append(char)
+                is_escaped = False
+                continue
+
+            if char == "\\":
+                normalized_chars.append(char)
+                is_escaped = True
+                continue
+
+            if char == "'" and not in_double_quote:
+                normalized_chars.append('"')
+                in_single_quote = not in_single_quote
+                continue
+
+            if char == '"' and not in_single_quote:
+                normalized_chars.append(char)
+                in_double_quote = not in_double_quote
+                continue
+
+            normalized_chars.append(char)
+
+        if in_single_quote or in_double_quote:
+            raise first_error
+
+        return json.loads("".join(normalized_chars))
+
+
 def _parse_csv_events(csv_bytes: bytes) -> tuple[list[dict[str, Any]], list[str]]:
     """Parse CSV bytes into a list of audit events."""
     logger.debug("Parsing CSV bytes: size=%d", len(csv_bytes))
@@ -171,7 +214,7 @@ def _parse_csv_events(csv_bytes: bytes) -> tuple[list[dict[str, Any]], list[str]
         payload = None
         if payload_raw is not None and str(payload_raw).strip():
             try:
-                payload = json.loads(payload_raw)
+                payload = _parse_payload_json(str(payload_raw))
             except Exception as e:
                 errors.append(f"row {i}: invalid JSON in payload: {e}")
                 continue

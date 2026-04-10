@@ -116,6 +116,23 @@ def test__parse_csv_events_valid_rows_returns_events_without_errors():
     assert "R1" in events[0]["reason_codes"]
 
 
+def test__parse_csv_events_legacy_single_quoted_payload_returns_events_without_errors():
+    csv_bytes = (
+        "timestamp,event_type,payload\n"
+        + _iso_csv_line(
+            "2026-01-01T00:00:00Z",
+            "auth.denied",
+            "{'response_payload':{'reasons':[{'code':'R1'}]},'decision':'deny','api_uri':null}",
+        )
+    ).encode("utf-8")
+
+    events, errors = ev._parse_csv_events(csv_bytes)
+    assert len(events) == 1
+    assert errors == []
+    assert events[0]["event_type"] == "auth.denied"
+    assert "R1" in events[0]["reason_codes"]
+
+
 def test__parse_csv_events_missing_required_fields_returns_row_errors():
     csv_bytes = (
         "timestamp,event_type,payload\n"
