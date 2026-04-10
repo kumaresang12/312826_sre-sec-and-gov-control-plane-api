@@ -158,18 +158,7 @@ async def _build_completed_response(
     db: DatabaseService,
 ) -> dict[str, Any]:
     """Return the full pack response for a completed (terminal-status) pack."""
-    # Resolve presigned download URL from S3
-    s3_cfg = get_config().get("aws", {}).get("s3", {})
-    storage = S3StorageAdapter(s3_cfg)
     artifact_refs = pack.get("artifact_refs") or {}
-    s3_url = artifact_refs.get("artifact_uri") if isinstance(artifact_refs, dict) else None
-
-    export_uri = None
-    if s3_url:
-        try:
-            export_uri = storage.get_presigned_url(s3_url)
-        except Exception as exc:
-            logger.warning("Could not generate presigned URL for pack %s: %s", pack_id, exc)
 
     # Derive warning count from validation findings
     validation_details = pack.get("validation_details") or {}
@@ -199,10 +188,7 @@ async def _build_completed_response(
             "controls_incomplete": pack.get("controls_missing_evidence", 0),
         },
         "validation_status": pack.get("validation_status"),
-        "artifact_ref": {
-            "artifact_uri": artifact_refs.get("artifact_uri"),
-            "created_at": artifact_refs.get("created_at"),
-        } if artifact_refs else None,
+        "artifact_ref": pack.get("artifact_refs") if artifact_refs else None,
     }
 
     if include_validation_details:

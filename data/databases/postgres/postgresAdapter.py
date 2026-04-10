@@ -233,7 +233,7 @@ class PostgresAdapter(DatabaseAdapter):
 
         clauses: list[str] = []
         values: list[Any] = []
-        supported_ops = {"eq", "neq", "gt", "gte", "lt", "lte", "in"}
+        supported_ops = {"eq", "neq", "gt", "gte", "lt", "lte", "in", "like", "ilike"}
 
         def _append_operator_clause(expr: str, op: str, val: Any) -> str:
             if op == "eq":
@@ -254,6 +254,12 @@ class PostgresAdapter(DatabaseAdapter):
             if op == "lte":
                 values.append(val)
                 return f"({expr}) <= %s"
+            if op == "like":
+                values.append(val)
+                return f"({expr}) LIKE %s"
+            if op == "ilike":
+                values.append(val)
+                return f"({expr}) ILIKE %s"
             if op == "in":
                 if not isinstance(val, (list, tuple)) or len(val) == 0:
                     raise ValueError("in operator must be a non-empty list or tuple")

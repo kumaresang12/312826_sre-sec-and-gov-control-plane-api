@@ -255,22 +255,14 @@ class GenerateEvidencePackOptions(BaseModel):
 class GenerateEvidencePackRequest(BaseModel):
     """Request body for POST /v1/evidence-packs:generate.
 
-    Security note: tenant_id is accepted here for routing context, but the
-    authoritative tenant identity always comes from the JWT token (token.sub
-    realm). The endpoint validates that the two match before proceeding.
+    The authoritative tenant identity is always derived from the JWT token
+    (the Keycloak realm extracted from the 'iss' claim). Clients must not
+    supply tenant_id in the request body.
     """
 
-    tenant_id: str
     control_set: str = "baseline"
     time_window: TimeWindow
     options: Optional[GenerateEvidencePackOptions] = None
-
-    @field_validator("tenant_id")
-    @classmethod
-    def _validate_tenant_id(cls, v: str) -> str:
-        if not v or not v.strip():
-            raise ValueError("tenant_id must be a non-empty string.")
-        return v.strip()
 
     @field_validator("control_set")
     @classmethod
@@ -281,7 +273,11 @@ class GenerateEvidencePackRequest(BaseModel):
 
 
 class GenerateEvidencePackResponse(BaseModel):
-    """Immediate (accepted) response for POST /v1/evidence-packs:generate."""
+    """Immediate (accepted) response for POST /v1/evidence-packs:generate.
+
+    tenant_id in the response is populated from the JWT token, not from
+    the request body.
+    """
 
     pack_id: str
     tenant_id: str
