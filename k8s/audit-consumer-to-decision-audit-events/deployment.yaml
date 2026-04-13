@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: audit-consumer-to-decision-audit-events
-  namespace: security-api
+  namespace: audit-consumer-to-decision-audit-events
   labels:
     app: audit-consumer-to-decision-audit-events
     version: v1

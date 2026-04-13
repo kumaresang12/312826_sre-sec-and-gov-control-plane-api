@@ -2,7 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: audit-consumer-domain-event-router
-  namespace: security-api
+  namespace: audit-consumer-domain-event-router
   labels:
     app: audit-consumer-domain-event-router
     version: v1
