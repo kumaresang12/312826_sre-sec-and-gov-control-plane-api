@@ -1,26 +1,26 @@
 meta {
-  name: TC-API-106-ValidateEvidencePackNotFound
+  name: TC-API-112-GetEvidencePackWithValidationDetails
   type: http
-  seq: 6
+  seq: 12
 }
 
-post {
-  url: {{evidence_pack_endpoint_url}}/{{pack_id}}:validate
+get {
+  url: {{evidence_pack_endpoint_url}}/{{pack_id}}?include_validation_details=true
   body: none
   auth: bearer
 }
 
+params:query {
+  include_validation_details: true
+}
+
 headers {
-  x-request-id: {{generated_uuid}}
   x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
 }
 
 auth:bearer {
   token: {{user_token}}
-}
-
-vars:pre-request {
-  pack_id: 00000000-0000-0000-0000-000000000404
 }
 
 script:pre-request {
@@ -38,8 +38,8 @@ script:pre-request {
 tests {
   const body = res.getBody();
 
-  expect(res.getStatus()).to.equal(404);
-  expect(body.error).to.equal("PACK_NOT_FOUND");
+  expect(res.getStatus()).to.equal(200);
+  expect(body).to.have.property("pack_id");
 }
 
 settings {

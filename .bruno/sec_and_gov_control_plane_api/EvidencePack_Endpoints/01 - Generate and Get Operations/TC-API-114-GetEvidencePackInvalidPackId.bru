@@ -1,22 +1,22 @@
 meta {
-  name: TC-API-107-ValidateEvidencePackUnauthorizedNoToken
+  name: TC-API-114-GetEvidencePackInvalidPackId
   type: http
-  seq: 7
+  seq: 14
 }
 
-post {
-  url: {{evidence_pack_endpoint_url}}/{{pack_id}}:validate
+get {
+  url: {{evidence_pack_endpoint_url}}/not-a-uuid
   body: none
-  auth: none
+  auth: bearer
 }
 
 headers {
-  x-request-id: {{generated_uuid}}
   x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
 }
 
-vars:pre-request {
-  pack_id: a28af0fb-a54b-4f8d-a2f9-d3474f3b9a10
+auth:bearer {
+  token: {{user_token}}
 }
 
 script:pre-request {
@@ -27,12 +27,12 @@ script:pre-request {
       return v.toString(16);
     });
   }
-  
+
   bru.setEnvVar("generated_uuid", uuidv4());
 }
 
 tests {
-  expect(res.getStatus()).to.equal(403);
+  expect(res.getStatus()).to.equal(400);
 }
 
 settings {

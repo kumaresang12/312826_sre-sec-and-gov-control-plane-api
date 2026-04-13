@@ -1,18 +1,22 @@
 meta {
-  name: TC-API-105-ValidateEvidencePackInvalidPackId
+  name: TC-API-111-GetEvidencePackWithItems
   type: http
-  seq: 5
+  seq: 11
 }
 
-post {
-  url: {{evidence_pack_endpoint_url}}/not-a-uuid:validate
+get {
+  url: {{evidence_pack_endpoint_url}}/{{pack_id}}?include_items=true
   body: none
   auth: bearer
 }
 
+params:query {
+  include_items: true
+}
+
 headers {
-  x-request-id: {{generated_uuid}}
   x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
 }
 
 auth:bearer {
@@ -34,8 +38,8 @@ script:pre-request {
 tests {
   const body = res.getBody();
 
-  expect(res.getStatus()).to.equal(400);
-  expect(body.error).to.equal("BAD_REQUEST");
+  expect(res.getStatus()).to.equal(200);
+  expect(body).to.have.property("pack_id");
 }
 
 settings {
