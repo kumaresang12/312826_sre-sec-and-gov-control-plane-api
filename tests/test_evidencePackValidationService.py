@@ -9,22 +9,6 @@ from fastapi import HTTPException
 
 from service import evidencePackValidationService as ev
 
-# Compatibility shim for tests: allow calling `ev.RequiredAuditEvidence(...)` without
-# explicitly providing `reason_code` or `raw_filter`. The shim forwards to the
-# original dataclass and fills missing optional fields with `None`.
-try:
-    _OrigRequiredAuditEvidence = ev.RequiredAuditEvidence
-
-    def _test_required_audit_evidence(**kwargs):
-        kwargs.setdefault("reason_code", None)
-        kwargs.setdefault("raw_filter", None)
-        return _OrigRequiredAuditEvidence(**kwargs)
-
-    ev.RequiredAuditEvidence = _test_required_audit_evidence
-except Exception:
-    # If something unexpected happens, fall back to the original symbol.
-    pass
-
 
 def _iso_csv_line(ts: str, event_type: str) -> str:
     """Build a minimal CSV row for _parse_csv_events unit tests."""

@@ -26,9 +26,9 @@ _CSV_PREFETCH_CONCURRENCY = 10
 class RequiredAuditEvidence:
     """Normalized required audit definition for VAL003."""
     pattern: str
-    reason_code: str | None
-    raw_filter: dict[str, Any] | None
     filename: str
+    reason_code: str | None = None
+    raw_filter: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)

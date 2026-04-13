@@ -1026,7 +1026,7 @@ paths:
                 message: "Invalid pack_id 'not-a-uuid': must be a valid UUID"
                 timestamp: 1768905388315571000
         '401':
-          description: Unauthorized - missing or invalid JWT token
+          description: Unauthorized - invalid or expired JWT token
           headers:
             x-trace-id:
               description: Distributed tracing ID echoed from the request
@@ -1040,6 +1040,29 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "UNAUTHORIZED"
+                message: "Invalid or expired JWT token"
+                timestamp: 1768905388315571000
+        '403':
+          description: Forbidden - missing Authorization header or bearer credentials rejected before token verification
+          headers:
+            x-trace-id:
+              description: Distributed tracing ID echoed from the request
+              schema:
+                type: string
+            x-request-id:
+              description: Request ID echoed from the request
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "FORBIDDEN"
+                message: "Not authenticated"
+                timestamp: 1768905388315571000
         '404':
           description: Evidence pack not found
           headers:
