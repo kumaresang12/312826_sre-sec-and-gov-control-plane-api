@@ -199,6 +199,17 @@ class TestMapControl:
         assert len(result.required_evidence) == 1
         assert result.required_evidence[0].type == "audit_event"
 
+    def test_required_evidence_with_null_reason_code_from_db_is_accepted(self):
+        evidence = [{
+            "type": "audit_event",
+            "pattern": "policy.decision.made",
+            "filter": {"reason_code": None},
+            "filename": "policy_decision.csv",
+        }]
+        row = _make_row(required_evidence=evidence)
+        result = _map_control(row)
+        assert result.required_evidence[0].filter == {"reason_code": None}
+
 
 # ---------------------------------------------------------------------------
 # listControlsService

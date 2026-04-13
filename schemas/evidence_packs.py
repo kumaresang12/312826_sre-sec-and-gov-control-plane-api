@@ -1,4 +1,7 @@
+"""Pydantic models for evidence-pack API request and response payloads."""
+
 from datetime import datetime
+import uuid
 from enum import Enum
 from typing import Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -18,6 +21,7 @@ class PackStatus(str, Enum):
 class ValidationStatus(str, Enum):
     """Validation status values from database constraint."""
     complete = "complete"
+    complete_with_warnings = "complete_with_warnings"
     incomplete = "incomplete"
     failed = "failed"
 
@@ -134,3 +138,64 @@ class SearchEvidencePacksResponse(BaseModel):
     """Response for evidence pack search."""
     evidence_packs: list[EvidencePackDefinition]
     pagination: Pagination
+
+
+class EvidencePackIdentifier(BaseModel):
+    """Validate a path-level evidence-pack UUID."""
+
+    pack_id: str
+
+    @field_validator("pack_id")
+    @classmethod
+    def validate_pack_id(cls, value: str) -> str:
+        """Ensure the supplied pack identifier is a valid UUID string."""
+        try:
+            uuid.UUID(value)
+        except ValueError as exc:
+            raise ValueError("pack_id must be a valid UUID") from exc
+        return value
+
+
+class ValidateEvidencePackOptions(BaseModel):
+    """Optional validation flags accepted by the re-validation endpoint."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    strict_mode: bool = False
+
+
+class ValidateEvidencePackRequest(BaseModel):
+    """Request body for re-validating an existing evidence pack."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    options: ValidateEvidencePackOptions | None = None
+
+
+class ValidationFindingResponse(BaseModel):
+    """Single validation finding emitted by an evidence-pack rule."""
+
+    rule_id: str
+    severity: str
+    message: str
+    control_id: str
+
+
+class ValidationDetailsResponse(BaseModel):
+    """Aggregated validation results across all registered rules."""
+
+    rules_evaluated: int
+    rules_passed: int
+    rules_warning: int
+    rules_failed: int = 0
+    findings: list[ValidationFindingResponse] = Field(default_factory=list)
+
+
+class EvidencePackValidationResponse(BaseModel):
+    """Response body for POST /v1/evidence-packs/{pack_id}:validate."""
+
+    pack_id: str
+    previous_validation_status: str | None = None
+    new_validation_status: ValidationStatus
+    validation_details: ValidationDetailsResponse
+    validated_at: datetime

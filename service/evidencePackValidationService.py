@@ -21,20 +21,14 @@ logger = logging.getLogger(__name__)
 
 _CSV_PREFETCH_CONCURRENCY = 10
 
-_ITEM_STATUS_TO_RESPONSE = {
-    "validated": "complete",
-    "insufficient": "incomplete",
-    "missing": "missing",
-}
-
 
 @dataclass(frozen=True)
 class RequiredAuditEvidence:
     """Normalized required audit definition for VAL003."""
     pattern: str
-    reason_code: str | None
-    raw_filter: dict[str, Any] | None
     filename: str
+    reason_code: str | None = None
+    raw_filter: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -48,10 +42,12 @@ class ExpectedControlEvidence:
 class ValidationContext:
     """All inputs a validator may need. Passed to every validator unchanged."""
     control_id: str
+    item_ids: list[uuid.UUID]
     csv_paths: list[str]
     csv_cache: dict[str, tuple[bytes, list[str]]]
     events: list[dict[str, Any]]
     events_by_type: dict[str, list[dict[str, Any]]]
+    events_by_csv: dict[str, list[dict[str, Any]]]
     timestamps: list[datetime]
     required_defs: list[RequiredAuditEvidence]
     time_start: datetime
@@ -79,22 +75,28 @@ def _make_finding(
     severity: str,
     message: str,
     control_id: str,
-    *,
-    halt: bool = False,
 ) -> dict[str, Any]:
-    """Construct a finding dict. `halt=True` stops further validators for this control."""
+    """Construct a finding dict."""
     return {
         "rule_id": rule_id,
         "severity": severity,
         "message": message,
         "control_id": control_id,
-        "halt": halt,
     }
 
 
-def _strip_internal_fields(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Remove internal routing fields (e.g. halt) before persisting or returning findings."""
-    return [{k: v for k, v in f.items() if k != "halt"} for f in findings]
+def _apply_strict_mode(findings: list[dict[str, Any]], *, strict_mode: bool) -> list[dict[str, Any]]:
+    """Promote warning findings to errors when strict mode is enabled."""
+    if not strict_mode:
+        return findings
+
+    promoted_findings: list[dict[str, Any]] = []
+    for finding in findings:
+        if str(finding.get("severity", "")).upper() == "WARNING":
+            promoted_findings.append({**finding, "severity": "ERROR"})
+        else:
+            promoted_findings.append(finding)
+    return promoted_findings
 
 
 def _parse_datetime(value: Any, *, name: str) -> datetime:
@@ -123,16 +125,13 @@ def _extract_reason_codes(payload: Any) -> set[str]:
 
     codes: set[str] = set()
 
-    denial_reasons = payload.get("denial_reasons")
-    if isinstance(denial_reasons, list):
-        for item in denial_reasons:
-            if isinstance(item, dict) and "code" in item and item["code"] is not None:
-                codes.add(str(item["code"]))
-
-    direct = payload.get("reason_code")
-    if direct is not None:
-        codes.add(str(direct))
-
+    response_payload = payload.get("response_payload")
+    if isinstance(response_payload, dict):
+        reasons = response_payload.get("reasons")
+        if isinstance(reasons, list):
+            for item in reasons:
+                if isinstance(item, dict) and "code" in item and item["code"] is not None:
+                    codes.add(str(item["code"]))
     return codes
 
 
@@ -211,8 +210,8 @@ def _normalize_expected_controls(expected_controls: list[dict[str, Any]]) -> lis
 
             filt = entry.get("filter") if isinstance(entry.get("filter"), dict) else None
             reason_code = None
-            if filt is not None and "reason_code" in filt and filt["reason_code"] is not None:
-                reason_code = str(filt["reason_code"])
+            if filt and (filt.get("reason_code") or "").strip():
+                reason_code = filt["reason_code"].strip()
 
             required_defs.append(
                 RequiredAuditEvidence(
@@ -276,19 +275,51 @@ def _get_control_csv_paths(
 
 
 # ---------------------------------------------------------------------------
-# Validators
+# Per-control validators
 # ---------------------------------------------------------------------------
 
 def _run_val001(ctx: ValidationContext) -> list[dict[str, Any]]:
-    """VAL001: evidence CSV must be present."""
-    if not ctx.csv_paths:
-        return [_make_finding(
+    """VAL001: per-control completeness check.
+
+    Verifies:
+    1. Control has required evidence definitions.
+    2. Required CSV filenames are present in the resolved csv_paths.
+    3. Evidence pack item rows exist for the control.
+    """
+    findings: list[dict[str, Any]] = []
+
+    if not ctx.required_defs:
+        findings.append(_make_finding(
             "VAL001", "ERROR",
-            f"No evidence CSV found for control {ctx.control_id}.",
+            f"No required evidence definitions for control {ctx.control_id}.",
             ctx.control_id,
-            halt=True,
-        )]
-    return []
+        ))
+        return findings
+
+    found_basenames = {_basename(p).lower() for p in ctx.csv_paths}
+    missing_csvs = [
+        req.filename for req in ctx.required_defs
+        if _expected_csv_name(req.filename) not in found_basenames
+    ]
+    if missing_csvs:
+        findings.append(_make_finding(
+            "VAL001", "ERROR",
+            (
+                f"Evidence pack incomplete for control {ctx.control_id}: "
+                f"missing required CSVs: {', '.join(missing_csvs)}"
+            ),
+            ctx.control_id,
+        ))
+        return findings
+
+    if not ctx.item_ids:
+        findings.append(_make_finding(
+            "VAL001", "ERROR",
+            f"No evidence pack items found for control {ctx.control_id}.",
+            ctx.control_id,
+        ))
+
+    return findings
 
 
 def _run_val002(ctx: ValidationContext) -> list[dict[str, Any]]:
@@ -297,21 +328,57 @@ def _run_val002(ctx: ValidationContext) -> list[dict[str, Any]]:
 
 
 def _run_val003(ctx: ValidationContext) -> list[dict[str, Any]]:
-    """VAL003: expected audit event patterns must be present."""
-    findings = []
+    """VAL003: evidence items must be valid audit events.
+
+    Checks two things:
+    1. Each CSV contains the required audit-event columns (timestamp, event_type).
+    2. Parsed events match the required event-type patterns from the control definitions.
+    """
+    findings: list[dict[str, Any]] = []
+
+    # --- Column completeness check ---
+    _AUDIT_EVENT_COLUMNS = {
+        "event_id", "event_type", "event_version", "tenant_id", "timestamp",
+        "actor_id", "actor_roles", "resource_type", "resource_id", "action",
+        "payload", "trace_id", "request_id", "service", "region",
+        "previous_event_hash", "signature",
+    }
+    for csv_path in ctx.csv_paths:
+        csv_bytes, _ = ctx.csv_cache.get(csv_path, (b"", []))
+        if not csv_bytes:
+            continue
+        text = csv_bytes.decode("utf-8", errors="replace")
+        reader = csv.DictReader(io.StringIO(text))
+        if reader.fieldnames is not None:
+            headers = {h.strip().lower() for h in reader.fieldnames}
+            missing_cols = _AUDIT_EVENT_COLUMNS - headers
+            if missing_cols:
+                findings.append(_make_finding(
+                    "VAL003", "ERROR",
+                    (
+                        f"CSV '{_basename(csv_path)}' is missing required "
+                        f"audit event columns: {', '.join(sorted(missing_cols))}"
+                    ),
+                    ctx.control_id,
+                ))
+
+    # --- Event-type + reason_code pattern matching (per-file) ---
     for req in ctx.required_defs:
+        target_csv_name = _expected_csv_name(req.filename)
+        target_events: list[dict[str, Any]] = []
+        for csv_path, csv_events in ctx.events_by_csv.items():
+            if _basename(csv_path).lower() == target_csv_name:
+                target_events.extend(csv_events)
         matched = any(
-            fnmatch.fnmatchcase(event_type, req.pattern) and (
-                req.reason_code is None
-                or any(req.reason_code in ev.get("reason_codes", set()) for ev in ev_list)
-            )
-            for event_type, ev_list in ctx.events_by_type.items()
+            fnmatch.fnmatchcase(ev["event_type"], req.pattern)
+            and (not req.reason_code or req.reason_code in ev.get("reason_codes", []))
+            for ev in target_events
         )
         if not matched:
             findings.append(_make_finding(
                 "VAL003", "ERROR",
                 (
-                    f"No audit events matched pattern '{req.pattern}'"
+                    f"No audit events matched pattern '{req.pattern}' in '{req.filename}'"
                     + (f" with reason_code '{req.reason_code}'" if req.reason_code else "")
                 ),
                 ctx.control_id,
@@ -357,7 +424,7 @@ def _run_val005(ctx: ValidationContext) -> list[dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
-# Registry + runner
+# Evidence item validators (per-control)
 # ---------------------------------------------------------------------------
 
 VALIDATOR_REGISTRY: OrderedDict[str, Callable[[ValidationContext], list[dict[str, Any]]]] = OrderedDict([
@@ -370,13 +437,12 @@ VALIDATOR_REGISTRY: OrderedDict[str, Callable[[ValidationContext], list[dict[str
 
 
 def _run_validators(ctx: ValidationContext) -> list[dict[str, Any]]:
-    """Run every registered validator in order; stop if any finding has halt=True."""
+    """Run every registered validator in order, short-circuiting on VAL001 errors."""
     all_findings: list[dict[str, Any]] = []
     for rule_id, validator in VALIDATOR_REGISTRY.items():
         findings = validator(ctx)
         all_findings.extend(findings)
-        if any(f.get("halt") for f in findings):
-            logger.debug("Halting validation at %s for control %s", rule_id, ctx.control_id)
+        if rule_id == "VAL001" and findings:
             break
     return all_findings
 
@@ -395,7 +461,7 @@ def _derive_item_status(findings: list[dict[str, Any]], csv_errors: list[str] = 
 
     if any(f["rule_id"] == "VAL001" for f in findings):
         item_status = "missing"
-    elif errors:
+    elif errors or csv_errors:
         item_status = "insufficient"
     else:
         item_status = "validated"
@@ -418,8 +484,9 @@ def _derive_item_status(findings: list[dict[str, Any]], csv_errors: list[str] = 
 
 
 def _build_validation_details(pack_findings: list[dict[str, Any]]) -> dict[str, Any]:
-    """Summarize validator outcomes from registered rules and emitted findings."""
-    rule_status_by_id = {rule_id: "passed" for rule_id in VALIDATOR_REGISTRY}
+    """Summarize validator outcomes from pack-level and evidence-item validators."""
+    all_rule_ids = list(VALIDATOR_REGISTRY.keys())
+    rule_status_by_id = {rule_id: "passed" for rule_id in all_rule_ids}
 
     for finding in pack_findings:
         rule_id = finding.get("rule_id")
@@ -435,9 +502,10 @@ def _build_validation_details(pack_findings: list[dict[str, Any]]) -> dict[str, 
             rule_status_by_id[rule_id] = "warning"
 
     return {
-        "rules_evaluated": len(VALIDATOR_REGISTRY),
+        "rules_evaluated": len(all_rule_ids),
         "rules_passed": sum(1 for status in rule_status_by_id.values() if status == "passed"),
         "rules_warning": sum(1 for status in rule_status_by_id.values() if status == "warning"),
+        "rules_failed": sum(1 for status in rule_status_by_id.values() if status == "failed"),
         "findings": pack_findings,
     }
 
@@ -461,7 +529,7 @@ async def _read_csv_from_zip(
         return b"", [f"{csv_path}: file not found in ZIP"]
     except Exception as exc:
         logger.exception("Failed to read CSV from ZIP: pack_id=%s path=%s error=%s", pack_id, csv_path, exc)
-        return b"", [f"{csv_path}: failed to read ({exc})"]
+        return b"", [f"Failed to read {csv_path} from ZIP"]
 
 
 async def _prefetch_csv_cache(
@@ -494,7 +562,7 @@ async def _prefetch_csv_cache(
     for path, result in zip(ordered_paths, results):
         if isinstance(result, Exception):
             logger.exception("CSV prefetch task failed: pack_id=%s path=%s error=%s", pack_id, path, result)
-            cache[path] = (b"", [f"{path}: read failed ({result})"])
+            cache[path] = (b"", [f"{path}: read failed"])
         else:
             cache[path] = result
     return cache
@@ -549,8 +617,8 @@ async def _load_evidence_pack_items(
     db: DatabaseService,
     pack_id: str,
     normalized_control_ids: list[str],
-) -> dict[str, uuid.UUID]:
-    """Load existing evidence pack items."""
+) -> dict[str, list[uuid.UUID]]:
+    """Load existing evidence pack items, returning all item_ids per control."""
     logger.info("Loading evidence_pack_items: pack_id=%s controls=%d", pack_id, len(normalized_control_ids))
     existing_item_rows = await db.find(
         table="evidence_pack_items",
@@ -560,18 +628,12 @@ async def _load_evidence_pack_items(
             {"field": "control_id", "operator": "in", "value": normalized_control_ids},
         ],
     )
-    item_id_by_control = {
-        r["control_id"]: r["item_id"]
-        for r in existing_item_rows
-        if "control_id" in r and "item_id" in r
-    }
+    item_ids_by_control: dict[str, list[uuid.UUID]] = defaultdict(list)
+    for r in existing_item_rows:
+        if "control_id" in r and "item_id" in r:
+            item_ids_by_control[r["control_id"]].append(r["item_id"])
 
-    missing_items = [cid for cid in normalized_control_ids if cid not in item_id_by_control]
-    if missing_items:
-        logger.error("Missing evidence_pack_items rows: pack_id=%s missing_controls=%s", pack_id, missing_items)
-        raise ValueError(f"Missing evidence_pack_items rows for controls: {missing_items}")
-    logger.info("Loaded evidence_pack_items: pack_id=%s items=%d", pack_id, len(item_id_by_control))
-    return item_id_by_control
+    return dict(item_ids_by_control)
 
 
 # ---------------------------------------------------------------------------
@@ -580,36 +642,34 @@ async def _load_evidence_pack_items(
 
 async def _validate_single_control(
     expected: ExpectedControlEvidence,
-    item_id_by_control: dict[str, uuid.UUID],
-    title_by_control_id: dict[str, str],
-    zip_entries: list[str],
+    item_ids: list[uuid.UUID],
+    control_title: str,
+    csv_paths: list[str],
     csv_cache: dict[str, tuple[bytes, list[str]]],
     time_start: datetime,
     time_end: datetime,
+    strict_mode: bool = False,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Validate a single control by running the full validator registry."""
     control_id = expected.control_id
-    item_id = item_id_by_control[control_id]
-    control_title = title_by_control_id.get(control_id, control_id)
-    logger.info("Validating control: control_id=%s item_id=%s", control_id, item_id)
+    logger.info("Validating control: control_id=%s item_ids=%s", control_id, item_ids)
 
     required_defs = expected.required_audit_evidence
-    csv_paths = _get_control_csv_paths(
-        control_id,
-        zip_entries,
-        required_defs,
-    )
 
     # Parse all CSVs upfront so every validator shares the same event list.
     events: list[dict[str, Any]] = []
+    events_by_csv: dict[str, list[dict[str, Any]]] = {}
     csv_errors: list[str] = []
     for csv_path in csv_paths:
         csv_bytes, read_errors = csv_cache.get(csv_path, (b"", [f"{csv_path}: not in cache"]))
         csv_errors.extend(read_errors)
+        per_file_events: list[dict[str, Any]] = []
         if csv_bytes:
             parsed, parse_errors = _parse_csv_events(csv_bytes)
-            events.extend(parsed)
+            per_file_events.extend(parsed)
             csv_errors.extend(parse_errors)
+        events_by_csv[csv_path] = per_file_events
+        events.extend(per_file_events)
 
     events_by_type: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for ev in events:
@@ -617,10 +677,12 @@ async def _validate_single_control(
 
     ctx = ValidationContext(
         control_id=control_id,
+        item_ids=item_ids,
         csv_paths=csv_paths,
         csv_cache=csv_cache,
         events=events,
         events_by_type=dict(events_by_type),
+        events_by_csv=events_by_csv,
         timestamps=sorted(ev["timestamp"] for ev in events),
         required_defs=required_defs,
         time_start=time_start,
@@ -629,15 +691,14 @@ async def _validate_single_control(
     )
 
     raw_findings = _run_validators(ctx)
+    raw_findings = _apply_strict_mode(raw_findings, strict_mode=strict_mode)
     item_status, validation_notes = _derive_item_status(raw_findings, csv_errors=csv_errors)
 
-
-    # Strip halt field before returning findings outward.
-    findings = _strip_internal_fields(raw_findings)
+    findings = raw_findings
 
     return (
         {
-            "item_id": item_id,
+            "item_ids": item_ids,
             "control_id": control_id,
             "control_title": control_title,
             "item_status": item_status,
@@ -661,28 +722,30 @@ async def _validate_single_control(
 async def _persist_control_results(
     db: DatabaseService, control_results: list[dict[str, Any]]
 ) -> None:
-    """Persist control validation results."""
+    """Persist control validation results to all evidence_pack_items per control."""
     logger.info("Persisting control validation results: controls=%d", len(control_results))
     for r in control_results:
-        logger.debug(
-            "Updating evidence_pack_item: item_id=%s control_id=%s status=%s audit_event_count=%s",
-            r["item_id"], r["control_id"], r["item_status"], r.get("audit_event_count", 0),
-        )
-        await db.update(
-            table="evidence_pack_items",
-            primary_key={"item_id": r["item_id"]},
-            updates={
-                "item_status": r["item_status"],
-                "audit_event_count": int(r.get("audit_event_count", 0) or 0),
-                "sample_events": r.get("events_sample") or [],
-                "validation_notes": r.get("validation_notes"),
-            },
-        )
+        item_ids = r.get("item_ids", [])
+        for item_id in item_ids:
+            logger.debug(
+                "Updating evidence_pack_item: item_id=%s control_id=%s status=%s audit_event_count=%s",
+                item_id, r["control_id"], r["item_status"], r.get("audit_event_count", 0),
+            )
+            await db.update(
+                table="evidence_pack_items",
+                primary_key={"item_id": item_id},
+                updates={
+                    "item_status": r["item_status"],
+                    "audit_event_count": int(r.get("audit_event_count", 0) or 0),
+                    "sample_events": r.get("events_sample") or [],
+                    "validation_notes": r.get("validation_notes"),
+                },
+            )
 
 
 async def _persist_pack_status(
     db: DatabaseService,
-    pack_id: str,
+    pack_id: uuid.UUID | str,
     status_response: str,
     validation_status: str,
     control_results: list[dict[str, Any]],
@@ -711,18 +774,18 @@ async def _persist_pack_status(
 
 
 # ---------------------------------------------------------------------------
-# Pack-level status derivation
+# Pack-level validation derivation
 # ---------------------------------------------------------------------------
 
-def _derive_pack_status(pack_failed: bool, pack_incomplete: bool, pack_warnings_only: bool) -> tuple[str, str]:
-    """Derive pack status from validation flags."""
+def _derive_validation_status(pack_failed: bool, pack_incomplete: bool, pack_warnings_only: bool) -> str:
+    """Derive the pack validation outcome from aggregated control flags."""
     if pack_failed:
-        return "failed", "failed"
+        return "failed"
     if pack_incomplete:
-        return "incomplete", "incomplete"
+        return "incomplete"
     if pack_warnings_only:
-        return "complete_with_warnings", "validated"
-    return "complete", "validated"
+        return "complete_with_warnings"
+    return "complete"
 
 
 # ---------------------------------------------------------------------------
@@ -756,24 +819,30 @@ def _build_response(
     )
     controls_incomplete = sum(
         1 for r in control_results
-        if r["item_status"] in ("insufficient", "missing")
+        if r["item_status"] == "missing"
+    )
+    controls_failed = sum(
+        1 for r in control_results
+        if r["item_status"] == "insufficient"
     )
 
     evidence_items = [
         {
-            "item_id": r["item_id"],
+            "item_id": item_id,
             "control_id": r["control_id"],
             "control_title": r["control_title"],
-            "status": _ITEM_STATUS_TO_RESPONSE.get(r["item_status"], r["item_status"]),
+            "status": r["item_status"],
             "test_results": [],
         }
         for r in control_results
+        for item_id in r.get("item_ids", [])
     ]
 
     summary = {
         "total_controls": total_controls,
         "controls_complete": controls_complete,
         "controls_warning": controls_warning,
+        "controls_failed": controls_failed,
         "controls_incomplete": controls_incomplete,
     }
 
@@ -803,9 +872,10 @@ async def evidencePackValidationService(
     pack: EvidencePack,
     storage: S3StorageAdapter,
     db: DatabaseService,
+    strict_mode: bool = False,
 ) -> dict[str, Any]:
     """Validate an evidence pack ZIP and persist per-control validation results."""
-    pack_id = str(pack.pack_id)
+    pack_id = pack.pack_id
     logger.info("Starting evidence pack validation: pack_id=%s tenant_id=%s", pack_id, pack.tenant_id)
     if not hasattr(storage, "listFilesInZip") or not hasattr(storage, "zipDownloadStreaming"):
         logger.error("Storage adapter missing required methods for pack_id=%s", pack_id)
@@ -819,7 +889,7 @@ async def evidencePackValidationService(
     # Load controls and items
     normalized_controls, title_by_control_id = await _load_controls_and_definitions(db, pack.control_set)
     normalized_control_ids = [c.control_id for c in normalized_controls]
-    item_id_by_control = await _load_evidence_pack_items(db, pack_id, normalized_control_ids)
+    item_ids_by_control = await _load_evidence_pack_items(db, pack_id, normalized_control_ids)
 
     # Get ZIP contents
     loop = asyncio.get_running_loop()
@@ -832,17 +902,17 @@ async def evidencePackValidationService(
         logger.error("listFilesInZip returned invalid type: pack_id=%s type=%s", pack_id, type(zip_entries).__name__)
         raise TypeError("storage.listFilesInZip(pack_id) must return a list of zip entry paths.")
 
-    # Collect all CSV paths then download them concurrently
+    # Build the control-to-CSV map once to eliminate repeated ZIP scans.
+    csv_paths_by_control: dict[str, list[str]] = {}
     all_relevant_paths: set[str] = set()
     for expected in normalized_controls:
-        required_defs = expected.required_audit_evidence
-        all_relevant_paths.update(
-            _get_control_csv_paths(
-                expected.control_id,
-                zip_entries,
-                required_defs,
-            )
+        paths = _get_control_csv_paths(
+            expected.control_id,
+            zip_entries,
+            expected.required_audit_evidence,
         )
+        csv_paths_by_control[expected.control_id] = paths
+        all_relevant_paths.update(paths)
 
     csv_cache = await _prefetch_csv_cache(storage, pack_id, all_relevant_paths)
 
@@ -853,14 +923,19 @@ async def evidencePackValidationService(
     pack_has_warning = False
 
     for expected in normalized_controls:
+        control_id = expected.control_id
+        item_ids = item_ids_by_control.get(control_id, [])
+        control_title = title_by_control_id.get(control_id, control_id)
+
         control_result, findings = await _validate_single_control(
             expected=expected,
-            item_id_by_control=item_id_by_control,
-            title_by_control_id=title_by_control_id,
-            zip_entries=zip_entries,
+            item_ids=item_ids,
+            control_title=control_title,
+            csv_paths=csv_paths_by_control.get(control_id, []),
             csv_cache=csv_cache,
             time_start=time_start,
             time_end=time_end,
+            strict_mode=strict_mode,
         )
         control_results.append(control_result)
         pack_findings.extend(findings)
@@ -870,7 +945,7 @@ async def evidencePackValidationService(
             pack_incomplete = True
         elif item_status == "insufficient":
             pack_failed = True
-        
+
         if control_result.get("has_warning"):
             pack_has_warning = True
 
@@ -880,19 +955,14 @@ async def evidencePackValidationService(
         and not pack_incomplete
         and pack_has_warning
     )
-    validation_status, status_response = _derive_pack_status(pack_failed, pack_incomplete, pack_warnings_only)
+    validation_status = _derive_validation_status(pack_failed, pack_incomplete, pack_warnings_only)
+    status_response = validation_status if validation_status in {"failed", "incomplete"} else "validated"
     validation_details = _build_validation_details(pack_findings)
 
     artifact_ref = (
         {"artifact_uri": storage.get_s3_url(pack_id), "created_at": now.isoformat()}
         if hasattr(storage, "get_s3_url")
         else None
-    )
-    logger.info(
-        "Pack validation outcome: pack_id=%s status=%s validation_status=%s "
-        "failed=%s incomplete=%s warnings_only=%s findings=%d",
-        pack_id, status_response, validation_status,
-        pack_failed, pack_incomplete, pack_warnings_only, len(pack_findings),
     )
 
     # Persist
