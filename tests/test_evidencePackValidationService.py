@@ -89,7 +89,7 @@ def test__apply_strict_mode_promotes_warning_findings_to_errors():
     assert promoted[1]["severity"] == "ERROR"
 
 
-def test__parse_csv_events_legacy_single_quoted_payload_returns_events_without_errors():
+def test__parse_csv_events_valid_rows_returns_events_without_errors():
     csv_bytes = (
         "timestamp,event_type\n"
         + _iso_csv_line("2026-01-01T00:00:00Z", "auth.denied")

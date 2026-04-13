@@ -234,7 +234,6 @@ class EvidencePackValidationResponse(BaseModel):
 
 
 class GenerateEvidencePackOptions(BaseModel):
-    """Optional generation flags for POST /v1/evidence-packs:generate."""
 
     model_config = ConfigDict(extra="forbid")
 
