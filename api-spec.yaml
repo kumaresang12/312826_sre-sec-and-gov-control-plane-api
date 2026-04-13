@@ -766,6 +766,168 @@ paths:
                 message: "Controls database not configured"
                 timestamp: 1768905388315571000
 
+  /v1/evidence-packs/{pack_id}:export:
+    get:
+      tags:
+        - Evidence
+      summary: Export evidence pack
+      description: |
+        Assembles and returns a fully populated evidence pack for the given `pack_id`.
+
+        The response includes:
+        - Pack metadata (status, control set, time window)
+        - Summary counters (total controls, complete, warning, incomplete)
+        - Per-control evidence items with audit event summaries
+        - A presigned S3 download URL valid for a short period
+
+        **Response Codes:**
+        - `200 OK`: Pack assembled and returned successfully
+        - `400 Bad Request`: Invalid `pack_id` format or evidence pack not found
+        - `401 Unauthorized`: Missing or invalid JWT token
+        - `500 Internal Server Error`: Unexpected server-side failure
+
+        **Required Roles:** Any authenticated role with access to the tenant's evidence
+      operationId: exportEvidencePack
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID for correlating requests across services
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        - name: pack_id
+          in: path
+          description: Evidence pack UUID
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "aaea25d1-77c5-4d7a-9d8d-01e198131529"
+      responses:
+        '200':
+          description: Evidence pack exported successfully
+          headers:
+            x-trace-id:
+              description: Echo of the request trace ID
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              description: Echo of the request ID
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidencePackExportResponse'
+              example:
+                pack_id: "770e8400-e29b-41d4-a716-446655440002"
+                tenant_id: "tenant-123"
+                control_set: "SOC2"
+                time_window:
+                  start: "2025-01-01T00:00:00Z"
+                  end: "2025-03-31T23:59:59Z"
+                status: "complete_with_warnings"
+                requested_by: "sec-admin-uuid-xyz"
+                requested_at: "2025-04-01T10:00:00Z"
+                completed_at: "2025-04-01T10:02:15Z"
+                summary:
+                  total_controls: 12
+                  controls_complete: 10
+                  controls_warning: 2
+                  controls_incomplete: 0
+                validation_status: "complete_with_warnings"
+                validation_details:
+                  rules_evaluated: 5
+                  rules_passed: 4
+                  rules_warning: 1
+                  findings:
+                    - rule_id: "VAL-004"
+                      severity: "WARNING"
+                      message: "Gap of 36 hours detected in audit events for control RES-01 between 2025-02-14T00:00:00Z and 2025-02-15T12:00:00Z"
+                      control_id: "RES-01"
+                evidence_items:
+                  - item_id: "item-uuid-1"
+                    control_id: "AC-01"
+                    status: "complete"
+                    test_results: []
+                    audit_events_summary:
+                      pattern: "policy.decision.made"
+                      total_count: 145023
+                      filter:
+                        decision: "deny"
+                        reason_code: "API_ACCESS_DENIED"
+                artifact_ref:
+                  artifact_uri: "s3://evidence-packs/tenant-123/SOC2/2025-Q1/770e8400.json"
+                  created_at: "2025-04-01T10:00:00Z"
+                export_uri: "https://local-riai-secgov-audit-files.s3.amazonaws.com/evidence-pack-6b1670b3-a755-4fa6-8fcd-e7e9822222e4.zip...."
+
+        '400':
+          description: Bad request — invalid `pack_id` format or pack not found
+          headers:
+            x-trace-id:
+              description: Echo of the request trace ID
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              description: Echo of the request ID
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidPackId:
+                  summary: Invalid pack_id (not a UUID)
+                  value:
+                    error: "BAD_REQUEST"
+                    message: "Invalid pack_id 'not-a-uuid': must be a valid UUID"
+                    timestamp: 1744102800000000000
+                packNotFound:
+                  summary: Evidence pack not found
+                  value:
+                    error: "BAD_REQUEST"
+                    message: "Evidence pack 'aaea25d1-77c5-4d7a-9d8d-01e198131529' not found"
+                    timestamp: 1744102800000000000
+
+        '401':
+          description: Unauthorized — missing or invalid JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "UNAUTHORIZED"
+                message: "Invalid token"
+                timestamp: 1744102800000000000
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "INTERNAL_SERVER_ERROR"
+                message: "An unexpected server error occurred during evidence processing"
+                timestamp: 1744102800000000000
+
   /v1/evidence-packs/{pack_id}:validate:
     post:
       tags:
@@ -864,7 +1026,7 @@ paths:
                 message: "Invalid pack_id 'not-a-uuid': must be a valid UUID"
                 timestamp: 1768905388315571000
         '401':
-          description: Unauthorized - missing or invalid JWT token
+          description: Unauthorized - invalid or expired JWT token
           headers:
             x-trace-id:
               description: Distributed tracing ID echoed from the request
@@ -878,6 +1040,29 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "UNAUTHORIZED"
+                message: "Invalid or expired JWT token"
+                timestamp: 1768905388315571000
+        '403':
+          description: Forbidden - missing Authorization header or bearer credentials rejected before token verification
+          headers:
+            x-trace-id:
+              description: Distributed tracing ID echoed from the request
+              schema:
+                type: string
+            x-request-id:
+              description: Request ID echoed from the request
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "FORBIDDEN"
+                message: "Not authenticated"
+                timestamp: 1768905388315571000
         '404':
           description: Evidence pack not found
           headers:
@@ -1560,6 +1745,203 @@ components:
             $ref: '#/components/schemas/ControlDefinition'
         pagination:
           $ref: '#/components/schemas/Pagination'
+
+    EvidencePackTimeWindow:
+      type: object
+      required:
+        - start
+        - end
+      properties:
+        start:
+          type: string
+          format: date-time
+          description: Start of the evidence collection window (ISO-8601)
+          example: "2025-01-01T00:00:00Z"
+        end:
+          type: string
+          format: date-time
+          description: End of the evidence collection window (ISO-8601)
+          example: "2025-03-31T23:59:59Z"
+
+    EvidencePackSummary:
+      type: object
+      required:
+        - total_controls
+        - controls_complete
+        - controls_warning
+        - controls_incomplete
+      properties:
+        total_controls:
+          type: integer
+          minimum: 0
+          description: Total number of controls evaluated in the pack
+          example: 12
+        controls_complete:
+          type: integer
+          minimum: 0
+          description: Controls with all required evidence collected
+          example: 10
+        controls_warning:
+          type: integer
+          minimum: 0
+          description: Controls with WARNING-severity findings in validation
+          example: 2
+        controls_incomplete:
+          type: integer
+          minimum: 0
+          description: Controls missing required evidence
+          example: 0
+
+    AuditEventsSummary:
+      type: object
+      properties:
+        pattern:
+          type: string
+          nullable: true
+          description: Pattern used to match audit events
+          example: "policy.decision.made"
+        total_count:
+          type: integer
+          minimum: 0
+          description: Number of audit events matched for this control
+          example: 145023
+        filter:
+          type: object
+          additionalProperties:
+            type: string
+          description: Key-value filters applied to audit event query
+          example:
+            decision: "deny"
+            reason_code: "API_ACCESS_DENIED"
+
+    EvidenceItemExport:
+      type: object
+      required:
+        - item_id
+        - control_id
+        - status
+        - audit_events_summary
+      properties:
+        item_id:
+          type: string
+          description: Unique identifier of the evidence pack item
+          example: "item-uuid-1"
+        control_id:
+          type: string
+          description: Control this evidence item satisfies
+          example: "AC-01"
+        status:
+          type: string
+          description: Fulfilment status for this evidence item
+          example: "complete"
+        test_results:
+          type: array
+          description: "Test result references for this control item. Reserved for future use — not populated in phase 1."
+          items:
+            type: object
+            additionalProperties: true
+          example: []
+        audit_events_summary:
+          $ref: '#/components/schemas/AuditEventsSummary'
+
+    ArtifactRef:
+      type: object
+      description: Reference to the stored evidence pack artifact
+      properties:
+        artifact_uri:
+          type: string
+          description: S3 URI of the evidence pack artifact
+          example: "s3://evidence-packs/tenant-123/SOC2/2025-Q1/770e8400.json"
+        artifact_checksum:
+          type: string
+          nullable: true
+          description: "Checksum of the artifact file. Reserved for future use — not populated in phase 1."
+          example: "sha256:a1b2c3d4e5f6..."
+        artifact_size_bytes:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: "Size of the artifact in bytes. Reserved for future use — not populated in phase 1."
+          example: 2457600
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Timestamp when the artifact was created (ISO-8601)
+          example: "2025-04-01T10:00:00Z"
+
+    EvidencePackExportResponse:
+      type: object
+      required:
+        - pack_id
+        - tenant_id
+        - control_set
+        - time_window
+        - status
+        - requested_by
+        - requested_at
+        - completed_at
+        - summary
+        - validation_status
+        - validation_details
+        - evidence_items
+        - artifact_ref
+        - export_uri
+      properties:
+        pack_id:
+          type: string
+          format: uuid
+          description: Unique identifier of the evidence pack
+          example: "770e8400-e29b-41d4-a716-446655440002"
+        tenant_id:
+          type: string
+          description: Tenant that owns this evidence pack
+          example: "tenant-123"
+        control_set:
+          type: string
+          description: Compliance control set covered by this pack (e.g. SOC2)
+          example: "SOC2"
+        time_window:
+          $ref: '#/components/schemas/EvidencePackTimeWindow'
+        status:
+          type: string
+          description: Overall pack status
+          example: "complete_with_warnings"
+        requested_by:
+          type: string
+          description: Username or UUID of the requester (from JWT preferred_username or sub)
+          example: "sec-admin-uuid-xyz"
+        requested_at:
+          type: string
+          format: date-time
+          description: Timestamp when the export was requested (ISO-8601)
+          example: "2025-04-01T10:00:00Z"
+        completed_at:
+          type: string
+          format: date-time
+          description: Timestamp when the export assembly completed (ISO-8601)
+          example: "2025-04-01T10:02:15Z"
+        summary:
+          $ref: '#/components/schemas/EvidencePackSummary'
+        validation_status:
+          type: string
+          description: Outcome of pack validation
+          example: "complete_with_warnings"
+        validation_details:
+          type: object
+          additionalProperties: true
+          description: Raw validation details from the pack record
+        evidence_items:
+          type: array
+          description: Per-control evidence items included in this pack
+          items:
+            $ref: '#/components/schemas/EvidenceItemExport'
+        artifact_ref:
+          $ref: '#/components/schemas/ArtifactRef'
+        export_uri:
+          type: string
+          description: Presigned S3 URL to download the evidence pack archive
+          example: "https://local-riai-secgov-audit-files.s3.amazonaws.com/evidence-pack-6b1670b3-a755-4fa6-8fcd-e7e9822222e4.zip"
 
   examples:
     JWTTokenExample:

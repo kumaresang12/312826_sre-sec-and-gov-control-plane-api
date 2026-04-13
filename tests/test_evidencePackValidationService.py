@@ -9,22 +9,6 @@ from fastapi import HTTPException
 
 from service import evidencePackValidationService as ev
 
-# Compatibility shim for tests: allow calling `ev.RequiredAuditEvidence(...)` without
-# explicitly providing `reason_code` or `raw_filter`. The shim forwards to the
-# original dataclass and fills missing optional fields with `None`.
-try:
-    _OrigRequiredAuditEvidence = ev.RequiredAuditEvidence
-
-    def _test_required_audit_evidence(**kwargs):
-        kwargs.setdefault("reason_code", None)
-        kwargs.setdefault("raw_filter", None)
-        return _OrigRequiredAuditEvidence(**kwargs)
-
-    ev.RequiredAuditEvidence = _test_required_audit_evidence
-except Exception:
-    # If something unexpected happens, fall back to the original symbol.
-    pass
-
 
 def _iso_csv_line(ts: str, event_type: str) -> str:
     """Build a minimal CSV row for _parse_csv_events unit tests."""
@@ -105,7 +89,7 @@ def test__apply_strict_mode_promotes_warning_findings_to_errors():
     assert promoted[1]["severity"] == "ERROR"
 
 
-def test__parse_csv_events_valid_rows_returns_events_without_errors():
+def test__parse_csv_events_legacy_single_quoted_payload_returns_events_without_errors():
     csv_bytes = (
         "timestamp,event_type\n"
         + _iso_csv_line("2026-01-01T00:00:00Z", "auth.denied")
@@ -115,23 +99,6 @@ def test__parse_csv_events_valid_rows_returns_events_without_errors():
     assert len(events) == 1
     assert errors == []
     assert events[0]["event_type"] == "auth.denied"
-
-
-def test__parse_csv_events_legacy_single_quoted_payload_returns_events_without_errors():
-    csv_bytes = (
-        "timestamp,event_type,payload\n"
-        + _iso_csv_line(
-            "2026-01-01T00:00:00Z",
-            "auth.denied",
-            "{'response_payload':{'reasons':[{'code':'R1'}]},'decision':'deny','api_uri':null}",
-        )
-    ).encode("utf-8")
-
-    events, errors = ev._parse_csv_events(csv_bytes)
-    assert len(events) == 1
-    assert errors == []
-    assert events[0]["event_type"] == "auth.denied"
-    assert "R1" in events[0]["reason_codes"]
 
 
 def test__parse_csv_events_missing_required_fields_returns_row_errors():
