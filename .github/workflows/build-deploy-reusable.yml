@@ -220,7 +220,7 @@ jobs:
   # ECR repository creation is handled by py-k8s-build-deploy.yml internally.
   # ============================================
   build-audit-consumer-domain-event-router:
-    name: Build & Deploy — Domain Event Router
+    name: Build — Domain Event Router
     uses: Accenture-NEU/312826_ci-cd/.github/workflows/py-k8s-build-deploy.yml@dev
     with:
       working-directory: .
@@ -234,22 +234,18 @@ jobs:
       dockerfile: docker/audit-consumer-domain-event-router/Dockerfile
       docker-context: '.'
       image-tag: ${{ github.sha }}
-      deploy: ${{ inputs.deploy }}
-      k8s-namespace: 'audit-consumer-domain-event-router'
-      k8s-manifests-path: k8s/audit-consumer-domain-event-router
-      k8s-deployment-name: audit-consumer-domain-event-router
-      image-placeholder: audit-consumer-domain-event-router
-      use-kustomize: true
-      dry-run: ${{ inputs.dry-run }}
+      deploy: false
     # secrets: inherit
 
   # ============================================
-  # JOB: BUILD & DEPLOY — Audit Consumer To Audit Events
+  # JOB: BUILD — Audit Consumer To Audit Events
   # ============================================
   # Headless Kafka consumer that persists audit events.
+  # Build-only (no K8s deployment) — liveness relies on process status.
+  # ECR repository creation is handled by py-k8s-build-deploy.yml internally.
   # ============================================
   build-audit-consumer-to-audit-events:
-    name: Build & Deploy — Audit Events Persister
+    name: Build — Audit Events Persister
     uses: Accenture-NEU/312826_ci-cd/.github/workflows/py-k8s-build-deploy.yml@dev
     with:
       working-directory: .
@@ -263,22 +259,18 @@ jobs:
       dockerfile: docker/audit-consumer-to-audit-events/Dockerfile
       docker-context: '.'
       image-tag: ${{ github.sha }}
-      deploy: ${{ inputs.deploy }}
-      k8s-namespace: 'audit-consumer-to-audit-events'
-      k8s-manifests-path: k8s/audit-consumer-to-audit-events
-      k8s-deployment-name: audit-consumer-to-audit-events
-      image-placeholder: audit-consumer-to-audit-events
-      use-kustomize: true
-      dry-run: ${{ inputs.dry-run }}
+      deploy: false
     # secrets: inherit
 
   # ============================================
-  # JOB: BUILD & DEPLOY — Audit Consumer To Decision Audit Events
+  # JOB: BUILD — Audit Consumer To Decision Audit Events
   # ============================================
   # Headless Kafka consumer that persists decision audit events.
+  # Build-only (no K8s deployment) — liveness relies on process status.
+  # ECR repository creation is handled by py-k8s-build-deploy.yml internally.
   # ============================================
   build-audit-consumer-to-decision-audit-events:
-    name: Build & Deploy — Decision Audit Events Persister
+    name: Build — Decision Audit Events Persister
     uses: Accenture-NEU/312826_ci-cd/.github/workflows/py-k8s-build-deploy.yml@dev
     with:
       working-directory: .
@@ -292,11 +284,5 @@ jobs:
       dockerfile: docker/audit-consumer-to-decision-audit-events/Dockerfile
       docker-context: '.'
       image-tag: ${{ github.sha }}
-      deploy: ${{ inputs.deploy }}
-      k8s-namespace: 'audit-consumer-to-decision-audit-events'
-      k8s-manifests-path: k8s/audit-consumer-to-decision-audit-events
-      k8s-deployment-name: audit-consumer-to-decision-audit-events
-      image-placeholder: audit-consumer-to-decision-audit-events
-      use-kustomize: true
-      dry-run: ${{ inputs.dry-run }}
+      deploy: false
     # secrets: inherit
