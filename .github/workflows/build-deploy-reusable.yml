@@ -222,7 +222,6 @@ jobs:
   # ============================================
   build-audit-consumer-domain-event-router:
     name: Build — Domain Event Router
-    needs: build-and-deploy
     uses: Accenture-NEU/312826_ci-cd/.github/workflows/py-k8s-build-deploy.yml@dev
     with:
       working-directory: .
@@ -248,7 +247,6 @@ jobs:
   # ============================================
   build-audit-consumer-to-audit-events:
     name: Build — Audit Events Persister
-    needs: build-audit-consumer-domain-event-router
     uses: Accenture-NEU/312826_ci-cd/.github/workflows/py-k8s-build-deploy.yml@dev
     with:
       working-directory: .
@@ -274,7 +272,6 @@ jobs:
   # ============================================
   build-audit-consumer-to-decision-audit-events:
     name: Build — Decision Audit Events Persister
-    needs: build-audit-consumer-to-audit-events
     uses: Accenture-NEU/312826_ci-cd/.github/workflows/py-k8s-build-deploy.yml@dev
     with:
       working-directory: .
