@@ -16,14 +16,17 @@ RUN apt-get update && \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy requirements first for better caching
-COPY requirements.txt .
+# Copy consumer-specific requirements first for better caching
+COPY sre-devops/audit-consumer-to-audit-events/requirements.txt .
 
 # Install Python dependencies
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy application code
+# Copy existing application code and shared modules
 COPY app/ ./app/
+COPY data/ ./data/
+COPY middleware/ ./middleware/
+COPY service/ ./service/
 
 # Create non-root user for security
 RUN useradd -m -u 1000 appuser && \
