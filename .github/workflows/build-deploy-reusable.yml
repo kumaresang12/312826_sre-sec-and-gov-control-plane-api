@@ -207,6 +207,10 @@ jobs:
       # Useful for validating manifests and seeing what would be deployed
       dry-run: ${{ inputs.dry-run }}
 
+      # Unique artifact name to prevent 409 Conflict when multiple jobs
+      # upload artifacts in the same workflow run
+      artifact-name: security-api
+
     # Inherit all secrets from the calling workflow
     # This passes credentials or other secrets to the reusable workflow
     # AWS does not require any additional secrets for this workflow since it uses GitHub OIDC for AWS credentials
@@ -235,12 +239,13 @@ jobs:
       docker-context: '.'
       image-tag: ${{ github.sha }}
       deploy: ${{ inputs.deploy }}
-      k8s-namespace: 'security-api'
+      k8s-namespace: 'audit-consumer-domain-event-router'
       k8s-manifests-path: k8s/audit-consumer-domain-event-router
       k8s-deployment-name: audit-consumer-domain-event-router
       image-placeholder: audit-consumer-domain-event-router
       use-kustomize: true
       dry-run: ${{ inputs.dry-run }}
+      artifact-name: audit-consumer-domain-event-router
     # secrets: inherit
 
   # ============================================
@@ -264,12 +269,13 @@ jobs:
       docker-context: '.'
       image-tag: ${{ github.sha }}
       deploy: ${{ inputs.deploy }}
-      k8s-namespace: 'security-api'
+      k8s-namespace: 'audit-consumer-to-audit-events'
       k8s-manifests-path: k8s/audit-consumer-to-audit-events
       k8s-deployment-name: audit-consumer-to-audit-events
       image-placeholder: audit-consumer-to-audit-events
       use-kustomize: true
       dry-run: ${{ inputs.dry-run }}
+      artifact-name: audit-consumer-to-audit-events
     # secrets: inherit
 
   # ============================================
@@ -293,10 +299,11 @@ jobs:
       docker-context: '.'
       image-tag: ${{ github.sha }}
       deploy: ${{ inputs.deploy }}
-      k8s-namespace: 'security-api'
+      k8s-namespace: 'audit-consumer-to-decision-audit-events'
       k8s-manifests-path: k8s/audit-consumer-to-decision-audit-events
       k8s-deployment-name: audit-consumer-to-decision-audit-events
       image-placeholder: audit-consumer-to-decision-audit-events
       use-kustomize: true
       dry-run: ${{ inputs.dry-run }}
+      artifact-name: audit-consumer-to-decision-audit-events
     # secrets: inherit
