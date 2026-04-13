@@ -40,6 +40,7 @@ tests {
 
   expect(res.getStatus()).to.equal(200);
   expect(body).to.have.property("pack_id");
+  expect(body).to.have.property("evidence_items");
 }
 
 settings {

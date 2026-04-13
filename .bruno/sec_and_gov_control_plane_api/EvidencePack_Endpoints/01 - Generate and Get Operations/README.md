@@ -26,32 +26,48 @@ Triggers asynchronous generation of an evidence pack for a given control set and
 
 ### Behaviour
 
-This is an **asynchronous** endpoint. A successful call (`200`/`201`) does not mean the pack is ready — it means generation has been queued. The response body contains a `pack_id` which is used to poll status via the GET endpoint.
+This is an **asynchronous** endpoint. A successful call (`202 Accepted`) means generation has been queued — not that the pack is ready. The response body contains a `pack_id` (and a `poll_url`) which are used to poll status via the GET endpoint.
 
-### Automatic `pack_id` capture
+### Response body
 
-The test scripts for the happy-path generate cases automatically capture the returned `pack_id` into the environment:
+The `202` response includes the full initial pack record, not just the ID:
 
-```js
-bru.setEnvVar("pack_id", body.pack_id);
-```
+| Field | Description |
+|---|---|
+| `pack_id` | UUID to poll on the GET endpoint |
+| `tenant_id` | Tenant derived from JWT issuer |
+| `control_set` | Control set requested |
+| `time_window` | `{ start, end }` |
+| `status` | Always `generating` at creation |
+| `requested_by` | JWT `sub` claim |
+| `requested_at` | ISO-8601 creation timestamp |
+| `estimated_completion_seconds` | Estimated generation time (default 120s) |
+| `poll_url` | Relative URL for the GET endpoint |
 
-This means subsequent GET requests in this folder will automatically use the most recently generated pack without any manual copy-paste.
+> **TC-API-102** additionally stores the pack under `soc2_pack_id` for cross-folder reuse in validate/export scenarios.
 
-> **TC-API-110** additionally stores the pack under `soc2_pack_id` for cross-folder reuse in validate/export scenarios.
+---
+
+> ### ⚠️ `pack_id` flow — read this first
+> Running any of the happy-path generate cases (**TC-API-102**, **TC-API-103**, **TC-API-104**) automatically sets the `pack_id` environment variable in their `tests` script:
+> ```js
+> bru.setEnvVar("pack_id", body.pack_id);
+> ```
+> All GET test cases below (`TC-API-110` through `TC-API-115`) consume `{{pack_id}}` from that environment variable.
+> **You must run a generate test before running any GET test**, or manually set `pack_id` in your environment/Vars tab first.
 
 ### Test cases
 
 | Test case | Scenario | Expected status |
 |---|---|---|
-| TC-API-110 | SOC2 pack with raw events and max events options | 200 / 201 |
-| TC-API-111 | SOC1 pack with no options block | 200 / 201 |
-| TC-API-113 | SOC1 pack with `include_raw_events: false` | 200 / 201 |
-| TC-API-114 | Missing `control_set` field | 422 |
-| TC-API-115 | Missing `time_window` field | 422 |
-| TC-API-116 | Invalid time window (`start` is after `end`) | 400 / 422 |
-| TC-API-117 | No bearer token (unauthorized) | 401 / 403 |
-| TC-API-118 | Empty request body `{}` | 422 |
+| TC-API-102 | SOC2 pack with raw events and max events options | 202 |
+| TC-API-103 | SOC1 pack with no options block | 202 |
+| TC-API-104 | SOC1 pack with `include_raw_events: false` | 202 |
+| TC-API-105 | Missing `control_set` field | 422 |
+| TC-API-106 | Missing `time_window` field | 422 |
+| TC-API-107 | Invalid time window (`start` is after `end`) | 400 / 422 |
+| TC-API-108 | No bearer token (unauthorized) | 401 / 403 |
+| TC-API-109 | Empty request body `{}` | 422 |
 
 ---
 
@@ -63,30 +79,44 @@ Retrieves the current status and details of a previously generated evidence pack
 
 Because generation is asynchronous, polling may be required:
 
-- While generation is in progress the response will include `"status": "in_progress"` (or equivalent pending state).
-- Once complete, `"status": "completed"` is returned along with the full evidence pack detail including control results and (if requested) items and validation details.
+- While generation is in progress the response includes a `progress` object:
+
+```json
+"progress": {
+  "controls_processed": 6,
+  "total_controls": 12,
+  "percentage": 50
+}
+```
+
+Once complete, `status` moves to a terminal value and the full pack detail is returned, including `summary`, `validation_status`, `artifact_ref`, and (conditionally) `evidence_items` and `validation_details`.
 
 ### Query parameters
 
 | Parameter | Type | Description |
 |---|---|---|
-| `include_items` | boolean | Include individual evidence items per control in the response |
-| `include_validation_details` | boolean | Include detailed validation results per control |
+| `include_items` | boolean | Include `evidence_items` array per control in the response (default: **true**) |
+| `include_validation_details` | boolean | Include detailed validation findings per control (default: false) |
 
 ### How `pack_id` is resolved
 
-The GET tests resolve `{{pack_id}}` from the **environment variable** set by the generate tests above. To use a specific pack, either:
+> **`{{pack_id}}` is automatically set by the generate tests.** The GET tests below will use whichever pack was last generated in this session. If you want to target a specific pack, see **TC-API-116** below.
 
-1. Run one of the generate test cases first (TC-API-110 / TC-API-111 / TC-API-113), or
-2. Manually set `pack_id` in your Bruno environment before running the GET request.
+To target a different pack without re-running generate:
+
+1. Open **TC-API-116-GetEvidencePackCustomPackId** in Bruno
+2. Go to the **Vars** tab
+3. Replace the `pack_id` value (`<REPLACE_WITH_YOUR_PACK_ID>`) with your target UUID
+4. Run the request — the `vars:pre-request` block overrides the environment variable for that request only, leaving `{{pack_id}}` in all other tests unchanged
 
 ### Test cases
 
 | Test case | Scenario | `pack_id` source | Expected status |
 |---|---|---|---|
-| TC-API-119 | Basic GET with default parameters | `{{pack_id}}` env var | 200 |
-| TC-API-120 | GET with `include_items=true` | `{{pack_id}}` env var | 200 |
-| TC-API-121 | GET with `include_validation_details=true` | `{{pack_id}}` env var | 200 |
-| TC-API-122 | Pack not found | Hardcoded `00000000-0000-0000-0000-000000000404` | 404 |
-| TC-API-123 | Invalid pack ID format (not a UUID) | Hardcoded `not-a-uuid` in URL | 400 |
-| TC-API-124 | No bearer token (unauthorized) | `{{pack_id}}` env var | 401 / 403 |
+| TC-API-110 | Basic GET with default parameters | `{{pack_id}}` env var | 200 |
+| TC-API-111 | GET with `include_items=true` (explicit) | `{{pack_id}}` env var | 200 — asserts `evidence_items` present |
+| TC-API-112 | GET with `include_validation_details=true` | `{{pack_id}}` env var | 200 |
+| TC-API-113 | Pack not found | Hardcoded `00000000-0000-0000-0000-000000000404` | 404 |
+| TC-API-114 | Invalid pack ID format (not a UUID) | Hardcoded `not-a-uuid` in URL | 400 |
+| TC-API-115 | No bearer token (unauthorized) | `{{pack_id}}` env var | 401 / 403 |
+| TC-API-116 | **Custom pack ID** — set your own UUID in the Vars tab | `vars:pre-request` (manual override) | 200 |

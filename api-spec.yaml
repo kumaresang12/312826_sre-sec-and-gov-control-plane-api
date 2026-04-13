@@ -832,8 +832,8 @@ paths:
                     start: "2026-04-01 00:00:00.000000+00"
                     end: "2026-04-13 23:59:59.999999+00"
       responses:
-        '200':
-          description: Evidence pack generation accepted
+        '202':
+          description: Evidence pack generation accepted and queued
           headers:
             x-trace-id:
               description: Echo of the request trace ID
@@ -849,23 +849,16 @@ paths:
                 $ref: '#/components/schemas/GenerateEvidencePackResponse'
               example:
                 pack_id: "6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
-        '201':
-          description: Evidence pack generation created and queued
-          headers:
-            x-trace-id:
-              description: Echo of the request trace ID
-              schema:
-                type: string
-            x-request-id:
-              description: Echo of the request ID
-              schema:
-                type: string
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/GenerateEvidencePackResponse'
-              example:
-                pack_id: "6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
+                tenant_id: "riai-sec"
+                control_set: "SOC2"
+                time_window:
+                  start: "2026-04-01T00:00:00+00:00"
+                  end: "2026-04-13T23:59:59.999999+00:00"
+                status: "generating"
+                requested_by: "admin_role_user"
+                requested_at: "2026-04-13T10:00:00+00:00"
+                estimated_completion_seconds: 120
+                poll_url: "/v1/evidence-packs/6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
         '400':
           description: Bad request — invalid time window (start must be before end)
           headers:
@@ -986,7 +979,7 @@ paths:
           required: false
           schema:
             type: boolean
-            default: false
+            default: true
           example: true
         - name: include_validation_details
           in: query
@@ -1845,6 +1838,14 @@ components:
       type: object
       required:
         - pack_id
+        - tenant_id
+        - control_set
+        - time_window
+        - status
+        - requested_by
+        - requested_at
+        - estimated_completion_seconds
+        - poll_url
       properties:
         pack_id:
           type: string
@@ -1853,6 +1854,37 @@ components:
             Unique identifier for the queued evidence pack. Use this with
             `GET /v1/evidence-packs/{pack_id}` to poll generation status.
           example: "6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
+        tenant_id:
+          type: string
+          description: Tenant derived from the JWT issuer (Keycloak realm)
+          example: "riai-sec"
+        control_set:
+          type: string
+          description: Compliance framework this pack was generated for
+          example: "SOC2"
+        time_window:
+          $ref: '#/components/schemas/EvidencePackTimeWindow'
+        status:
+          type: string
+          description: Initial pack status — always `generating` at creation
+          example: "generating"
+        requested_by:
+          type: string
+          description: JWT `sub` claim of the requesting user
+          example: "admin_role_user"
+        requested_at:
+          type: string
+          format: date-time
+          description: Timestamp when the pack was queued (ISO-8601)
+          example: "2026-04-13T10:00:00+00:00"
+        estimated_completion_seconds:
+          type: integer
+          description: Estimated seconds until generation completes
+          example: 120
+        poll_url:
+          type: string
+          description: Relative URL to poll for pack status
+          example: "/v1/evidence-packs/6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
 
     EvidencePackItem:
       type: object
@@ -1870,6 +1902,11 @@ components:
           type: string
           description: Control this evidence item satisfies
           example: "AC-01"
+        control_title:
+          type: string
+          nullable: true
+          description: Human-readable title of the control
+          example: "Access Control Policy and Procedures"
         status:
           type: string
           description: Fulfilment status for this evidence item
@@ -1900,12 +1937,18 @@ components:
           format: uuid
           description: Unique identifier of the evidence pack
           example: "6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
+        tenant_id:
+          type: string
+          nullable: true
+          description: Tenant that owns this evidence pack
+          example: "riai-sec"
         status:
           type: string
           description: |
-            Current generation/validation status of the pack.
-            Poll until this is no longer `generating` or `in_progress`.
-          enum: [generating, in_progress, complete, complete_with_warnings, incomplete, failed]
+            Current status. `in_progress` is returned for any transitional DB
+            state (`generating`, `validating`, `generated`). Poll until the
+            value is a terminal status.
+          enum: [in_progress, complete, complete_with_warnings, incomplete, failed]
           example: "complete_with_warnings"
         control_set:
           type: string
@@ -1915,7 +1958,8 @@ components:
           $ref: '#/components/schemas/EvidencePackTimeWindow'
         requested_by:
           type: string
-          description: Username or UUID of the requester (from JWT `preferred_username` or `sub`)
+          nullable: true
+          description: Username or UUID of the requester (from JWT `sub`)
           example: "admin_role_user"
         requested_at:
           type: string
@@ -1926,19 +1970,41 @@ components:
           type: string
           format: date-time
           nullable: true
-          description: Timestamp when generation completed (ISO-8601). Null while still generating.
+          description: Timestamp when generation completed (ISO-8601). Null while in progress.
           example: "2026-04-13T10:02:15+00:00"
+        progress:
+          type: object
+          nullable: true
+          description: Generation progress counters. Only present while `status` is `in_progress`.
+          properties:
+            controls_processed:
+              type: integer
+              description: Number of controls processed so far
+              example: 6
+            total_controls:
+              type: integer
+              description: Total number of controls to process
+              example: 12
+            percentage:
+              type: integer
+              description: Percentage completion (0–100)
+              example: 50
         summary:
           nullable: true
-          description: Control coverage summary. Null while still generating.
+          description: Control coverage summary. Null while in progress.
           allOf:
             - $ref: '#/components/schemas/EvidencePackSummary'
         validation_status:
           type: string
           nullable: true
-          description: Outcome of pack validation. Null while still generating.
+          description: Outcome of pack validation. Null while in progress.
           enum: [complete, complete_with_warnings, incomplete, failed]
           example: "complete_with_warnings"
+        artifact_ref:
+          nullable: true
+          description: Reference to the stored S3 artifact. Null while in progress.
+          allOf:
+            - $ref: '#/components/schemas/ArtifactRef'
         validation_details:
           nullable: true
           description: |
@@ -1946,12 +2012,12 @@ components:
             `include_validation_details=true` is passed and generation is complete.
           allOf:
             - $ref: '#/components/schemas/ValidationDetails'
-        items:
+        evidence_items:
           type: array
           nullable: true
           description: |
             Per-control evidence items. Only populated when
-            `include_items=true` is passed and generation is complete.
+            `include_items=true` is passed (default) and generation is complete.
           items:
             $ref: '#/components/schemas/EvidencePackItem'
 

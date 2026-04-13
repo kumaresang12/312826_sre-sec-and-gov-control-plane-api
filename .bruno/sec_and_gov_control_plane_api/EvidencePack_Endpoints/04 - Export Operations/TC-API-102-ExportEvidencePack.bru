@@ -19,6 +19,10 @@ auth:bearer {
   token: {{user_token}}
 }
 
+vars:pre-request {
+  pack_id: 
+}
+
 script:pre-request {
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
