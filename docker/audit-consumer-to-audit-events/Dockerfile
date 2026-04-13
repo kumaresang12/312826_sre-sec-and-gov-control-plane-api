@@ -17,7 +17,7 @@ RUN apt-get update && \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy consumer-specific requirements first for better caching
-COPY sre-devops/audit-consumer-domain-event-router/requirements.txt .
+COPY docker/audit-consumer-to-audit-events/requirements.txt .
 
 # Install Python dependencies
 RUN pip install --no-cache-dir -r requirements.txt

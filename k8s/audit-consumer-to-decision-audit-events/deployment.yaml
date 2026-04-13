@@ -1,0 +1,36 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: audit-consumer-to-decision-audit-events
+  namespace: security-api
+  labels:
+    app: audit-consumer-to-decision-audit-events
+    version: v1
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: audit-consumer-to-decision-audit-events
+  template:
+    metadata:
+      labels:
+        app: audit-consumer-to-decision-audit-events
+        version: v1
+    spec:
+      containers:
+      - name: audit-consumer-to-decision-audit-events
+        image: audit-consumer-to-decision-audit-events
+        imagePullPolicy: Always
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        - name: LOG_LEVEL
+          value: "DEBUG"
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "100m"
+          limits:
+            memory: "256Mi"
+            cpu: "250m"
+      restartPolicy: Always

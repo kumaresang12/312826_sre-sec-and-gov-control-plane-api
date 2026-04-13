@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - deployment.yaml
+
+commonLabels:
+  app: audit-consumer-domain-event-router
+
+# Image configuration - will be updated by CI/CD pipeline
+# The 'name' field must match the image reference in deployment.yaml
+images:
+  - name: audit-consumer-domain-event-router
+    newName: audit-consumer-domain-event-router
