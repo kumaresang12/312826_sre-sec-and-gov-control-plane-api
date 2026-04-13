@@ -1,6 +1,6 @@
 # Consumer-specific dependencies
-confluent-kafka>=2.6.0
-psycopg2-binary>=2.9.9
+confluent-kafka==2.6.0
+psycopg2-binary==2.9.9
 
 # Shared module dependencies (app/, data/, middleware/, service/)
 fastapi==0.104.1
