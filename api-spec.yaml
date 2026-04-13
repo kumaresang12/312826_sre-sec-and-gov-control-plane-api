@@ -839,10 +839,12 @@ paths:
               description: Echo of the request trace ID
               schema:
                 type: string
+                format: uuid
             x-request-id:
               description: Echo of the request ID
               schema:
                 type: string
+                format: uuid
           content:
             application/json:
               schema:
@@ -866,26 +868,30 @@ paths:
               description: Echo of the request trace ID
               schema:
                 type: string
+                format: uuid
             x-request-id:
               description: Echo of the request ID
               schema:
                 type: string
+                format: uuid
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/EvidenceErrorResponse'
+                $ref: '#/components/schemas/ErrorResponse'
               example:
-                error:
-                  code: "BAD_REQUEST"
-                  message: "time_window start must be before end"
-                  details: []
-                  trace_id: "550e8400-e29b-41d4-a716-446655440000"
+                error: "BAD_REQUEST"
+                message: "time_window start must be before end"
+                timestamp: 1744102800000000000
         '401':
           description: Unauthorized — missing or invalid JWT token
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/EvidenceErrorResponse'
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "UNAUTHORIZED"
+                message: "Invalid or expired JWT token"
+                timestamp: 1744102800000000000
         '422':
           description: Unprocessable entity — missing required fields
           headers:
@@ -893,27 +899,30 @@ paths:
               description: Echo of the request trace ID
               schema:
                 type: string
+                format: uuid
             x-request-id:
               description: Echo of the request ID
               schema:
                 type: string
+                format: uuid
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/EvidenceErrorResponse'
+                $ref: '#/components/schemas/ErrorResponse'
               example:
-                error:
-                  code: "VALIDATION_ERROR"
-                  message: "Missing required field: control_set"
-                  details:
-                    - "control_set is required"
-                  trace_id: "550e8400-e29b-41d4-a716-446655440000"
+                error: "VALIDATION_ERROR"
+                message: "Value error, time_window.end cannot be in the future."
+                timestamp: 1744102800000000000
         '500':
           description: Internal server error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/EvidenceErrorResponse'
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "INTERNAL_SERVER_ERROR"
+                message: "An unexpected server error occurred"
+                timestamp: 1744102800000000000
 
   /v1/evidence-packs/{pack_id}:
     get:
@@ -997,10 +1006,12 @@ paths:
               description: Echo of the request trace ID
               schema:
                 type: string
+                format: uuid
             x-request-id:
               description: Echo of the request ID
               schema:
                 type: string
+                format: uuid
           content:
             application/json:
               schema:
@@ -1067,26 +1078,30 @@ paths:
               description: Echo of the request trace ID
               schema:
                 type: string
+                format: uuid
             x-request-id:
               description: Echo of the request ID
               schema:
                 type: string
+                format: uuid
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/EvidenceErrorResponse'
+                $ref: '#/components/schemas/ErrorResponse'
               example:
-                error:
-                  code: "BAD_REQUEST"
-                  message: "Invalid pack_id format: 'not-a-uuid' is not a valid UUID"
-                  details: []
-                  trace_id: "550e8400-e29b-41d4-a716-446655440000"
+                error: "BAD_REQUEST"
+                message: "Invalid pack_id 'not-a-uuid': must be a valid UUID"
+                timestamp: 1744102800000000000
         '401':
           description: Unauthorized — missing or invalid JWT token
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/EvidenceErrorResponse'
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "UNAUTHORIZED"
+                message: "Invalid or expired JWT token"
+                timestamp: 1744102800000000000
         '404':
           description: Evidence pack not found
           headers:
@@ -1094,26 +1109,30 @@ paths:
               description: Echo of the request trace ID
               schema:
                 type: string
+                format: uuid
             x-request-id:
               description: Echo of the request ID
               schema:
                 type: string
+                format: uuid
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/EvidenceErrorResponse'
+                $ref: '#/components/schemas/ErrorResponse'
               example:
-                error:
-                  code: "NOT_FOUND"
-                  message: "Evidence pack '00000000-0000-0000-0000-000000000404' not found"
-                  details: []
-                  trace_id: "550e8400-e29b-41d4-a716-446655440000"
+                error: "NOT_FOUND"
+                message: "Evidence pack '00000000-0000-0000-0000-000000000404' not found"
+                timestamp: 1744102800000000000
         '500':
           description: Internal server error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/EvidenceErrorResponse'
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "INTERNAL_SERVER_ERROR"
+                message: "An unexpected server error occurred"
+                timestamp: 1744102800000000000
 
   /v1/evidence-packs/{pack_id}:export:
     get:
@@ -2021,30 +2040,6 @@ components:
           items:
             $ref: '#/components/schemas/EvidencePackItem'
 
-    EvidenceErrorResponse:
-      type: object
-      required:
-        - error
-      properties:
-        error:
-          type: object
-          required:
-            - code
-            - message
-            - details
-            - trace_id
-          properties:
-            code:
-              type: string
-            message:
-              type: string
-            details:
-              type: array
-              items:
-                type: string
-            trace_id:
-              type: string
-    
     BundleVersionResponse:
       type: object
       required:
@@ -2321,14 +2316,22 @@ components:
       properties:
         start:
           type: string
-          format: date-time
-          description: Start of the evidence collection window (ISO-8601)
-          example: "2025-01-01T00:00:00Z"
+          description: >
+            Start of the evidence collection window. Parsed by Python's
+            `datetime.fromisoformat()` (Python 3.11+), which accepts any
+            ISO 8601 datetime string: T or space separator, optional
+            microseconds, and timezone as Z, +HH:MM, +HHMM, or bare +HH.
+            Must be before `end`.
+          example: "2026-04-01 00:00:00.000000+00"
         end:
           type: string
-          format: date-time
-          description: End of the evidence collection window (ISO-8601)
-          example: "2025-03-31T23:59:59Z"
+          description: >
+            End of the evidence collection window. Parsed by Python's
+            `datetime.fromisoformat()` (Python 3.11+), which accepts any
+            ISO 8601 datetime string: T or space separator, optional
+            microseconds, and timezone as Z, +HH:MM, +HHMM, or bare +HH.
+            Must not be in the future and must be after `start`.
+          example: "2026-04-13 23:59:59.999999+00"
 
     EvidencePackSummary:
       type: object
