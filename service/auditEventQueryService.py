@@ -6,7 +6,7 @@ Usage example (within a FastAPI route or service):
 
     events = await AuditEventQueryService(request.app.state.db).retrieve_audit_events(
         event_type="policy.decision.denied",
-        reason_code="CROSS_REGION",      # reserved keyword — checks denial_reasons[*].code
+        reason_code="CROSS_REGION",      # reserved keyword — checks response_payload.reasons[*].code
         actor_id="svc-account-xyz",      # attribute filter — root-level column equality
     )
 
@@ -33,8 +33,9 @@ class AuditEventQueryService:
       Layer 1 — event_type: simple string equality against the event_type column.
       Layer 2 — **attribute_filters: column equality; dot-notation supported for
                 JSONB fields (e.g. payload.decision_id).
-      Layer 3 — reason_code: checks whether any element of payload->'denial_reasons'
-                has a "code" field matching the supplied value.
+      Layer 3 — reason_code: checks whether any element of payload->'response_payload'->'reasons'
+                has a "code" field matching the supplied value. Accepts a single
+                string or a list of strings (IN query for multiple codes).
 
     Raises:
         ValueError:           Invalid/empty inputs or unsafe column name segments.
@@ -48,7 +49,7 @@ class AuditEventQueryService:
         self,
         event_type: str,
         *,
-        reason_code: str | None = None,
+        reason_code: str | list[str] | None = None,
         limit: int | None = None,
         **attribute_filters: str,
     ) -> list[dict[str, Any]]:
@@ -58,8 +59,10 @@ class AuditEventQueryService:
         Args:
             event_type:          Exact string match against the event_type column (Layer 1).
             reason_code:         Optional. Checks whether any element of
-                                 payload->'denial_reasons' has a "code" field equal to
-                                 this value (Layer 3 reserved keyword).
+                                 payload->'response_payload'->'reasons' has a "code" field
+                                 matching this value (Layer 3 reserved keyword). Accepts
+                                 either a single string or a list of strings; when a list
+                                 is given all codes are included in a single IN query.
             limit:               Optional maximum number of rows to return.
             **attribute_filters: Column equality filters (Layer 2).
                                  Dot-notation supported for JSONB paths, but
@@ -80,8 +83,16 @@ class AuditEventQueryService:
         if not event_type or not event_type.strip():
             raise ValueError("event_type must be a non-empty string.")
 
-        if reason_code is not None and not reason_code.strip():
-            raise ValueError("reason_code must be a non-empty string when provided.")
+        if reason_code is not None:
+            if isinstance(reason_code, str):
+                if not reason_code.strip():
+                    raise ValueError("reason_code must be a non-empty string when provided.")
+            elif isinstance(reason_code, list):
+                if not reason_code:
+                    raise ValueError("reason_code must be a non-empty list when provided as an array.")
+                for code in reason_code:
+                    if not isinstance(code, str) or not code.strip():
+                        raise ValueError("Each reason_code in the list must be a non-empty string.")
 
         # --- Build filter list ---
         filters: list[dict[str, Any]] = [
@@ -92,13 +103,21 @@ class AuditEventQueryService:
         for key, value in attribute_filters.items():
             filters.append({"field": key, "value": value})
 
-        # Layer 3: reason_code → denial_reasons[*].code
+        # Layer 3: reason_code → payload.response_payload.reasons[*].code
         if reason_code is not None:
-            filters.append({
-                "field": "payload.denial_reasons",
-                "json_array_key": "code",
-                "value": reason_code,
-            })
+            if isinstance(reason_code, list):
+                filters.append({
+                    "field": "payload.response_payload.reasons",
+                    "json_array_key": "code",
+                    "operator": "in",
+                    "value": reason_code,
+                })
+            else:
+                filters.append({
+                    "field": "payload.response_payload.reasons",
+                    "json_array_key": "code",
+                    "value": reason_code,
+                })
 
         # --- Execute ---
         try:

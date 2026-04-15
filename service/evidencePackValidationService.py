@@ -27,7 +27,7 @@ class RequiredAuditEvidence:
     """Normalized required audit definition for VAL003."""
     pattern: str
     filename: str
-    reason_code: str | None = None
+    reason_code: str | list[str] | None = None
     raw_filter: dict[str, Any] | None = None
 
 
@@ -253,8 +253,14 @@ def _normalize_expected_controls(expected_controls: list[dict[str, Any]]) -> lis
 
             filt = entry.get("filter") if isinstance(entry.get("filter"), dict) else None
             reason_code = None
-            if filt and (filt.get("reason_code") or "").strip():
-                reason_code = filt["reason_code"].strip()
+            if filt and filt.get("reason_code") is not None:
+                raw_rc = filt["reason_code"]
+                if isinstance(raw_rc, list):
+                    codes = [str(c).strip() for c in raw_rc if str(c).strip()]
+                    if codes:
+                        reason_code = codes
+                elif str(raw_rc).strip():
+                    reason_code = str(raw_rc).strip()
 
             required_defs.append(
                 RequiredAuditEvidence(
@@ -412,17 +418,30 @@ def _run_val003(ctx: ValidationContext) -> list[dict[str, Any]]:
         for csv_path, csv_events in ctx.events_by_csv.items():
             if _basename(csv_path).lower() == target_csv_name:
                 target_events.extend(csv_events)
+        def _reason_code_matches(ev: dict[str, Any]) -> bool:
+            if not req.reason_code:
+                return True
+            ev_codes = ev.get("reason_codes", set())
+            if isinstance(req.reason_code, list):
+                return any(code in ev_codes for code in req.reason_code)
+            return req.reason_code in ev_codes
+
         matched = any(
             fnmatch.fnmatchcase(ev["event_type"], req.pattern)
-            and (not req.reason_code or req.reason_code in ev.get("reason_codes", []))
+            and _reason_code_matches(ev)
             for ev in target_events
         )
         if not matched:
+            rc_label = (
+                "[" + ", ".join(f"'{c}'" for c in req.reason_code) + "]"
+                if isinstance(req.reason_code, list)
+                else f"'{req.reason_code}'"
+            ) if req.reason_code else None
             findings.append(_make_finding(
                 "VAL003", "ERROR",
                 (
                     f"No audit events matched pattern '{req.pattern}' in '{req.filename}'"
-                    + (f" with reason_code '{req.reason_code}'" if req.reason_code else "")
+                    + (f" with reason_code {rc_label}" if rc_label else "")
                 ),
                 ctx.control_id,
             ))

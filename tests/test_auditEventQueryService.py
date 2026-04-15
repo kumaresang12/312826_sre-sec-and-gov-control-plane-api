@@ -41,6 +41,18 @@ class TestAuditEventQueryServiceValidation:
         with pytest.raises(ValueError, match="reason_code must be a non-empty string"):
             await svc.retrieve_audit_events("policy.denied", reason_code="   ")
 
+    @pytest.mark.asyncio
+    async def test_empty_list_reason_code_raises(self):
+        svc = self._make_svc()
+        with pytest.raises(ValueError, match="reason_code must be a non-empty list"):
+            await svc.retrieve_audit_events("policy.denied", reason_code=[])
+
+    @pytest.mark.asyncio
+    async def test_blank_item_in_list_reason_code_raises(self):
+        svc = self._make_svc()
+        with pytest.raises(ValueError, match="non-empty string"):
+            await svc.retrieve_audit_events("policy.denied", reason_code=["CROSS_REGION", "  "])
+
 
 # ---------------------------------------------------------------------------
 # retrieve_audit_events — filter building (happy path)
@@ -75,9 +87,33 @@ class TestAuditEventQueryServiceSuccess:
         await svc.retrieve_audit_events("policy.denied", reason_code="CROSS_REGION")
         filters = db.find.call_args.kwargs["filters"]
         assert {
-            "field": "payload.denial_reasons",
+            "field": "payload.response_payload.reasons",
             "json_array_key": "code",
             "value": "CROSS_REGION",
+        } in filters
+
+    @pytest.mark.asyncio
+    async def test_reason_code_list_appends_in_filter(self):
+        svc, db = self._make_svc()
+        await svc.retrieve_audit_events("policy.denied", reason_code=["CROSS_REGION", "HIGH_RISK"])
+        filters = db.find.call_args.kwargs["filters"]
+        assert {
+            "field": "payload.response_payload.reasons",
+            "json_array_key": "code",
+            "operator": "in",
+            "value": ["CROSS_REGION", "HIGH_RISK"],
+        } in filters
+
+    @pytest.mark.asyncio
+    async def test_reason_code_single_item_list_appends_in_filter(self):
+        svc, db = self._make_svc()
+        await svc.retrieve_audit_events("policy.denied", reason_code=["CROSS_REGION"])
+        filters = db.find.call_args.kwargs["filters"]
+        assert {
+            "field": "payload.response_payload.reasons",
+            "json_array_key": "code",
+            "operator": "in",
+            "value": ["CROSS_REGION"],
         } in filters
 
     @pytest.mark.asyncio

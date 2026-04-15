@@ -1091,6 +1091,34 @@ class TestBuildAuditEventFilters:
         assert rc_filters[0]["json_array_key"] == "code"
         assert rc_filters[0]["value"] == "R001"
 
+    def test_reason_code_list_uses_in_operator(self):
+        """A list reason_code builds a single IN filter covering all codes."""
+        filters = _build_audit_event_filters(
+            "event", {"reason_code": ["R001", "R002"]}, _TIME_START, _TIME_END
+        )
+        rc_filters = [f for f in filters if f.get("field") == "payload.response_payload.reasons"]
+        assert len(rc_filters) == 1
+        assert rc_filters[0]["json_array_key"] == "code"
+        assert rc_filters[0]["operator"] == "in"
+        assert rc_filters[0]["value"] == ["R001", "R002"]
+
+    def test_reason_code_list_skips_empty_items(self):
+        """Empty strings in a reason_code list are stripped; all-empty list is dropped."""
+        filters = _build_audit_event_filters(
+            "event", {"reason_code": ["", ""]}, _TIME_START, _TIME_END
+        )
+        rc_filters = [f for f in filters if f.get("field") == "payload.response_payload.reasons"]
+        assert len(rc_filters) == 0
+
+    def test_reason_code_list_with_some_empty_items_keeps_valid(self):
+        """Valid codes are kept even when the list also contains empty strings."""
+        filters = _build_audit_event_filters(
+            "event", {"reason_code": ["R001", ""]}, _TIME_START, _TIME_END
+        )
+        rc_filters = [f for f in filters if f.get("field") == "payload.response_payload.reasons"]
+        assert len(rc_filters) == 1
+        assert rc_filters[0]["value"] == ["R001"]
+
     def test_empty_reason_code_is_skipped(self):
         """An empty reason_code value is silently dropped (no filter added)."""
         filters = _build_audit_event_filters(

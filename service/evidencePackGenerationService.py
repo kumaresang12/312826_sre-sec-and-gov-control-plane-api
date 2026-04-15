@@ -95,7 +95,7 @@ def _build_audit_event_filters(
          'deploy*' are pushed down to the DB rather than matching zero rows.
       2. Time-window range on timestamp (gte / lte).
       3. Attribute filters from required_evidence.filter mapped to payload.{key}.
-         'reason_code' is a reserved keyword → denial_reasons[*].code.
+         'reason_code' is a reserved keyword → payload.response_payload.reasons[*].code.
     """
     is_wildcard = "*" in pattern or "?" in pattern
     if is_wildcard:
@@ -115,14 +115,26 @@ def _build_audit_event_filters(
     if raw_filter:
         for key, value in raw_filter.items():
             if key == "reason_code":
-                # Skip reason_code filter entirely when the value is empty.
-                if not value and value != 0:
-                    continue
-                filters.append({
-                    "field": "payload.response_payload.reasons",
-                    "json_array_key": "code",
-                    "value": str(value),
-                })
+                if isinstance(value, list):
+                    # Filter out empty/falsy values (but keep numeric 0).
+                    codes = [str(v) for v in value if v or v == 0]
+                    if not codes:
+                        continue
+                    filters.append({
+                        "field": "payload.response_payload.reasons",
+                        "json_array_key": "code",
+                        "operator": "in",
+                        "value": codes,
+                    })
+                else:
+                    # Skip reason_code filter entirely when the value is empty.
+                    if not value and value != 0:
+                        continue
+                    filters.append({
+                        "field": "payload.response_payload.reasons",
+                        "json_array_key": "code",
+                        "value": str(value),
+                    })
             else:
                 # General payload attribute filter (JSONB dot-path).
                 filters.append({"field": f"payload.{key}", "value": str(value)})
