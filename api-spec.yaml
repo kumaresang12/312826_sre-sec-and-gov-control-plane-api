@@ -943,7 +943,7 @@ paths:
         | `incomplete` | One or more controls are missing required evidence |
         | `failed` | Generation encountered an unrecoverable error |
 
-        Use `include_items=true` to include per-control evidence items in the response.
+        Per-control evidence items are included by default (`include_items=true`). Pass `include_items=false` to exclude them from the response.
         Use `include_validation_details=true` to include detailed validation findings per control.
 
         **Response Codes:**
@@ -1021,7 +1021,7 @@ paths:
                   summary: Pack still generating
                   value:
                     pack_id: "6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
-                    status: "generating"
+                    status: "in_progress"
                     control_set: "SOC2"
                     time_window:
                       start: "2026-04-01T00:00:00+00:00"
@@ -1032,7 +1032,7 @@ paths:
                     summary: null
                     validation_status: null
                     validation_details: null
-                    items: null
+                    evidence_items: null
                 complete:
                   summary: Pack complete with items and validation details
                   value:
@@ -1061,7 +1061,7 @@ paths:
                           severity: "WARNING"
                           message: "Gap of 36 hours detected"
                           control_id: "AC-01"
-                    items:
+                    evidence_items:
                       - item_id: "item-uuid-1"
                         control_id: "AC-01"
                         status: "complete"
