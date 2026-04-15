@@ -1,5 +1,5 @@
 meta {
-  name: TC-API-106-ValidateEvidencePackUnauthorizedNoToken
+  name: TC-API-106-ValidateEvidencePackUnauthorizedToken
   type: http
   seq: 6
 }
@@ -7,12 +7,16 @@ meta {
 post {
   url: {{evidence_pack_endpoint_url}}/{{pack_id}}:validate
   body: none
-  auth: none
+  auth: bearer
 }
 
 headers {
   x-request-id: {{generated_uuid}}
   x-trace-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: INVALIDTOKEN
 }
 
 vars:pre-request {
@@ -32,7 +36,10 @@ script:pre-request {
 }
 
 tests {
-  expect(res.getStatus()).to.equal(403);
+  const body = res.getBody();
+  
+  expect(res.getStatus()).to.equal(401);
+  expect(body.error).to.equal("UNAUTHORIZED")
 }
 
 settings {
