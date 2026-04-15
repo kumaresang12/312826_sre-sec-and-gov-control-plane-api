@@ -1,11 +1,11 @@
 meta {
-  name: TC-API-105-ValidateEvidencePackInvalidPackId
+  name: TC-API-106-ValidateEvidencePackUnauthorizedToken
   type: http
-  seq: 5
+  seq: 6
 }
 
 post {
-  url: {{evidence_pack_endpoint_url}}/not-a-uuid:validate
+  url: {{evidence_pack_endpoint_url}}/{{pack_id}}:validate
   body: none
   auth: bearer
 }
@@ -16,7 +16,11 @@ headers {
 }
 
 auth:bearer {
-  token: {{user_token}}
+  token: INVALIDTOKEN
+}
+
+vars:pre-request {
+  pack_id: a28af0fb-a54b-4f8d-a2f9-d3474f3b9a10
 }
 
 script:pre-request {
@@ -27,15 +31,15 @@ script:pre-request {
       return v.toString(16);
     });
   }
-
+  
   bru.setEnvVar("generated_uuid", uuidv4());
 }
 
 tests {
   const body = res.getBody();
-
-  expect(res.getStatus()).to.equal(400);
-  expect(body.error).to.equal("BAD_REQUEST");
+  
+  expect(res.getStatus()).to.equal(401);
+  expect(body.error).to.equal("UNAUTHORIZED")
 }
 
 settings {

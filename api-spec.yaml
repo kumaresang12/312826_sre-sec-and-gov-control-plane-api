@@ -766,6 +766,374 @@ paths:
                 message: "Controls database not configured"
                 timestamp: 1768905388315571000
 
+  /v1/evidence-packs:generate:
+    post:
+      tags:
+        - Evidence
+      summary: Generate evidence pack
+      description: |
+        Triggers asynchronous generation of a compliance evidence pack for the
+        specified control set and time window.
+
+        This is a **fire-and-forget** endpoint — a successful response (`200`/`201`)
+        means generation has been queued, not that the pack is ready. Use the
+        returned `pack_id` to poll `GET /v1/evidence-packs/{pack_id}` for status.
+
+        **Response Codes:**
+        - `200 OK` / `201 Created`: Pack generation accepted and queued
+        - `400 Bad Request`: Invalid time window (start must be before end)
+        - `401 Unauthorized`: Missing or invalid JWT token
+        - `422 Unprocessable Entity`: Missing required fields (`control_set` or `time_window`)
+        - `500 Internal Server Error`: Unexpected server-side failure
+
+        **Required Roles:** Any authenticated role
+      operationId: generateEvidencePack
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID for correlating requests across services
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateEvidencePackRequest'
+            examples:
+              soc2WithOptions:
+                summary: SOC2 pack with raw events options
+                value:
+                  control_set: "SOC2"
+                  time_window:
+                    start: "2026-04-01 00:00:00.000000+00"
+                    end: "2026-04-13 23:59:59.999999+00"
+                  options:
+                    include_raw_events: true
+                    max_events_per_control: 20
+              soc1NoOptions:
+                summary: SOC1 pack with no options
+                value:
+                  control_set: "SOC1"
+                  time_window:
+                    start: "2026-04-01 00:00:00.000000+00"
+                    end: "2026-04-13 23:59:59.999999+00"
+      responses:
+        '202':
+          description: Evidence pack generation accepted and queued
+          headers:
+            x-trace-id:
+              description: Echo of the request trace ID
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              description: Echo of the request ID
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenerateEvidencePackResponse'
+              example:
+                pack_id: "6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
+                tenant_id: "riai-sec"
+                control_set: "SOC2"
+                time_window:
+                  start: "2026-04-01T00:00:00+00:00"
+                  end: "2026-04-13T23:59:59.999999+00:00"
+                status: "generating"
+                requested_by: "admin_role_user"
+                requested_at: "2026-04-13T10:00:00+00:00"
+                estimated_completion_seconds: 120
+                poll_url: "/v1/evidence-packs/6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
+        '400':
+          description: Bad request — invalid time window (start must be before end)
+          headers:
+            x-trace-id:
+              description: Echo of the request trace ID
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              description: Echo of the request ID
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "BAD_REQUEST"
+                message: "time_window start must be before end"
+                timestamp: 1744102800000000000
+        '401':
+          description: Unauthorized — missing or invalid JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "UNAUTHORIZED"
+                message: "Invalid or expired JWT token"
+                timestamp: 1744102800000000000
+        '422':
+          description: Unprocessable entity — missing required fields
+          headers:
+            x-trace-id:
+              description: Echo of the request trace ID
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              description: Echo of the request ID
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "VALIDATION_ERROR"
+                message: "Value error, time_window.end cannot be in the future."
+                timestamp: 1744102800000000000
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "INTERNAL_SERVER_ERROR"
+                message: "An unexpected server error occurred"
+                timestamp: 1744102800000000000
+
+  /v1/evidence-packs/{pack_id}:
+    get:
+      tags:
+        - Evidence
+      summary: Get evidence pack
+      description: |
+        Retrieves the current status and details of a previously generated evidence pack.
+
+        Because generation is **asynchronous**, the pack may not be ready immediately.
+        Poll this endpoint until `status` is no longer `generating` or `in_progress`:
+
+        | Status | Meaning |
+        |---|---|
+        | `generating` / `in_progress` | Generation is still running — poll again |
+        | `complete` | All controls have sufficient evidence |
+        | `complete_with_warnings` | Generation finished but validation found warnings |
+        | `incomplete` | One or more controls are missing required evidence |
+        | `failed` | Generation encountered an unrecoverable error |
+
+        Use `include_items=true` to include per-control evidence items in the response.
+        Use `include_validation_details=true` to include detailed validation findings per control.
+
+        **Response Codes:**
+        - `200 OK`: Pack record found and returned
+        - `400 Bad Request`: Invalid `pack_id` format (not a UUID)
+        - `401 Unauthorized`: Missing or invalid JWT token
+        - `404 Not Found`: No pack found for the given `pack_id`
+        - `500 Internal Server Error`: Unexpected server-side failure
+
+        **Required Roles:** Any authenticated role
+      operationId: getEvidencePack
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID for correlating requests across services
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        - name: pack_id
+          in: path
+          description: Evidence pack UUID returned by the generate endpoint
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
+        - name: include_items
+          in: query
+          description: When true, includes per-control evidence items in the response
+          required: false
+          schema:
+            type: boolean
+            default: true
+          example: true
+        - name: include_validation_details
+          in: query
+          description: When true, includes detailed validation findings per control in the response
+          required: false
+          schema:
+            type: boolean
+            default: false
+          example: true
+      responses:
+        '200':
+          description: Evidence pack retrieved successfully
+          headers:
+            x-trace-id:
+              description: Echo of the request trace ID
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              description: Echo of the request ID
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidencePackResponse'
+              examples:
+                inProgress:
+                  summary: Pack still generating
+                  value:
+                    pack_id: "6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
+                    status: "generating"
+                    control_set: "SOC2"
+                    time_window:
+                      start: "2026-04-01T00:00:00+00:00"
+                      end: "2026-04-13T23:59:59+00:00"
+                    requested_by: "admin_role_user"
+                    requested_at: "2026-04-13T10:00:00+00:00"
+                    completed_at: null
+                    summary: null
+                    validation_status: null
+                    validation_details: null
+                    items: null
+                complete:
+                  summary: Pack complete with items and validation details
+                  value:
+                    pack_id: "6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
+                    status: "complete_with_warnings"
+                    control_set: "SOC2"
+                    time_window:
+                      start: "2026-04-01T00:00:00+00:00"
+                      end: "2026-04-13T23:59:59+00:00"
+                    requested_by: "admin_role_user"
+                    requested_at: "2026-04-13T10:00:00+00:00"
+                    completed_at: "2026-04-13T10:02:15+00:00"
+                    summary:
+                      total_controls: 12
+                      controls_complete: 10
+                      controls_warning: 2
+                      controls_incomplete: 0
+                    validation_status: "complete_with_warnings"
+                    validation_details:
+                      rules_evaluated: 5
+                      rules_passed: 3
+                      rules_warning: 1
+                      rules_failed: 1
+                      findings:
+                        - rule_id: "VAL004"
+                          severity: "WARNING"
+                          message: "Gap of 36 hours detected"
+                          control_id: "AC-01"
+                    items:
+                      - item_id: "item-uuid-1"
+                        control_id: "AC-01"
+                        status: "complete"
+                        test_results: []
+                        audit_events_summary:
+                          pattern: "policy.decision.made"
+                          total_count: 145023
+                          filter:
+                            decision: "deny"
+        '400':
+          description: Bad request — invalid `pack_id` format (not a UUID)
+          headers:
+            x-trace-id:
+              description: Echo of the request trace ID
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              description: Echo of the request ID
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "BAD_REQUEST"
+                message: "Invalid pack_id 'not-a-uuid': must be a valid UUID"
+                timestamp: 1744102800000000000
+        '401':
+          description: Unauthorized — missing or invalid JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "UNAUTHORIZED"
+                message: "Invalid or expired JWT token"
+                timestamp: 1744102800000000000
+        '404':
+          description: Evidence pack not found
+          headers:
+            x-trace-id:
+              description: Echo of the request trace ID
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              description: Echo of the request ID
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "NOT_FOUND"
+                message: "Evidence pack '00000000-0000-0000-0000-000000000404' not found"
+                timestamp: 1744102800000000000
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "INTERNAL_SERVER_ERROR"
+                message: "An unexpected server error occurred"
+                timestamp: 1744102800000000000
+
   /v1/evidence-packs/{pack_id}:export:
     get:
       tags:
@@ -1454,30 +1822,224 @@ components:
               control_id: "AC-02"
         validated_at: "2026-04-07T17:37:13.637421+00:00"
 
-    EvidenceErrorResponse:
+    GenerateEvidencePackRequest:
       type: object
       required:
-        - error
+        - control_set
+        - time_window
+      additionalProperties: false
       properties:
-        error:
+        control_set:
+          type: string
+          description: Compliance framework to generate the evidence pack for
+          example: "SOC2"
+        time_window:
+          $ref: '#/components/schemas/EvidencePackTimeWindow'
+        options:
           type: object
-          required:
-            - code
-            - message
-            - details
-            - trace_id
+          additionalProperties: false
+          description: Optional generation settings
           properties:
-            code:
-              type: string
-            message:
-              type: string
-            details:
-              type: array
-              items:
-                type: string
-            trace_id:
-              type: string
-    
+            include_raw_events:
+              type: boolean
+              default: false
+              description: When true, raw audit events are embedded per control in the pack
+              example: true
+            max_events_per_control:
+              type: integer
+              minimum: 1
+              maximum: 1000
+              default: 100
+              description: Maximum number of raw audit events to include per control
+              example: 20
+
+    GenerateEvidencePackResponse:
+      type: object
+      required:
+        - pack_id
+        - tenant_id
+        - control_set
+        - time_window
+        - status
+        - requested_by
+        - requested_at
+        - estimated_completion_seconds
+        - poll_url
+      properties:
+        pack_id:
+          type: string
+          format: uuid
+          description: |
+            Unique identifier for the queued evidence pack. Use this with
+            `GET /v1/evidence-packs/{pack_id}` to poll generation status.
+          example: "6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
+        tenant_id:
+          type: string
+          description: Tenant derived from the JWT issuer (Keycloak realm)
+          example: "riai-sec"
+        control_set:
+          type: string
+          description: Compliance framework this pack was generated for
+          example: "SOC2"
+        time_window:
+          $ref: '#/components/schemas/EvidencePackTimeWindow'
+        status:
+          type: string
+          description: Initial pack status — always `generating` at creation
+          example: "generating"
+        requested_by:
+          type: string
+          description: JWT `sub` claim of the requesting user
+          example: "admin_role_user"
+        requested_at:
+          type: string
+          format: date-time
+          description: Timestamp when the pack was queued (ISO-8601)
+          example: "2026-04-13T10:00:00+00:00"
+        estimated_completion_seconds:
+          type: integer
+          description: Estimated seconds until generation completes
+          example: 120
+        poll_url:
+          type: string
+          description: Relative URL to poll for pack status
+          example: "/v1/evidence-packs/6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
+
+    EvidencePackItem:
+      type: object
+      required:
+        - item_id
+        - control_id
+        - status
+        - audit_events_summary
+      properties:
+        item_id:
+          type: string
+          description: Unique identifier of the evidence pack item
+          example: "item-uuid-1"
+        control_id:
+          type: string
+          description: Control this evidence item satisfies
+          example: "AC-01"
+        control_title:
+          type: string
+          nullable: true
+          description: Human-readable title of the control
+          example: "Access Control Policy and Procedures"
+        status:
+          type: string
+          description: Fulfilment status for this evidence item
+          enum: [complete, complete_with_warnings, incomplete, failed]
+          example: "complete"
+        test_results:
+          type: array
+          description: "Test result references. Reserved for future use — not populated in phase 1."
+          items:
+            type: object
+            additionalProperties: true
+          example: []
+        audit_events_summary:
+          $ref: '#/components/schemas/AuditEventsSummary'
+
+    EvidencePackResponse:
+      type: object
+      required:
+        - pack_id
+        - status
+        - control_set
+        - time_window
+        - requested_by
+        - requested_at
+      properties:
+        pack_id:
+          type: string
+          format: uuid
+          description: Unique identifier of the evidence pack
+          example: "6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
+        tenant_id:
+          type: string
+          nullable: true
+          description: Tenant that owns this evidence pack
+          example: "riai-sec"
+        status:
+          type: string
+          description: |
+            Current status. `in_progress` is returned for any transitional DB
+            state (`generating`, `validating`, `generated`). Poll until the
+            value is a terminal status.
+          enum: [in_progress, complete, complete_with_warnings, incomplete, failed]
+          example: "complete_with_warnings"
+        control_set:
+          type: string
+          description: Compliance framework this pack was generated for
+          example: "SOC2"
+        time_window:
+          $ref: '#/components/schemas/EvidencePackTimeWindow'
+        requested_by:
+          type: string
+          nullable: true
+          description: Username or UUID of the requester (from JWT `sub`)
+          example: "admin_role_user"
+        requested_at:
+          type: string
+          format: date-time
+          description: Timestamp when generation was requested (ISO-8601)
+          example: "2026-04-13T10:00:00+00:00"
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Timestamp when generation completed (ISO-8601). Null while in progress.
+          example: "2026-04-13T10:02:15+00:00"
+        progress:
+          type: object
+          nullable: true
+          description: Generation progress counters. Only present while `status` is `in_progress`.
+          properties:
+            controls_processed:
+              type: integer
+              description: Number of controls processed so far
+              example: 6
+            total_controls:
+              type: integer
+              description: Total number of controls to process
+              example: 12
+            percentage:
+              type: integer
+              description: Percentage completion (0–100)
+              example: 50
+        summary:
+          nullable: true
+          description: Control coverage summary. Null while in progress.
+          allOf:
+            - $ref: '#/components/schemas/EvidencePackSummary'
+        validation_status:
+          type: string
+          nullable: true
+          description: Outcome of pack validation. Null while in progress.
+          enum: [complete, complete_with_warnings, incomplete, failed]
+          example: "complete_with_warnings"
+        artifact_ref:
+          nullable: true
+          description: Reference to the stored S3 artifact. Null while in progress.
+          allOf:
+            - $ref: '#/components/schemas/ArtifactRef'
+        validation_details:
+          nullable: true
+          description: |
+            Detailed validation findings. Only populated when
+            `include_validation_details=true` is passed and generation is complete.
+          allOf:
+            - $ref: '#/components/schemas/ValidationDetails'
+        evidence_items:
+          type: array
+          nullable: true
+          description: |
+            Per-control evidence items. Only populated when
+            `include_items=true` is passed (default) and generation is complete.
+          items:
+            $ref: '#/components/schemas/EvidencePackItem'
+
     BundleVersionResponse:
       type: object
       required:
@@ -1754,14 +2316,22 @@ components:
       properties:
         start:
           type: string
-          format: date-time
-          description: Start of the evidence collection window (ISO-8601)
-          example: "2025-01-01T00:00:00Z"
+          description: >
+            Start of the evidence collection window. Parsed by Python's
+            `datetime.fromisoformat()` (Python 3.11+), which accepts any
+            ISO 8601 datetime string: T or space separator, optional
+            microseconds, and timezone as Z, +HH:MM, +HHMM, or bare +HH.
+            Must be before `end`.
+          example: "2026-04-01 00:00:00.000000+00"
         end:
           type: string
-          format: date-time
-          description: End of the evidence collection window (ISO-8601)
-          example: "2025-03-31T23:59:59Z"
+          description: >
+            End of the evidence collection window. Parsed by Python's
+            `datetime.fromisoformat()` (Python 3.11+), which accepts any
+            ISO 8601 datetime string: T or space separator, optional
+            microseconds, and timezone as Z, +HH:MM, +HHMM, or bare +HH.
+            Must not be in the future and must be after `start`.
+          example: "2026-04-13 23:59:59.999999+00"
 
     EvidencePackSummary:
       type: object
