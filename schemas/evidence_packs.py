@@ -1,10 +1,10 @@
 """Pydantic models for evidence-pack API request and response payloads."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 import uuid
 from enum import Enum
 from typing import Optional
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class PackStatus(str, Enum):
@@ -40,9 +40,41 @@ class SortOrder(str, Enum):
 
 
 class TimeWindow(BaseModel):
-    """Time window for evidence pack."""
+    """Time range for evidence collection. end must not be in the future."""
+
     start: datetime
     end: datetime
+
+    @field_validator("start", "end", mode="before")
+    @classmethod
+    def _coerce_z_suffix(cls, v: object) -> object:
+        """Accept ISO-8601 strings with a literal 'Z' suffix."""
+        if isinstance(v, str):
+            text = v.strip()
+            if text.endswith("Z"):
+                text = text[:-1] + "+00:00"
+            return datetime.fromisoformat(text)
+        return v
+
+    @model_validator(mode="after")
+    def _validate_window(self) -> "TimeWindow":
+        """Enforce: start < end and end <= now (UTC)."""
+        now = datetime.now(timezone.utc)
+        start = (
+            self.start.astimezone(timezone.utc)
+            if self.start.tzinfo
+            else self.start.replace(tzinfo=timezone.utc)
+        )
+        end = (
+            self.end.astimezone(timezone.utc)
+            if self.end.tzinfo
+            else self.end.replace(tzinfo=timezone.utc)
+        )
+        if end > now:
+            raise ValueError("time_window.end cannot be in the future.")
+        if start >= end:
+            raise ValueError("time_window.start must be before time_window.end.")
+        return self
 
 
 class PackSummary(BaseModel):
@@ -199,3 +231,66 @@ class EvidencePackValidationResponse(BaseModel):
     new_validation_status: ValidationStatus
     validation_details: ValidationDetailsResponse
     validated_at: datetime
+
+
+class GenerateEvidencePackOptions(BaseModel):
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Accepted for API compatibility but hardcoded to True internally;
+    # the payload column is always included until selective exclusion is implemented.
+    include_raw_events: bool = True
+    # Maximum number of audit_event rows returned per control evidence file.
+    # None means no limit (return all matching rows).
+    max_events_per_control: Optional[int] = Field(
+        default=None,
+        ge=1,
+        description="Maximum audit events returned per control. Omit for no limit.",
+    )
+    # Placeholder — test-detail inclusion is not yet implemented.
+    include_test_details: bool = False
+
+
+class GenerateEvidencePackRequest(BaseModel):
+    """Request body for POST /v1/evidence-packs:generate.
+
+    The authoritative tenant identity is always derived from the JWT token
+    (the Keycloak realm extracted from the 'iss' claim). Clients must not
+    supply tenant_id in the request body.
+    """
+
+    control_set: str = "baseline"
+    time_window: TimeWindow
+    options: Optional[GenerateEvidencePackOptions] = None
+
+    @field_validator("control_set")
+    @classmethod
+    def _validate_control_set(cls, v: str) -> str:
+        if not v or not v.strip():
+            raise ValueError("control_set must be a non-empty string.")
+        return v.strip()
+
+
+class GenerateEvidencePackResponse(BaseModel):
+    """Immediate (accepted) response for POST /v1/evidence-packs:generate.
+
+    tenant_id in the response is populated from the JWT token, not from
+    the request body.
+    """
+
+    pack_id: str
+    tenant_id: str
+    control_set: str
+    time_window: dict
+    status: str
+    requested_by: str
+    requested_at: str
+    estimated_completion_seconds: int
+    poll_url: str
+
+
+class GetEvidencePackParams(BaseModel):
+    """Query parameters for GET /v1/evidence-packs/{pack_id}."""
+
+    include_items: bool = True
+    include_validation_details: bool = False

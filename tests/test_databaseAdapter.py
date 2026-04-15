@@ -29,6 +29,9 @@ class _FullImpl(DatabaseAdapter):
     async def update(self, table, primary_key, updates):
         return 0
 
+    async def insert(self, table, row):
+        pass
+
     async def connect(self):
         pass
 
@@ -38,6 +41,32 @@ class _FullImpl(DatabaseAdapter):
 
 class _MissingFind(DatabaseAdapter):
     """Subclass that omits find() — used to verify ABC enforcement."""
+
+    async def delete(self, table, primary_key):
+        return 0
+
+    async def count(self, table, filters=None):
+        return 0
+
+    async def update(self, table, primary_key, updates):
+        return 0
+
+    async def insert(self, table, row):
+        pass
+
+    async def connect(self):
+        pass
+
+    async def disconnect(self):
+        pass
+
+
+class _MissingInsert(DatabaseAdapter):
+    """Subclass that omits insert() — used to verify ABC enforcement."""
+
+    async def find(self, table, filters=None, order_by=None,
+                   order_dir="ASC", limit=None, offset=None):
+        return []
 
     async def delete(self, table, primary_key):
         return 0
@@ -70,6 +99,9 @@ class _MissingConnect(DatabaseAdapter):
 
     async def update(self, table, primary_key, updates):
         return 0
+
+    async def insert(self, table, row):
+        pass
 
     async def disconnect(self):
         pass
@@ -161,6 +193,23 @@ class TestDatabaseAdapterABC:
 
         # Assert
         assert isinstance(result, int)
+
+    async def test_insert_is_awaitable(self):
+        """insert() must be async (awaitable) and return None."""
+        # Arrange
+        adapter = _FullImpl()
+
+        # Act
+        result = await adapter.insert("my_table", {"col": "val"})
+
+        # Assert
+        assert result is None
+
+    def test_should_reject_subclass_missing_insert(self):
+        """Subclass that does not implement insert() cannot be instantiated."""
+        # Arrange / Act / Assert
+        with pytest.raises(TypeError):
+            _MissingInsert()  # type: ignore[abstract]
 
     async def test_connect_and_disconnect_are_awaitable(self):
         """connect() and disconnect() must be async (awaitable)."""
