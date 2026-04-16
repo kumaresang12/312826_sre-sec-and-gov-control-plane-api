@@ -87,12 +87,18 @@ class AuditEventQueryService:
             if isinstance(reason_code, str):
                 if not reason_code.strip():
                     raise ValueError("reason_code must be a non-empty string when provided.")
+                reason_code = reason_code.strip()
             elif isinstance(reason_code, list):
                 if not reason_code:
                     raise ValueError("reason_code must be a non-empty list when provided as an array.")
                 for code in reason_code:
                     if not isinstance(code, str) or not code.strip():
                         raise ValueError("Each reason_code in the list must be a non-empty string.")
+                reason_code = [code.strip() for code in reason_code]
+            else:
+                raise ValueError(
+                    f"reason_code must be a str or list[str] when provided, got {type(reason_code).__name__}."
+                )
 
         # --- Build filter list ---
         filters: list[dict[str, Any]] = [

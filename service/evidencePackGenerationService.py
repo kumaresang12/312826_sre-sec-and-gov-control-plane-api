@@ -116,8 +116,8 @@ def _build_audit_event_filters(
         for key, value in raw_filter.items():
             if key == "reason_code":
                 if isinstance(value, list):
-                    # Filter out empty/falsy values (but keep numeric 0).
-                    codes = [str(v) for v in value if v or v == 0]
+                    # Filter out empty/blank values (but keep numeric 0) then strip whitespace.
+                    codes = [s for v in value if (v or v == 0) for s in [str(v).strip()] if s]
                     if not codes:
                         continue
                     filters.append({
@@ -127,13 +127,16 @@ def _build_audit_event_filters(
                         "value": codes,
                     })
                 else:
-                    # Skip reason_code filter entirely when the value is empty.
+                    # Skip reason_code filter entirely when the value is empty or whitespace-only.
                     if not value and value != 0:
+                        continue
+                    str_value = str(value).strip()
+                    if not str_value:
                         continue
                     filters.append({
                         "field": "payload.response_payload.reasons",
                         "json_array_key": "code",
-                        "value": str(value),
+                        "value": str_value,
                     })
             else:
                 # General payload attribute filter (JSONB dot-path).

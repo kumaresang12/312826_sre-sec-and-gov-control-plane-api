@@ -461,7 +461,10 @@ class TestEvidencePackExportServiceExport:
     @pytest.fixture(autouse=True)
     def mock_create_task(self):
         """Prevent fire-and-forget call_audit_event from running during unit tests."""
-        with patch("service.evidencePackExportService.asyncio.create_task"):
+        with patch(
+            "service.evidencePackExportService.asyncio.create_task",
+            side_effect=lambda coro: coro.close(),
+        ):
             yield
 
     @pytest.mark.asyncio

@@ -53,6 +53,12 @@ class TestAuditEventQueryServiceValidation:
         with pytest.raises(ValueError, match="non-empty string"):
             await svc.retrieve_audit_events("policy.denied", reason_code=["CROSS_REGION", "  "])
 
+    @pytest.mark.asyncio
+    async def test_unsupported_type_reason_code_raises(self):
+        svc = self._make_svc()
+        with pytest.raises(ValueError, match="reason_code must be a str or list"):
+            await svc.retrieve_audit_events("policy.denied", reason_code=123)
+
 
 # ---------------------------------------------------------------------------
 # retrieve_audit_events — filter building (happy path)
@@ -122,6 +128,31 @@ class TestAuditEventQueryServiceSuccess:
         await svc.retrieve_audit_events("policy.denied", reason_code=None)
         filters = db.find.call_args.kwargs["filters"]
         assert not any(f.get("json_array_key") == "code" for f in filters)
+
+    @pytest.mark.asyncio
+    async def test_reason_code_with_whitespace_is_stripped_in_filter(self):
+        """Scalar reason_code with surrounding whitespace is normalised before the DB filter."""
+        svc, db = self._make_svc()
+        await svc.retrieve_audit_events("policy.denied", reason_code="  CROSS_REGION  ")
+        filters = db.find.call_args.kwargs["filters"]
+        assert {
+            "field": "payload.response_payload.reasons",
+            "json_array_key": "code",
+            "value": "CROSS_REGION",
+        } in filters
+
+    @pytest.mark.asyncio
+    async def test_reason_code_list_with_whitespace_is_stripped_in_filter(self):
+        """List reason_code entries with surrounding whitespace are normalised before the DB filter."""
+        svc, db = self._make_svc()
+        await svc.retrieve_audit_events("policy.denied", reason_code=["  CROSS_REGION  ", " HIGH_RISK "])
+        filters = db.find.call_args.kwargs["filters"]
+        assert {
+            "field": "payload.response_payload.reasons",
+            "json_array_key": "code",
+            "operator": "in",
+            "value": ["CROSS_REGION", "HIGH_RISK"],
+        } in filters
 
     @pytest.mark.asyncio
     async def test_attribute_filters_added_as_field_filters(self):

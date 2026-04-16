@@ -1103,12 +1103,46 @@ class TestBuildAuditEventFilters:
         assert rc_filters[0]["value"] == ["R001", "R002"]
 
     def test_reason_code_list_skips_empty_items(self):
-        """Empty strings in a reason_code list are stripped; all-empty list is dropped."""
+        """Empty and whitespace-only strings in a reason_code list are stripped; all-empty list is dropped."""
         filters = _build_audit_event_filters(
             "event", {"reason_code": ["", ""]}, _TIME_START, _TIME_END
         )
         rc_filters = [f for f in filters if f.get("field") == "payload.response_payload.reasons"]
         assert len(rc_filters) == 0
+
+    def test_reason_code_list_skips_whitespace_only_items(self):
+        """Whitespace-only strings in a reason_code list are stripped and dropped."""
+        filters = _build_audit_event_filters(
+            "event", {"reason_code": [" ", "  "]}, _TIME_START, _TIME_END
+        )
+        rc_filters = [f for f in filters if f.get("field") == "payload.response_payload.reasons"]
+        assert len(rc_filters) == 0
+
+    def test_reason_code_list_strips_whitespace_from_valid_items(self):
+        """Whitespace surrounding valid codes is stripped before the filter is built."""
+        filters = _build_audit_event_filters(
+            "event", {"reason_code": ["  R001  ", " R002 "]}, _TIME_START, _TIME_END
+        )
+        rc_filters = [f for f in filters if f.get("field") == "payload.response_payload.reasons"]
+        assert len(rc_filters) == 1
+        assert rc_filters[0]["value"] == ["R001", "R002"]
+
+    def test_reason_code_whitespace_only_scalar_is_skipped(self):
+        """A whitespace-only scalar reason_code is silently dropped (no filter added)."""
+        filters = _build_audit_event_filters(
+            "event", {"reason_code": "   "}, _TIME_START, _TIME_END
+        )
+        rc_filters = [f for f in filters if f.get("field") == "payload.response_payload.reasons"]
+        assert len(rc_filters) == 0
+
+    def test_reason_code_scalar_whitespace_is_stripped(self):
+        """Surrounding whitespace on a scalar reason_code is stripped before the filter is built."""
+        filters = _build_audit_event_filters(
+            "event", {"reason_code": "  R001  "}, _TIME_START, _TIME_END
+        )
+        rc_filters = [f for f in filters if f.get("field") == "payload.response_payload.reasons"]
+        assert len(rc_filters) == 1
+        assert rc_filters[0]["value"] == "R001"
 
     def test_reason_code_list_with_some_empty_items_keeps_valid(self):
         """Valid codes are kept even when the list also contains empty strings."""
