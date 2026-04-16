@@ -241,13 +241,22 @@ class GenerateEvidencePackOptions(BaseModel):
     # the payload column is always included until selective exclusion is implemented.
     include_raw_events: bool = True
     # Maximum number of audit_event rows returned per control evidence file.
-    # Defaults to 1000 when not provided; capped at 10000 per request.
-    max_events_per_control: Optional[int] = Field(
+    # Defaults to 1000 when not provided or when JSON null is supplied.
+    # Capped at 10000 per control to prevent unbounded DB reads.
+    max_events_per_control: int = Field(
         default=1000,
         ge=1,
         le=10000,
-        description="Maximum number of events to include per control (1-10000, default 1000).",
+        description="Maximum number of events to include per control evidence file (1-10000, default 1000).",
     )
+
+    @field_validator("max_events_per_control", mode="before")
+    @classmethod
+    def _coerce_null_to_default(cls, v: object) -> object:
+        """Treat JSON null as 'not provided' and fall back to the field default (1000)."""
+        if v is None:
+            return 1000
+        return v
     # Placeholder — test-detail inclusion is not yet implemented.
     include_test_details: bool = False
 

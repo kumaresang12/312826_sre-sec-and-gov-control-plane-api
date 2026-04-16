@@ -28,7 +28,7 @@ from service.evidencePackExportService import (
     EvidencePackExportService,
     EvidencePackExportError,
 )
-from schemas.evidence_packs import GenerateEvidencePackRequest, GetEvidencePackParams
+from schemas.evidence_packs import GenerateEvidencePackOptions, GenerateEvidencePackRequest, GetEvidencePackParams
 from service.evidencePackGenerationService import (
     EvidencePackGenerationError,
     evidencePackGenerationService,
@@ -676,7 +676,7 @@ async def generate_evidence_pack(
             requested_at=requested_at,
             db=db,
             storage=storage,
-            max_events_per_control=options.max_events_per_control if options else 1000,
+            max_events_per_control=options.max_events_per_control if options else GenerateEvidencePackOptions.model_fields["max_events_per_control"].default,
             include_raw_events=True,  # hardcoded until selective raw-event inclusion is implemented
         )
     except EvidencePackGenerationError as exc:

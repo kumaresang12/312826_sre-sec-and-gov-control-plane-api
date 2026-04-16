@@ -433,6 +433,18 @@ class TestGenerateEndpointRequestValidation:
             response = authed_client.post("/v1/evidence-packs:generate", json=body)
         assert response.status_code == 202
 
+    def test_null_max_events_coerced_to_default(self, authed_client):
+        """JSON null for max_events_per_control is treated as 'not provided' and coerced to 1000."""
+        body = {**_VALID_BODY, "options": {"max_events_per_control": None}}
+        with patch(
+            "app.main.evidencePackGenerationService",
+            new_callable=AsyncMock,
+            return_value=_SERVICE_RESULT,
+        ) as mock_svc:
+            response = authed_client.post("/v1/evidence-packs:generate", json=body)
+        assert response.status_code == 202
+        assert mock_svc.call_args.kwargs["max_events_per_control"] == 1000
+
     def test_missing_x_trace_id_header_returns_4xx(self, mock_adapter):
         """x-trace-id is a required header; omitting it should return 4xx."""
         app.dependency_overrides[verify_token] = lambda: MOCK_TOKEN_PAYLOAD
