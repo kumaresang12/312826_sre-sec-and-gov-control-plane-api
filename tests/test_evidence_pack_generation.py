@@ -310,8 +310,8 @@ class TestGenerateEndpointSuccess:
 
         assert mock_svc.call_args.kwargs["max_events_per_control"] == 250
 
-    def test_no_options_passes_none_max_events(self, authed_client):
-        """When options is omitted, max_events_per_control is passed as None."""
+    def test_no_options_passes_default_max_events(self, authed_client):
+        """When options is omitted, max_events_per_control defaults to 1000."""
         with patch(
             "app.main.evidencePackGenerationService",
             new_callable=AsyncMock,
@@ -319,7 +319,19 @@ class TestGenerateEndpointSuccess:
         ) as mock_svc:
             authed_client.post("/v1/evidence-packs:generate", json=_VALID_BODY)
 
-        assert mock_svc.call_args.kwargs["max_events_per_control"] is None
+        assert mock_svc.call_args.kwargs["max_events_per_control"] == 1000
+
+    def test_empty_options_passes_default_max_events(self, authed_client):
+        """When options is provided but max_events_per_control is omitted, default 1000 is used."""
+        body = {**_VALID_BODY, "options": {}}
+        with patch(
+            "app.main.evidencePackGenerationService",
+            new_callable=AsyncMock,
+            return_value=_SERVICE_RESULT,
+        ) as mock_svc:
+            authed_client.post("/v1/evidence-packs:generate", json=body)
+
+        assert mock_svc.call_args.kwargs["max_events_per_control"] == 1000
 
 
 # ===========================================================================
@@ -393,6 +405,45 @@ class TestGenerateEndpointRequestValidation:
         """max_events_per_control must be >= 1."""
         body = {**_VALID_BODY, "options": {"max_events_per_control": 0}}
         assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 422
+
+    def test_returns_422_when_max_events_exceeds_10000(self, authed_client):
+        """max_events_per_control must be <= 10000."""
+        body = {**_VALID_BODY, "options": {"max_events_per_control": 10001}}
+        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 422
+
+    def test_returns_202_when_max_events_is_exactly_10000(self, authed_client):
+        """max_events_per_control == 10000 is the valid upper boundary."""
+        body = {**_VALID_BODY, "options": {"max_events_per_control": 10000}}
+        with patch(
+            "app.main.evidencePackGenerationService",
+            new_callable=AsyncMock,
+            return_value=_SERVICE_RESULT,
+        ):
+            response = authed_client.post("/v1/evidence-packs:generate", json=body)
+        assert response.status_code == 202
+
+    def test_returns_202_when_max_events_is_exactly_one(self, authed_client):
+        """max_events_per_control == 1 is the valid lower boundary."""
+        body = {**_VALID_BODY, "options": {"max_events_per_control": 1}}
+        with patch(
+            "app.main.evidencePackGenerationService",
+            new_callable=AsyncMock,
+            return_value=_SERVICE_RESULT,
+        ):
+            response = authed_client.post("/v1/evidence-packs:generate", json=body)
+        assert response.status_code == 202
+
+    def test_null_max_events_coerced_to_default(self, authed_client):
+        """JSON null for max_events_per_control is treated as 'not provided' and coerced to 1000."""
+        body = {**_VALID_BODY, "options": {"max_events_per_control": None}}
+        with patch(
+            "app.main.evidencePackGenerationService",
+            new_callable=AsyncMock,
+            return_value=_SERVICE_RESULT,
+        ) as mock_svc:
+            response = authed_client.post("/v1/evidence-packs:generate", json=body)
+        assert response.status_code == 202
+        assert mock_svc.call_args.kwargs["max_events_per_control"] == 1000
 
     def test_missing_x_trace_id_header_returns_4xx(self, mock_adapter):
         """x-trace-id is a required header; omitting it should return 4xx."""
