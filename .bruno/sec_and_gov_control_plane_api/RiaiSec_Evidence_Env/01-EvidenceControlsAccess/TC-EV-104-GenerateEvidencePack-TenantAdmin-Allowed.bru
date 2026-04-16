@@ -1,7 +1,7 @@
 meta {
-  name: TC-EV-129-AuditViewer-Denied-PUT-controls-ctrl-001
+  name: TC-EV-104-GenerateEvidencePack-TenantAdmin-Allowed
   type: http
-  seq: 29
+  seq: 4
 }
 
 post {
@@ -23,8 +23,8 @@ body:json {
   {
     "data": {
       "api": {
-        "uri": "/controls/ctrl-001",
-        "verb": "PUT"
+        "uri": "/evidence-packs:generate",
+        "verb": "POST"
       }
     }
   }
@@ -43,11 +43,11 @@ script:pre-request {
 }
 
 tests {
-  test("should return HTTP 403 deny", function() {
-    expect(res.getStatus()).to.equal(403);
+  test("should return HTTP 200 allow", function() {
+    expect(res.getStatus()).to.equal(200);
     const result = res.getBody().result;
-    expect(result.decision).to.equal("deny");
-    expect(result.reasons).to.be.an("array").that.is.not.empty;
+    expect(result.decision).to.equal("allow");
+    expect(result.reasons).to.deep.equal([]);
   });
 }
 

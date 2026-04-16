@@ -1,7 +1,7 @@
 meta {
-  name: TC-EV-116-SecurityAdmin-GET-controls-ctrl-001
+  name: TC-EV-112-GenerateEvidencePack-SecurityAdmin-Allowed
   type: http
-  seq: 16
+  seq: 12
 }
 
 post {
@@ -23,8 +23,8 @@ body:json {
   {
     "data": {
       "api": {
-        "uri": "/controls/ctrl-001",
-        "verb": "GET"
+        "uri": "/evidence-packs:generate",
+        "verb": "POST"
       }
     }
   }

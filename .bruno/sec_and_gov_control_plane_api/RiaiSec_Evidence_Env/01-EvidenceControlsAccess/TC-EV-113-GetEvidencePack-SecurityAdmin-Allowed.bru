@@ -1,7 +1,7 @@
 meta {
-  name: TC-EV-106-TenantAdmin-POST-evidence-packs-generate
+  name: TC-EV-113-GetEvidencePack-SecurityAdmin-Allowed
   type: http
-  seq: 6
+  seq: 13
 }
 
 post {
@@ -23,8 +23,8 @@ body:json {
   {
     "data": {
       "api": {
-        "uri": "/evidence-packs:generate",
-        "verb": "POST"
+        "uri": "/evidence-packs/ep-001",
+        "verb": "GET"
       }
     }
   }

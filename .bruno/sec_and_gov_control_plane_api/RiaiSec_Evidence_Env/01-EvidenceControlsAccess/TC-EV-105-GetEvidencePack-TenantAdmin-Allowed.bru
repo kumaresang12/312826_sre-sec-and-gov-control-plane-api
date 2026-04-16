@@ -1,7 +1,7 @@
 meta {
-  name: TC-EV-103-TenantAdmin-POST-controls
+  name: TC-EV-105-GetEvidencePack-TenantAdmin-Allowed
   type: http
-  seq: 3
+  seq: 5
 }
 
 post {
@@ -23,8 +23,8 @@ body:json {
   {
     "data": {
       "api": {
-        "uri": "/controls",
-        "verb": "POST"
+        "uri": "/evidence-packs/ep-001",
+        "verb": "GET"
       }
     }
   }

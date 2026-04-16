@@ -1,7 +1,7 @@
 meta {
-  name: TC-EV-120-SecurityAdmin-PUT-evidence-packs-ep-001
+  name: TC-EV-106-SearchEvidencePacks-TenantAdmin-Allowed
   type: http
-  seq: 20
+  seq: 6
 }
 
 post {
@@ -23,8 +23,8 @@ body:json {
   {
     "data": {
       "api": {
-        "uri": "/evidence-packs/ep-001",
-        "verb": "PUT"
+        "uri": "/evidence-packs:search",
+        "verb": "POST"
       }
     }
   }

@@ -1,7 +1,7 @@
 meta {
-  name: TC-EV-131-AuditViewer-GET-evidence-packs-ep-001
+  name: TC-EV-116-ExportEvidencePack-SecurityAdmin-Allowed
   type: http
-  seq: 31
+  seq: 16
 }
 
 post {
@@ -23,7 +23,7 @@ body:json {
   {
     "data": {
       "api": {
-        "uri": "/evidence-packs/ep-001",
+        "uri": "/evidence-packs/ep-001:export",
         "verb": "GET"
       }
     }
