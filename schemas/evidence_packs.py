@@ -241,11 +241,12 @@ class GenerateEvidencePackOptions(BaseModel):
     # the payload column is always included until selective exclusion is implemented.
     include_raw_events: bool = True
     # Maximum number of audit_event rows returned per control evidence file.
-    # None means no limit (return all matching rows).
+    # Defaults to 1000 when not provided; capped at 10000 per request.
     max_events_per_control: Optional[int] = Field(
-        default=None,
+        default=1000,
         ge=1,
-        description="Maximum audit events returned per control. Omit for no limit.",
+        le=10000,
+        description="Maximum number of events to include per control (1-10000, default 1000).",
     )
     # Placeholder — test-detail inclusion is not yet implemented.
     include_test_details: bool = False

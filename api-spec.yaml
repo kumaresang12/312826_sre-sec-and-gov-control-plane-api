@@ -1848,10 +1848,10 @@ components:
             max_events_per_control:
               type: integer
               minimum: 1
-              maximum: 1000
-              default: 100
-              description: Maximum number of raw audit events to include per control
-              example: 20
+              maximum: 10000
+              default: 1000
+              description: Maximum number of events to include per control
+              example: 1000
 
     GenerateEvidencePackResponse:
       type: object

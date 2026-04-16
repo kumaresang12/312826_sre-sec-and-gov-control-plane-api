@@ -676,7 +676,7 @@ async def generate_evidence_pack(
             requested_at=requested_at,
             db=db,
             storage=storage,
-            max_events_per_control=options.max_events_per_control if options else None,
+            max_events_per_control=options.max_events_per_control if options else 1000,
             include_raw_events=True,  # hardcoded until selective raw-event inclusion is implemented
         )
     except EvidencePackGenerationError as exc:
