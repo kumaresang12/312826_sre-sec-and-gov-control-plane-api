@@ -111,15 +111,14 @@ BEGIN
     END IF;
     
     -- Check that all elements have required fields with non-null values
-    -- Also check that filter is an object containing reason_code field (string or array)
+    -- filter must be an object; reason_code is optional but if present must be string or array
     RETURN (
         SELECT bool_and(
             jsonb_typeof(elem) = 'object' AND
             elem ? 'type' AND elem->>'type' IS NOT NULL AND
             elem ? 'pattern' AND elem->>'pattern' IS NOT NULL AND
             elem ? 'filter' AND jsonb_typeof(elem->'filter') = 'object' AND
-            (elem->'filter') ? 'reason_code' AND
-            jsonb_typeof((elem->'filter')->'reason_code') IN ('string', 'array') AND
+            (NOT (elem->'filter') ? 'reason_code' OR jsonb_typeof((elem->'filter')->'reason_code') IN ('string', 'array')) AND
             elem ? 'description' AND elem->>'description' IS NOT NULL AND
             elem ? 'filename' AND elem->>'filename' IS NOT NULL
         )
