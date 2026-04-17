@@ -2212,8 +2212,12 @@ components:
         filter:
           type: object
           additionalProperties:
-            type: string
-          description: Optional key-value filters
+            oneOf:
+              - type: string
+              - type: array
+                items:
+                  type: string
+          description: Optional key-value filters; values may be a single string or a list of strings
         description:
           type: string
           description: Optional human-readable evidence notes
