@@ -1,0 +1,112 @@
+{
+  "_comment": "ISMS Baseline Seed Data — DEFAULT control sets for Evidence API MVP. Three control sets: 'authorization' (all policy decisions), 'residency' (cross-region enforcement), 'connector' (all connector gate and policy codes). Each control set has exactly one control with one required_evidence entry. reason_code is an array of all applicable error codes for that control.",
+
+  "controls": [
+    {
+      "control_id": "ISMS-AUTH-001",
+      "title": "Least Privilege RBAC/ABAC",
+      "statement": "Every access decision made by the policy enforcement engine must be recorded as an audit event to ensure complete auditability of all authorization actions across the platform.",
+      "required_tests": [],
+      "required_evidence": [
+        {
+          "type": "audit_event",
+          "pattern": "policy.decision.made*",
+          "filter": {},
+          "description": "All policy decisions (allow and deny) recorded by the policy enforcement engine during the audit window.",
+          "filename": "authorization_policy_decisions.csv"
+        }
+      ],
+      "frequency": "quarterly",
+      "owner": "platform",
+      "description": "Proves that every access decision made by the policy engine is recorded for audit and investigation.",
+      "related_controls": [],
+      "is_active": true,
+      "version": 1
+    },
+    {
+      "control_id": "ISMS-RES-001",
+      "title": "Data Residency Enforcement",
+      "statement": "All cross-region data movement restrictions must be enforced by the policy engine and all residency-related denial events must be captured for audit, covering CROSS_REGION_RESTRICTED and CROSS_REGION_NOT_ALLOWED reason codes.",
+      "required_tests": [],
+      "required_evidence": [
+        {
+          "type": "audit_event",
+          "pattern": "policy.decision.denied",
+          "filter": {
+            "reason_code": [
+              "CROSS_REGION_RESTRICTED",
+              "CROSS_REGION_NOT_ALLOWED"
+            ]
+          },
+          "description": "All policy decisions where cross-region data movement was restricted or not allowed under tenant residency policy.",
+          "filename": "residency_violations.csv"
+        }
+      ],
+      "frequency": "quarterly",
+      "owner": "platform",
+      "description": "Proves that data residency constraints are actively enforced and all cross-region violations are captured in the audit log.",
+      "related_controls": [],
+      "is_active": true,
+      "version": 1
+    },
+    {
+      "control_id": "ISMS-CON-001",
+      "title": "Deny-by-Default Connector Policy",
+      "statement": "All connector access violations — including gate failures (missing ID, unknown connector, disabled connector) and policy denials (region, classification, role, and action restrictions) — must be enforced by the policy engine and captured as audit events.",
+      "required_tests": [],
+      "required_evidence": [
+        {
+          "type": "audit_event",
+          "pattern": "policy.decision.denied",
+          "filter": {
+            "reason_code": [
+              "CONNECTOR_ID_REQUIRED",
+              "CONNECTOR_NOT_FOUND",
+              "CONNECTOR_DISABLED",
+              "CONNECTOR_REGION_DENIED",
+              "CONNECTOR_CLASSIFICATION_DENIED",
+              "CONNECTOR_ROLE_DENIED",
+              "CONNECTOR_ACTION_DENIED"
+            ]
+          },
+          "description": "All policy decisions related to connector access gate failures and policy enforcement violations.",
+          "filename": "connector_violations.csv"
+        }
+      ],
+      "frequency": "quarterly",
+      "owner": "platform",
+      "description": "Proves that all connector governance controls (gate validation and policy enforcement) are actively enforced and all violation events are captured for audit.",
+      "related_controls": [],
+      "is_active": true,
+      "version": 1
+    }
+  ],
+
+  "controls_to_control_set": [
+    {
+      "id": "<GENERATE_UUID>",
+      "control_id": "ISMS-AUTH-001",
+      "control_set": "ISO27001"
+    },
+    {
+      "id": "<GENERATE_UUID>",
+      "control_id": "ISMS-AUTH-001",
+      "control_set": "SOC2"
+    },
+    {
+      "id": "<GENERATE_UUID>",
+      "control_id": "ISMS-RES-001",
+      "control_set": "ISO27001"
+    },
+    {
+      "id": "<GENERATE_UUID>",
+      "control_id": "ISMS-RES-001",
+      "control_set": "SOC2"
+    },
+    {
+      "id": "<GENERATE_UUID>",
+      "control_id": "ISMS-CON-001",
+      "control_set": "RIAI"
+    }
+  ]
+}

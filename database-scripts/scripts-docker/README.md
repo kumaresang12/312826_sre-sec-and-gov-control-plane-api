@@ -24,6 +24,7 @@ The schema includes 17 performance indexes, 7 CHECK constraints for enum validat
 - **`init_db_docker.sh`** - Initialize complete database schema (tables, indexes, constraints, triggers)
 - **`drop_db_docker.sh`** - Drop all Evidence Service tables with CASCADE (includes safety confirmation)
 - **`validate_setup.sh`** - Quick validation of schema setup (tables, indexes, triggers)
+- **`init_baseline_controls_docker.sh`** - Idempotent upsert of ISMS Baseline controls from `seed-controls-isms-baseline.json` into `controls` and `controls_to_control_set`
 
 ---
 
@@ -83,7 +84,78 @@ Quick check that everything is configured correctly:
 - ✓ All 17 indexes exist
 - ✓ All 2 triggers exist
 
-### 3. Drop Database (Clean Up)
+### 3. Seed ISMS Baseline Controls
+Populates the `controls` and `controls_to_control_set` tables from `seed-controls-isms-baseline.json`. Safe to run multiple times — uses `ON CONFLICT DO UPDATE`.
+
+**Prerequisites:** `jq` must be installed on the **host** machine (not inside the container). `uuidgen` (or `python3`) is also required on the host to resolve `<GENERATE_UUID>` placeholders in the seed file.
+
+> `uuidgen` is included in `util-linux` (pre-installed on most Linux distros) and macOS by default. If unavailable, `python3` is used as a fallback.
+
+#### Linux / macOS
+```bash
+# Install jq if needed
+# macOS:         brew install jq
+# Ubuntu/Debian: sudo apt-get install jq
+
+# Using default container and default seed file
+bash init_baseline_controls_docker.sh
+
+# Using a custom db_config.env
+bash init_baseline_controls_docker.sh db_config.env
+
+# Using a custom config and a different seed file
+bash init_baseline_controls_docker.sh db_config.env /path/to/custom-seed.json
+```
+
+#### Windows (WSL) — recommended
+```powershell
+# From the repository root in PowerShell or Command Prompt:
+wsl bash database-scripts/scripts-docker/init_baseline_controls_docker.sh
+
+# With a custom config:
+wsl bash database-scripts/scripts-docker/init_baseline_controls_docker.sh db_config.env
+
+# With a custom config and a different seed file:
+wsl bash database-scripts/scripts-docker/init_baseline_controls_docker.sh db_config.env /path/to/custom-seed.json
+```
+
+#### Windows (Git Bash)
+```bash
+# Open Git Bash and navigate to the scripts folder:
+cd database-scripts/scripts-docker
+bash init_baseline_controls_docker.sh
+
+# With a custom config:
+bash init_baseline_controls_docker.sh db_config.env
+```
+
+**Expected Output:**
+```
+=== Testing Container Connection ===
+✓ Container connection successful
+
+Resolving <GENERATE_UUID> placeholders...
+✓ UUIDs generated
+
+=== Generating Seed SQL ===
+✓ SQL generated
+
+=== Executing Seed SQL ===
+✓ controls seeded
+✓ controls_to_control_set seeded
+
+=== Seed Summary ===
+Controls in table:              3
+Control set mappings in table:  3
+
+=== Seeding Complete ===
+```
+
+> The UUID resolution lines only appear when the seed file contains `<GENERATE_UUID>` placeholders. They are suppressed on subsequent runs if placeholders have already been replaced.
+
+**Note:** Run `init_db_docker.sh` before seeding to ensure tables exist.
+
+### 4. Drop Database (Clean Up)
 Remove all Evidence Service tables:
 ```bash
 ./drop_db_docker.sh
@@ -219,10 +291,11 @@ stage('Database Setup') {
 ## Notes
 
 - **Docker-Only**: These scripts require Docker and use `docker exec` for all operations
-- **No psql Client Needed**: All commands run inside the container
+- **No psql Client Needed**: All database commands run inside the container
 - **Local Development**: Optimized for local development workflows
 - **For AWS/Remote**: Use the `../scripts-direct/` folder instead
-- **Idempotent**: Scripts can be run multiple times safely
+- **Idempotent**: Scripts can be run multiple times safely (CREATE IF NOT EXISTS, ON CONFLICT DO UPDATE)
 - **Safe Drops**: Drop script requires confirmation to prevent accidents
+- **Seed Requires jq on Host**: `init_baseline_controls_docker.sh` uses `jq` on the host to generate SQL; the container only executes it
 
 ---
