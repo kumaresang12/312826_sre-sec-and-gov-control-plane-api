@@ -88,7 +88,8 @@ def authed_client(mock_adapter):
     app.dependency_overrides[get_adapter] = _override_get_adapter
 
     mock_db = AsyncMock()
-    with patch("app.main.DatabaseService", return_value=mock_db):
+    with patch("app.main.DatabaseService", return_value=mock_db), \
+         patch("app.main.authorize_request", new_callable=AsyncMock):
         with TestClient(app) as client:
             client.headers.update(TRACE_HEADERS)
             yield client

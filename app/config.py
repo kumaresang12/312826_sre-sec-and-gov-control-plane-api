@@ -21,6 +21,7 @@ CONFIG = {
         "authzPolicy": os.getenv("OPA_AUTHZ_POLICY", "/v1/data/authz/v1/decision/decision"),
         "policyVersion": os.getenv("OPA_POLICY_VERSION", "v1.0.0")
     },
+    "decision_api_url": os.getenv("DECISION_API_URL", "http://localhost:8003"),
     "postgres": {
         # Set POSTGRES_DSN to a full DSN string to override individual params.
         "dsn": os.getenv("POSTGRES_DSN"),

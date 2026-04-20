@@ -18,6 +18,7 @@ from service.controlsService import ControlNotFoundError
 
 from app.config import get_config
 from data.keycloakAdapter import fetch_realm_public_key
+import httpx
 from service import authorizationService, controlsService, evidencePacksService
 from service.authorizationService import extract_realm_from_issuer, validate_issuer, map_jwt_claims
 from middleware.securityHeaders import SecurityHeadersMiddleware
@@ -308,6 +309,51 @@ def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
         logger.error(f"Token verification failed: {str(e)}")
         raise HTTPException(status_code=401, detail="Token verification failed")
 
+
+async def authorize_request(request: Request, uri: str, verb: str, trace_headers: dict) -> None:
+    """
+    Authorize an incoming request by calling the Decision API endpoint
+    ``POST /v1/policies/decide`` over HTTP.  Raises HTTP 403 when the
+    decision is "deny".
+
+    Args:
+        request:  The incoming FastAPI Request (used to forward the
+                  Authorization header).
+        uri:  The OPA policy URI to evaluate (e.g. "/controls", "/evidence-packs/{id}").
+        verb: The HTTP method (GET, POST, PUT, …).
+        trace_headers: Dict with "x-trace-id" and "x-request-id".
+    """
+    config = get_config()
+    decision_api_url = config.get("decision_api_url", "http://localhost:8003")
+    url = f"{decision_api_url}/v1/policies/decide"
+
+    auth_header = request.headers.get("authorization", "")
+    headers = {
+        "Authorization": auth_header,
+        "x-trace-id": trace_headers.get("x-trace-id", ""),
+        "x-request-id": trace_headers.get("x-request-id", ""),
+        "Content-Type": "application/json",
+    }
+    payload = {"data": {"api": {"uri": uri, "verb": verb}}}
+
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(url, json=payload, headers=headers, timeout=10)
+        body = resp.json()
+    except Exception as exc:
+        logger.error("Decision API call failed: %s", exc)
+        raise HTTPException(status_code=503, detail="Authorization service unavailable")
+
+    result = body.get("result", {})
+    if resp.status_code == 403 or result.get("decision") != "allow":
+        reasons = result.get("reasons", [])
+        logger.warning(
+            "Authorization denied for %s %s — reasons: %s",
+            verb, uri, reasons,
+        )
+        raise HTTPException(status_code=403, detail="Access denied by authorization policy")
+
+
 @app.post("/v1/policies/decide")
 def evaluate_authorization(
     auth_request: AuthorizationRequest, 
@@ -447,10 +493,11 @@ def _query_params_dependency(model: type[TParams]):
 @app.get("/v1/controls", response_model=ControlListResponse)
 async def list_controls_endpoint(
     params: Annotated[ListControlsParams, _query_params_dependency(ListControlsParams)],
+    request: Request,
     response: Response,
     x_trace_id: str = Header(..., alias="x-trace-id"),
     x_request_id: str = Header(..., alias="x-request-id"),
-    _token=Depends(verify_token),
+    token_payload: dict = Depends(verify_token),
     adapter=Depends(get_adapter)
 ):
     """Return a paginated list of compliance controls.
@@ -461,6 +508,7 @@ async def list_controls_endpoint(
     logger.debug(f"GET /v1/controls - Params: {params}, x-trace-id: {x_trace_id}, x-request-id: {x_request_id}")
     response.headers["x-trace-id"] = x_trace_id
     response.headers["x-request-id"] = x_request_id
+    await authorize_request(request, "/controls", "GET", {"x-trace-id": x_trace_id, "x-request-id": x_request_id})
     try:
         result = await controlsService.list_control_service(adapter, params)
         logger.debug(f"Controls list result: count={len(result.controls)} page={result.pagination.page} total={result.pagination.total_count}")
@@ -473,11 +521,12 @@ async def list_controls_endpoint(
 @app.get("/v1/controls/{control_id}", response_model=ControlDefinition)
 async def get_control_endpoint(
     _params: Annotated[GetControlParams, _query_params_dependency(GetControlParams)],
+    request: Request,
     response: Response,
     x_trace_id: str = Header(..., alias="x-trace-id"),
     x_request_id: str = Header(..., alias="x-request-id"),
     control_id: str = Path(..., max_length=50, pattern=r"^[\w-]+$"),
-    _token=Depends(verify_token),
+    token_payload: dict = Depends(verify_token),
     adapter=Depends(get_adapter)
 ):
     """Fetch a single control by its ID.
@@ -488,6 +537,7 @@ async def get_control_endpoint(
     logger.debug(f"GET /v1/controls/{{control_id}} - control_id: {control_id}, x-trace-id: {x_trace_id}, x-request-id: {x_request_id}")
     response.headers["x-trace-id"] = x_trace_id
     response.headers["x-request-id"] = x_request_id
+    await authorize_request(request, f"/controls/{control_id}", "GET", {"x-trace-id": x_trace_id, "x-request-id": x_request_id})
     try:
         result = await controlsService.get_control_service(adapter, control_id)
         logger.debug(f"Control fetched: control_id={control_id}")
@@ -508,6 +558,7 @@ async def get_control_endpoint(
 @app.post("/v1/evidence-packs:search", response_model=SearchEvidencePacksResponse)
 async def search_evidence_packs_endpoint(
     request_body: SearchEvidencePacksRequest,
+    request: Request,
     response: Response,
     x_trace_id: str = Header(..., alias="x-trace-id"),
     x_request_id: str = Header(..., alias="x-request-id"),
@@ -527,6 +578,7 @@ async def search_evidence_packs_endpoint(
     # Set response headers
     response.headers["x-trace-id"] = x_trace_id
     response.headers["x-request-id"] = x_request_id
+    await authorize_request(request, "/evidence-packs:search", "POST", {"x-trace-id": x_trace_id, "x-request-id": x_request_id})
     
     # Extract tenant_id from JWT token for tenant isolation
     mapped_claims = map_jwt_claims(token_payload)
@@ -576,6 +628,7 @@ async def export_evidence_pack(
     # Set response headers
     response.headers["x-trace-id"] = x_trace_id
     response.headers["x-request-id"] = x_request_id
+    await authorize_request(request, f"/evidence-packs/{pack_id}:export", "GET", {"x-trace-id": x_trace_id, "x-request-id": x_request_id})
 
     # Validate pack_id as UUID via Pydantic.
     try:
@@ -644,6 +697,7 @@ async def generate_evidence_pack(
 
     response.headers["x-trace-id"] = x_trace_id
     response.headers["x-request-id"] = x_request_id
+    await authorize_request(request, "/evidence-packs:generate", "POST", {"x-trace-id": x_trace_id, "x-request-id": x_request_id})
 
     # Derive tenant_id from JWT issuer: extract the realm from the 'iss' claim.
     # e.g. http://localhost:8080/realms/tenant_a -> tenant_a
@@ -703,7 +757,7 @@ async def validate_evidence_pack(
     validation_request: ValidateEvidencePackRequest | None = Body(default=None),
     x_trace_id: str = Header(..., alias="x-trace-id"),
     x_request_id: str = Header(..., alias="x-request-id"),
-    _token=Depends(verify_token),
+    token_payload: dict = Depends(verify_token),
     adapter=Depends(get_adapter),
 ):
     """Re-run validation for an existing evidence pack using the persisted artifact."""
@@ -711,6 +765,7 @@ async def validate_evidence_pack(
     logger.debug(f"Headers: {dict(request.headers)}")
     trace_headers = {"x-trace-id": x_trace_id, "x-request-id": x_request_id}
     response.headers.update(trace_headers)
+    await authorize_request(request, f"/evidence-packs/{pack_id}:validate", "POST", trace_headers)
 
     try:
         EvidencePackIdentifier(pack_id=pack_id)
@@ -779,6 +834,7 @@ async def get_evidence_pack(
     response.headers["x-trace-id"] = x_trace_id
     if x_request_id:
         response.headers["x-request-id"] = x_request_id
+    await authorize_request(request, f"/evidence-packs/{pack_id}", "GET", {"x-trace-id": x_trace_id, "x-request-id": x_request_id or ""})
 
     try:
         uuid.UUID(pack_id)
