@@ -25,9 +25,26 @@ class GetControlParams(BaseModel):
 class RequiredEvidence(BaseModel):
     type: Literal["audit_event", "test_result"]
     pattern: str
-    filter: dict[str, str | None] | None = None
+    filter: dict[str, str | list[str] | None] | None = None
     description: str | None = None
     filename: str
+
+    @field_validator("filter")
+    @classmethod
+    def restrict_list_values_to_reason_code(
+        cls, v: dict[str, str | list[str] | None] | None
+    ) -> dict[str, str | list[str] | None] | None:
+        # Only reason_code is interpreted as a list downstream; reject list
+        # values on any other key to prevent silent no-op filters.
+        if v is None:
+            return v
+        for key, value in v.items():
+            if isinstance(value, list) and key != "reason_code":
+                raise ValueError(
+                    f"List values are only supported for 'reason_code'; "
+                    f"got a list for key '{key}'."
+                )
+        return v
 
 
 class ControlDefinition(BaseModel):

@@ -2211,9 +2211,23 @@ components:
           description: Pattern used to identify required evidence
         filter:
           type: object
+          nullable: true
+          properties:
+            reason_code:
+              nullable: true
+              oneOf:
+                - type: string
+                - type: array
+                  items:
+                    type: string
           additionalProperties:
+            nullable: true
             type: string
-          description: Optional key-value filters
+          description: >-
+            Optional key-value filters. `reason_code` accepts a scalar string,
+            an array of strings, or null (matched against
+            payload.response_payload.reasons[*].code). All other keys accept a
+            scalar string or null (equality match).
         description:
           type: string
           description: Optional human-readable evidence notes
