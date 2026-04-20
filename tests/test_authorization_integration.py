@@ -1,11 +1,9 @@
 """
-Tests for the authorize_request integration across all resource endpoints.
+Tests for authorize_request integration across resource endpoints.
 
 Validates that:
-  - Each endpoint calls authorize_request with the correct URI and HTTP verb
   - When authorization returns "deny", endpoints return HTTP 403
-  - When authorization returns "allow", endpoints proceed normally
-  - The authorize_request function itself correctly delegates to the
+  - The authorize_request function itself delegates to the
     Decision API endpoint (/v1/policies/decide) via HTTP and raises
     HTTPException on deny
 
@@ -16,7 +14,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from starlette.testclient import TestClient as StarletteTestClient
 
 from app.main import app, get_adapter, verify_token, authorize_request
 
@@ -64,10 +61,12 @@ DENY_RESPONSE_BODY = {
 
 
 def _mock_http_response(status_code, json_body):
-    """Create a mock requests.Response."""
+    """Create a mock HTTP response."""
     mock_resp = MagicMock()
     mock_resp.status_code = status_code
     mock_resp.json.return_value = json_body
+    mock_resp.is_error = status_code >= 400
+    mock_resp.text = str(json_body)
     return mock_resp
 
 

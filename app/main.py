@@ -339,10 +339,30 @@ async def authorize_request(request: Request, uri: str, verb: str, trace_headers
     try:
         async with httpx.AsyncClient() as client:
             resp = await client.post(url, json=payload, headers=headers, timeout=10)
-        body = resp.json()
-    except Exception as exc:
-        logger.error("Decision API call failed: %s", exc)
+    except httpx.TimeoutException as exc:
+        logger.error("Decision API request timed out: %s", exc)
         raise HTTPException(status_code=503, detail="Authorization service unavailable")
+    except httpx.RequestError as exc:
+        logger.error("Decision API request failed: %s", exc)
+        raise HTTPException(status_code=503, detail="Authorization service unavailable")
+
+    # Handle unexpected HTTP errors (5xx, 4xx other than 403)
+    if resp.status_code != 403 and resp.is_error:
+        logger.error(
+            "Decision API returned HTTP %s: %s",
+            resp.status_code,
+            resp.text,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail=f"Authorization service error ({resp.status_code})",
+        )
+
+    try:
+        body = resp.json()
+    except ValueError as exc:
+        logger.error("Decision API returned invalid JSON: %s", exc)
+        raise HTTPException(status_code=503, detail="Invalid response from authorization service")
 
     result = body.get("result", {})
     if resp.status_code == 403 or result.get("decision") != "allow":
@@ -497,7 +517,7 @@ async def list_controls_endpoint(
     response: Response,
     x_trace_id: str = Header(..., alias="x-trace-id"),
     x_request_id: str = Header(..., alias="x-request-id"),
-    token_payload: dict = Depends(verify_token),
+    _token: dict = Depends(verify_token),
     adapter=Depends(get_adapter)
 ):
     """Return a paginated list of compliance controls.
@@ -526,7 +546,7 @@ async def get_control_endpoint(
     x_trace_id: str = Header(..., alias="x-trace-id"),
     x_request_id: str = Header(..., alias="x-request-id"),
     control_id: str = Path(..., max_length=50, pattern=r"^[\w-]+$"),
-    token_payload: dict = Depends(verify_token),
+    _token: dict = Depends(verify_token),
     adapter=Depends(get_adapter)
 ):
     """Fetch a single control by its ID.
@@ -757,7 +777,7 @@ async def validate_evidence_pack(
     validation_request: ValidateEvidencePackRequest | None = Body(default=None),
     x_trace_id: str = Header(..., alias="x-trace-id"),
     x_request_id: str = Header(..., alias="x-request-id"),
-    token_payload: dict = Depends(verify_token),
+    _token: dict = Depends(verify_token),
     adapter=Depends(get_adapter),
 ):
     """Re-run validation for an existing evidence pack using the persisted artifact."""
