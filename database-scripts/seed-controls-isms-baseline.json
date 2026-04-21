@@ -1,5 +1,5 @@
 {
-  "_comment": "ISMS Baseline Seed Data — DEFAULT control sets for Evidence API MVP. Three control sets: 'authorization' (all policy decisions), 'residency' (cross-region enforcement), 'connector' (all connector gate and policy codes). Each control set has exactly one control with one required_evidence entry. reason_code is an array of all applicable error codes for that control.",
+  "_comment": "ISMS Baseline Seed Data — DEFAULT controls for Evidence API MVP. Three controls mapped to compliance standards via controls_to_control_set: ISMS-AUTH-001 (all policy decisions) mapped to ISO27001 and SOC2; ISMS-RES-001 (cross-region enforcement) mapped to ISO27001 and SOC2; ISMS-CON-001 (connector gate and policy codes) mapped to RIAI. Produces 3 control rows and 5 controls_to_control_set rows. reason_code is an array of all applicable error codes for each control.",
 
   "controls": [
     {
@@ -84,27 +84,27 @@
 
   "controls_to_control_set": [
     {
-      "id": "<GENERATE_UUID>",
+      "id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
       "control_id": "ISMS-AUTH-001",
       "control_set": "ISO27001"
     },
     {
-      "id": "<GENERATE_UUID>",
+      "id": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
       "control_id": "ISMS-AUTH-001",
       "control_set": "SOC2"
     },
     {
-      "id": "<GENERATE_UUID>",
+      "id": "c3d4e5f6-a7b8-4c9d-ae1f-2a3b4c5d6e7f",
       "control_id": "ISMS-RES-001",
       "control_set": "ISO27001"
     },
     {
-      "id": "<GENERATE_UUID>",
+      "id": "d4e5f6a7-b8c9-4d0e-bf2a-3b4c5d6e7f80",
       "control_id": "ISMS-RES-001",
       "control_set": "SOC2"
     },
     {
-      "id": "<GENERATE_UUID>",
+      "id": "e5f6a7b8-c9d0-4e1f-8a3b-4c5d6e7f8091",
       "control_id": "ISMS-CON-001",
       "control_set": "RIAI"
     }

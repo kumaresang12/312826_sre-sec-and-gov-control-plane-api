@@ -22,6 +22,7 @@ The schema includes 17 performance indexes, 7 CHECK constraints for enum validat
 
 ### Database Management Scripts
 - **`init_db.sh`** - Initialize complete database schema (tables, indexes, constraints, triggers)
+- **`init_baseline_controls.sh`** - Seed ISMS baseline controls and control-set mappings from `seed-controls-isms-baseline.json`
 - **`drop_db.sh`** - Drop all Evidence Service tables with CASCADE (includes safety confirmation)
 - **`validate_setup.sh`** - Quick validation of schema setup (NO data insertion, read-only checks)
 - **`init_baseline_controls.sh`** - Idempotent upsert of ISMS Baseline controls from `seed-controls-isms-baseline.json` into `controls` and `controls_to_control_set`
@@ -187,17 +188,13 @@ Immutability Triggers:    2 / 2
 ### 4. Seed ISMS Baseline Controls
 Populates the `controls` and `controls_to_control_set` tables from `seed-controls-isms-baseline.json`. Safe to run multiple times — uses `ON CONFLICT DO UPDATE`.
 
-**Prerequisites:** `jq` must be installed. `uuidgen` (or `python3`) is required to resolve `<GENERATE_UUID>` placeholders in the seed file.
+**Prerequisites:** `jq` must be installed.
 
 #### Linux / macOS
 ```bash
 # Install jq if needed
 # macOS:         brew install jq
 # Ubuntu/Debian: sudo apt-get install jq
-
-# uuidgen is included in util-linux (pre-installed on most Linux distros)
-# macOS includes uuidgen by default
-# If unavailable, python3 is used as a fallback (no extra install needed)
 
 # Using default config and default seed file
 bash init_baseline_controls.sh
@@ -235,9 +232,7 @@ bash init_baseline_controls.sh db_config.env
 ```
 === Testing Database Connection ===
 ✓ Database connection successful
-
-Resolving <GENERATE_UUID> placeholders...
-✓ UUIDs generated
+✓ Required tables verified
 
 === Generating Seed SQL ===
 ✓ SQL generated
@@ -248,12 +243,12 @@ Resolving <GENERATE_UUID> placeholders...
 
 === Seed Summary ===
 Controls in table:              3
-Control set mappings in table:  3
+Control set mappings in table:  5
 
 === Seeding Complete ===
 ```
 
-> The UUID resolution lines only appear when the seed file contains `<GENERATE_UUID>` placeholders. They are suppressed on subsequent runs if placeholders have already been replaced.
+> The seed file uses stable fixed UUIDs — no `<GENERATE_UUID>` placeholder substitution is performed. Reported counts reflect cumulative table totals; if baseline data already exists the numbers will be higher than the seed file alone.
 
 **Note:** Run `init_db.sh` before seeding to ensure tables exist.
 

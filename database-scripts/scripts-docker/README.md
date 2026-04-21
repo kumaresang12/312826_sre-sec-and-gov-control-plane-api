@@ -22,6 +22,7 @@ The schema includes 17 performance indexes, 7 CHECK constraints for enum validat
 
 ### Database Management Scripts
 - **`init_db_docker.sh`** - Initialize complete database schema (tables, indexes, constraints, triggers)
+- **`init_baseline_controls_docker.sh`** - Seed ISMS baseline controls and control-set mappings from `seed-controls-isms-baseline.json`
 - **`drop_db_docker.sh`** - Drop all Evidence Service tables with CASCADE (includes safety confirmation)
 - **`validate_setup.sh`** - Quick validation of schema setup (tables, indexes, triggers)
 - **`init_baseline_controls_docker.sh`** - Idempotent upsert of ISMS Baseline controls from `seed-controls-isms-baseline.json` into `controls` and `controls_to_control_set`
@@ -87,9 +88,7 @@ Quick check that everything is configured correctly:
 ### 3. Seed ISMS Baseline Controls
 Populates the `controls` and `controls_to_control_set` tables from `seed-controls-isms-baseline.json`. Safe to run multiple times — uses `ON CONFLICT DO UPDATE`.
 
-**Prerequisites:** `jq` must be installed on the **host** machine (not inside the container). `uuidgen` (or `python3`) is also required on the host to resolve `<GENERATE_UUID>` placeholders in the seed file.
-
-> `uuidgen` is included in `util-linux` (pre-installed on most Linux distros) and macOS by default. If unavailable, `python3` is used as a fallback.
+**Prerequisites:** `jq` must be installed on the **host** machine (not inside the container).
 
 #### Linux / macOS
 ```bash
@@ -133,9 +132,7 @@ bash init_baseline_controls_docker.sh db_config.env
 ```
 === Testing Container Connection ===
 ✓ Container connection successful
-
-Resolving <GENERATE_UUID> placeholders...
-✓ UUIDs generated
+✓ Required tables verified
 
 === Generating Seed SQL ===
 ✓ SQL generated
@@ -146,12 +143,12 @@ Resolving <GENERATE_UUID> placeholders...
 
 === Seed Summary ===
 Controls in table:              3
-Control set mappings in table:  3
+Control set mappings in table:  5
 
 === Seeding Complete ===
 ```
 
-> The UUID resolution lines only appear when the seed file contains `<GENERATE_UUID>` placeholders. They are suppressed on subsequent runs if placeholders have already been replaced.
+> The seed file uses stable fixed UUIDs — no `<GENERATE_UUID>` placeholder substitution is performed. Reported counts reflect cumulative table totals; if baseline data already exists the numbers will be higher than the seed file alone.
 
 **Note:** Run `init_db_docker.sh` before seeding to ensure tables exist.
 
