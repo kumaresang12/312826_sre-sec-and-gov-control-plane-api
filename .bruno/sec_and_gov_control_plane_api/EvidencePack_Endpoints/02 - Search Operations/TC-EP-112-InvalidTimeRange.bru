@@ -34,6 +34,7 @@ body:json {
   }
 }
 
+
 script:pre-request {
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
@@ -50,10 +51,10 @@ tests {
   const body = res.getBody();
   
   expect(res.getStatus()).to.equal(422);
-  expect(body).to.have.property("detail");
+  expect(body).to.have.property("message");
   
   // Verify error message about time_range validation
-  const detailStr = JSON.stringify(body.detail);
+  const detailStr = JSON.stringify(body.message);
   expect(detailStr.toLowerCase()).to.satisfy(msg => 
     msg.includes("end_time") || msg.includes("start_time") || msg.includes("after")
   );

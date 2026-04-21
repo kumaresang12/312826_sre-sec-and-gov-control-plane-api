@@ -31,6 +31,7 @@ body:json {
   }
 }
 
+
 script:pre-request {
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
@@ -47,10 +48,10 @@ tests {
   const body = res.getBody();
   
   expect(res.getStatus()).to.equal(422);
-  expect(body).to.have.property("detail");
+  expect(body).to.have.property("message");
   
   // Verify error message about empty status array
-  const detailStr = JSON.stringify(body.detail);
+  const detailStr = JSON.stringify(body.message);
   expect(detailStr.toLowerCase()).to.satisfy(msg => 
     msg.includes("status") && (msg.includes("empty") || msg.includes("at least one"))
   );

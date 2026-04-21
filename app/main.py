@@ -528,18 +528,21 @@ async def search_evidence_packs_endpoint(
     response.headers["x-trace-id"] = x_trace_id
     response.headers["x-request-id"] = x_request_id
     
-    # Extract tenant_id from JWT token for tenant isolation
-    mapped_claims = map_jwt_claims(token_payload)
-    tenant_id = mapped_claims.get("tenant_id")
+    # Use tenant_id from filters if provided, otherwise extract from JWT token
+    tenant_id = request_body.filters.tenant_id
     
     if not tenant_id:
-        logger.error("Failed to extract tenant_id from JWT token")
-        raise HTTPException(status_code=401, detail="Invalid token: missing tenant_id")
-    
-    logger.debug(f"Extracted tenant_id from token: {tenant_id}")
-    
-    # Override tenant_id in filters to enforce tenant isolation
-    request_body.filters.tenant_id = tenant_id
+        # Extract from JWT token if not provided in filters
+        mapped_claims = map_jwt_claims(token_payload)
+        tenant_id = mapped_claims.get("tenant_id")
+        
+        if not tenant_id:
+            logger.error("Failed to extract tenant_id from JWT token")
+            raise HTTPException(status_code=401, detail="Invalid token: missing tenant_id")
+        
+        logger.debug(f"Extracted tenant_id from token: {tenant_id}")
+        # Set tenant_id in filters to enforce tenant isolation
+        request_body.filters.tenant_id = tenant_id
     
     try:
         result = await evidencePacksService.search_evidence_packs_service(

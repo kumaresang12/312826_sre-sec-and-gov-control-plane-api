@@ -45,10 +45,10 @@ tests {
   const body = res.getBody();
   
   expect(res.getStatus()).to.equal(422);
-  expect(body).to.have.property("detail");
+  expect(body).to.have.property("message");
   
   // Verify error message mentions page_size validation
-  const detailStr = JSON.stringify(body.detail);
+  const detailStr = JSON.stringify(body.message);
   expect(detailStr.toLowerCase()).to.satisfy(msg => 
     msg.includes("page_size") || msg.includes("less than or equal to 100")
   );
