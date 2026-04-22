@@ -22,8 +22,10 @@ The schema includes 17 performance indexes, 7 CHECK constraints for enum validat
 
 ### Database Management Scripts
 - **`init_db.sh`** - Initialize complete database schema (tables, indexes, constraints, triggers)
+- **`init_baseline_controls.sh`** - Seed ISMS baseline controls and control-set mappings from `seed-controls-isms-baseline.json`
 - **`drop_db.sh`** - Drop all Evidence Service tables with CASCADE (includes safety confirmation)
 - **`validate_setup.sh`** - Quick validation of schema setup (NO data insertion, read-only checks)
+- **`init_baseline_controls.sh`** - Idempotent upsert of ISMS Baseline controls from `seed-controls-isms-baseline.json` into `controls` and `controls_to_control_set`
 
 
 ---
@@ -183,7 +185,74 @@ Immutability Triggers:    2 / 2
 
 **Note:** This script performs **read-only checks** and does NOT insert any test data.
 
-### 4. Drop Database (Clean Up)
+### 4. Seed ISMS Baseline Controls
+Populates the `controls` and `controls_to_control_set` tables from `seed-controls-isms-baseline.json`. Safe to run multiple times — uses `ON CONFLICT DO UPDATE`.
+
+**Prerequisites:** `jq` must be installed.
+
+#### Linux / macOS
+```bash
+# Install jq if needed
+# macOS:         brew install jq
+# Ubuntu/Debian: sudo apt-get install jq
+
+# Using default config and default seed file
+bash init_baseline_controls.sh
+
+# Using custom config
+bash init_baseline_controls.sh local.env
+
+# Using custom config and a different seed file
+bash init_baseline_controls.sh local.env /path/to/custom-seed.json
+```
+
+#### Windows (WSL) — recommended
+```powershell
+# From the repository root in PowerShell or Command Prompt:
+wsl bash database-scripts/scripts-direct/init_baseline_controls.sh
+
+# With a custom config:
+wsl bash database-scripts/scripts-direct/init_baseline_controls.sh db_config.env
+
+# With a custom config and a different seed file:
+wsl bash database-scripts/scripts-direct/init_baseline_controls.sh db_config.env /path/to/custom-seed.json
+```
+
+#### Windows (Git Bash)
+```bash
+# Open Git Bash and navigate to the scripts folder:
+cd database-scripts/scripts-direct
+bash init_baseline_controls.sh
+
+# With a custom config:
+bash init_baseline_controls.sh db_config.env
+```
+
+**Expected Output:**
+```
+=== Testing Database Connection ===
+✓ Database connection successful
+✓ Required tables verified
+
+=== Generating Seed SQL ===
+✓ SQL generated
+
+=== Executing Seed SQL ===
+✓ controls seeded
+✓ controls_to_control_set seeded
+
+=== Seed Summary ===
+Controls in table:              3
+Control set mappings in table:  5
+
+=== Seeding Complete ===
+```
+
+> The seed file uses stable fixed UUIDs — no `<GENERATE_UUID>` placeholder substitution is performed. Reported counts reflect cumulative table totals; if baseline data already exists the numbers will be higher than the seed file alone.
+
+**Note:** Run `init_db.sh` before seeding to ensure tables exist.
+
+### 5. Drop Database (Clean Up)
 Remove all Evidence Service tables:
 ```bash
 # Using default config
@@ -451,8 +520,9 @@ EOF
 - **AWS RDS Compatible**: Tested with Amazon RDS PostgreSQL
 - **Production Ready**: Includes all safety features and validations
 - **For Local Docker**: Use the `../scripts-docker/` folder instead
-- **Idempotent**: Scripts can be run multiple times safely (CREATE IF NOT EXISTS)
+- **Idempotent**: Scripts can be run multiple times safely (CREATE IF NOT EXISTS, ON CONFLICT DO UPDATE)
 - **Safe Drops**: Drop script requires manual confirmation
+- **Seed Requires jq**: `init_baseline_controls.sh` requires `jq` for JSON-to-SQL transformation
 - **Tested Locally**: See LOCAL_TEST_REPORT.md for validation evidence (100% pass rate)
 
 ---
