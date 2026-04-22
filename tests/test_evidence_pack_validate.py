@@ -61,12 +61,14 @@ def client():
         mock_db.disconnect = AsyncMock()
         mock_db_cls.return_value = mock_db
 
-        from app.main import app, verify_token
+        from app.main import app, verify_token, verify_pack_tenant_access
 
-        app.dependency_overrides[verify_token] = lambda: {"sub": "test-user", "tenant_id": "tenant-001"}
+        app.dependency_overrides[verify_token] = lambda: {"sub": "test-user", "tenant_id": "tenant-001", "iss": "https://keycloak.example.com/realms/tenant-001"}
+        app.dependency_overrides[verify_pack_tenant_access] = lambda: None
         with TestClient(app) as test_client:
             yield test_client
         app.dependency_overrides.pop(verify_token, None)
+        app.dependency_overrides.pop(verify_pack_tenant_access, None)
 
 
 class TestValidateEndpointValidation:

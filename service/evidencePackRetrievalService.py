@@ -28,6 +28,11 @@ _IN_PROGRESS_STATUSES = frozenset({"generating", "validating", "generated"})
 
 class EvidencePackNotFoundError(Exception):
     """Raised when the requested evidence pack does not exist."""
+    def __init__(self, pack_id: str):
+        self.pack_id = pack_id
+        self.error_code = "PACK_NOT_FOUND"
+        self.message = f"Evidence pack with ID '{pack_id}' not found"
+        super().__init__(self.message)
 
 
 class EvidencePackRetrievalError(Exception):
