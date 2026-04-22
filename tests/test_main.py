@@ -370,3 +370,65 @@ class TestMainAPI:
             )
             
             assert response.status_code == 401
+
+
+class TestDocsEndpoints:
+    """Test suite for /docs and /openapi.yaml endpoints."""
+
+    @pytest.fixture
+    def client(self):
+        """Create test client."""
+        from app.main import app
+        return TestClient(app)
+
+    def test_docs_returns_html(self, client, tmp_path, monkeypatch):
+        """GET /docs returns 200 with text/html content type."""
+        spec_file = tmp_path / "api-spec.yaml"
+        spec_file.write_text("openapi: 3.0.3\ninfo:\n  title: Test\n  version: 1.0.0\npaths: {}\n")
+
+        import app.main as main_module
+        monkeypatch.setattr(main_module, "_SPEC_PATH", spec_file)
+
+        response = client.get("/docs")
+
+        assert response.status_code == 200
+        assert "text/html" in response.headers["content-type"]
+        assert "swagger-ui" in response.text.lower()
+        assert "/openapi.yaml" in response.text
+
+    def test_docs_contains_swagger_ui_bundle(self, client, tmp_path, monkeypatch):
+        """GET /docs response includes the Swagger UI bundle script tag."""
+        spec_file = tmp_path / "api-spec.yaml"
+        spec_file.write_text("openapi: 3.0.3\ninfo:\n  title: Test\n  version: 1.0.0\npaths: {}\n")
+
+        import app.main as main_module
+        monkeypatch.setattr(main_module, "_SPEC_PATH", spec_file)
+
+        response = client.get("/docs")
+
+        assert "swagger-ui-bundle.js" in response.text
+
+    def test_openapi_yaml_returns_spec(self, client, tmp_path, monkeypatch):
+        """GET /openapi.yaml returns 200 with the spec file contents."""
+        spec_content = "openapi: 3.0.3\ninfo:\n  title: Test API\n  version: 1.0.0\npaths: {}\n"
+        spec_file = tmp_path / "api-spec.yaml"
+        spec_file.write_text(spec_content)
+
+        import app.main as main_module
+        monkeypatch.setattr(main_module, "_SPEC_PATH", spec_file)
+
+        response = client.get("/openapi.yaml")
+
+        assert response.status_code == 200
+        assert "openapi" in response.text
+        assert "Test API" in response.text
+
+    def test_openapi_yaml_missing_file_returns_500(self, client, tmp_path, monkeypatch):
+        """GET /openapi.yaml returns 500 when api-spec.yaml does not exist."""
+        import app.main as main_module
+        from pathlib import Path as FilePath
+        monkeypatch.setattr(main_module, "_SPEC_PATH", FilePath(tmp_path / "missing.yaml"))
+
+        response = client.get("/openapi.yaml")
+
+        assert response.status_code == 500

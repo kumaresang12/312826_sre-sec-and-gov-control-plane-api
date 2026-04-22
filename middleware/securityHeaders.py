@@ -17,12 +17,19 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         self.headers = headers
         logger.info("Security headers middleware initialized")
     
+    _DOCS_PATHS = {"/docs", "/openapi.yaml"}
+
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
-        
-        # Add security headers to response
+
+        # Skip all security headers for docs/spec endpoints — applying CSP or
+        # Content-Type overrides would break Swagger UI CDN assets and YAML serving.
+        if request.url.path in self._DOCS_PATHS:
+            logger.debug(f"Skipping security headers for docs path {request.url.path}")
+            return response
+
         for header, value in self.headers.items():
             response.headers[header] = value
-        
+
         logger.debug(f"Added security headers to response for {request.url.path}")
         return response
