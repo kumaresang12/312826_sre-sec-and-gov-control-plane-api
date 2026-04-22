@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Depends, HTTPException, Request, Header, Response, Path, Body
-from fastapi.responses import JSONResponse, HTMLResponse
+from fastapi.responses import JSONResponse, HTMLResponse, FileResponse
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
@@ -9,7 +9,6 @@ from pydantic import BaseModel, ValidationError
 from typing import Annotated, List, Optional, TypeVar
 import jwt
 import logging
-import os
 import time
 import uuid
 from datetime import datetime, timezone
@@ -477,7 +476,7 @@ def get_openapi_yaml(request: Request):
     if not _SPEC_PATH.is_file():
         logger.error("api-spec.yaml not found at %s", _SPEC_PATH)
         raise HTTPException(status_code=500, detail="API spec file not found")
-    return Response(content=_SPEC_PATH.read_text(encoding="utf-8"), media_type="text/plain")
+    return FileResponse(str(_SPEC_PATH), media_type="text/yaml")
 
 
 @app.get("/docs", include_in_schema=False)
@@ -508,7 +507,6 @@ def get_docs(request: Request):
 
     presets: [
         SwaggerUIBundle.presets.apis,
-        SwaggerUIBundle.SwaggerUIStandalonePreset
         ],
     })
     </script>

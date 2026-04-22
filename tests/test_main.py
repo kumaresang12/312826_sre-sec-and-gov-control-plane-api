@@ -397,7 +397,9 @@ class TestDocsEndpoints:
         assert "/openapi.yaml" in response.text
 
     def test_docs_contains_swagger_ui_bundle(self, client, tmp_path, monkeypatch):
-        """GET /docs response includes the Swagger UI bundle script tag."""
+        """GET /docs response includes the Swagger UI bundle script tag and does
+        not reference the standalone preset (which requires a separate script that
+        is not loaded and would cause a runtime error in the browser)."""
         spec_file = tmp_path / "api-spec.yaml"
         spec_file.write_text("openapi: 3.0.3\ninfo:\n  title: Test\n  version: 1.0.0\npaths: {}\n")
 
@@ -407,6 +409,11 @@ class TestDocsEndpoints:
         response = client.get("/docs")
 
         assert "swagger-ui-bundle.js" in response.text
+        # The standalone preset script is not loaded, so it must not be referenced
+        # in the JS config either — referencing it without the script causes a
+        # runtime ReferenceError and breaks /docs in the browser.
+        assert "swagger-ui-standalone-preset.js" not in response.text
+        assert "SwaggerUIStandalonePreset" not in response.text
 
     def test_openapi_yaml_returns_spec(self, client, tmp_path, monkeypatch):
         """GET /openapi.yaml returns 200 with the spec file contents."""
