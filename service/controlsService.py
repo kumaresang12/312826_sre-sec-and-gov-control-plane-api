@@ -19,10 +19,11 @@ CONTROLS_TABLE = "controls"
 
 class ControlNotFoundError(Exception):
     """Raised when a control_id does not match any row in the controls table."""
-
     def __init__(self, control_id: str):
-        super().__init__(f"Control '{control_id}' not found")
         self.control_id = control_id
+        self.error_code = "CONTROL_NOT_FOUND"
+        self.message = f"Control with ID '{control_id}' not found"
+        super().__init__(self.message)
 
 
 def _map_control(row: dict) -> ControlDefinition:

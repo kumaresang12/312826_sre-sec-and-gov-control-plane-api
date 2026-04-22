@@ -36,6 +36,11 @@ def mock_external_dependencies():
                 'pool_min_size': '2',
                 'pool_max_size': '10',
                 'schema': 'secgov_audit',
+                'tables': {
+                    'evidence_packs': 'evidence_packs',
+                    'evidence_pack_items': 'evidence_pack_items',
+                    'controls': 'controls',
+                },
             },
             'cors': {
                 'origins': ['*']

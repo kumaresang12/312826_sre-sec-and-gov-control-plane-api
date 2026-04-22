@@ -105,7 +105,10 @@ def mock_adapter():
 @pytest.fixture()
 def authed_client(mock_adapter):
     """TestClient with auth and DB adapter dependencies overridden."""
+    from app.main import verify_pack_tenant_access
+
     app.dependency_overrides[verify_token] = lambda: MOCK_TOKEN_PAYLOAD
+    app.dependency_overrides[verify_pack_tenant_access] = lambda: None
 
     async def _get_adapter():
         return mock_adapter
@@ -120,6 +123,7 @@ def authed_client(mock_adapter):
             yield client
 
     app.dependency_overrides.pop(verify_token, None)
+    app.dependency_overrides.pop(verify_pack_tenant_access, None)
     app.dependency_overrides.pop(get_adapter, None)
 
 

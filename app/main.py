@@ -163,12 +163,13 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
         headers=headers
     )
 
-# Custom exception handler for ControlNotFoundError
+# Custom exception handler for ControlNotFoundError and EvidencePackNotFoundError
 @app.exception_handler(ControlNotFoundError)
-async def control_not_found_exception_handler(request: Request, exc: ControlNotFoundError):
+@app.exception_handler(EvidencePackNotFoundError)
+async def not_found_exception_handler(request: Request, exc: ControlNotFoundError | EvidencePackNotFoundError):
     """
-    Custom exception handler for ControlNotFoundError.
-    Returns a 404 with CONTROL_NOT_FOUND error code and trace headers.
+    Custom exception handler for ControlNotFoundError and EvidencePackNotFoundError.
+    Returns a 404 with appropriate error code and trace headers.
     """
     # Extract trace headers from request (if present)
     headers = {}
@@ -183,11 +184,11 @@ async def control_not_found_exception_handler(request: Request, exc: ControlNotF
     return JSONResponse(
         status_code=404,
         content={
-            "error": "CONTROL_NOT_FOUND",
-            "message": f"Control with ID '{exc.control_id}' not found",
-            "timestamp": int(time.time_ns())
+            "error": exc.error_code,
+            "message": exc.message,
+            "timestamp": int(time.time_ns()),
         },
-        headers=headers
+        headers=headers,
     )
 
 def setup_app():
@@ -489,6 +490,50 @@ def get_adapter(request: Request):
     return db
 
 
+async def verify_pack_tenant_access(
+    pack_id: str = Path(...),
+    token_payload: dict = Depends(verify_token),
+    adapter=Depends(get_adapter),
+) -> None:
+    """
+    FastAPI dependency that enforces tenant isolation on pack_id-scoped endpoints.
+
+    Fetches the evidence pack row by pack_id alone, compares its tenant_id
+    against the caller's tenant derived from the JWT issuer realm, and raises
+    HTTP 403 if they differ.  Raises HTTP 404 if the pack does not exist.
+
+    Security note: comparison is strict equality — no prefix or fuzzy matching.
+    """
+    user_tenant_id = extract_realm_from_issuer(token_payload.get("iss", ""))
+    if not user_tenant_id or user_tenant_id == "unknown":
+        raise HTTPException(status_code=401, detail="Cannot determine tenant from token issuer.")
+
+    config = get_config()
+    table = config["postgres"]["tables"]["evidence_packs"]
+    try:
+        uuid.UUID(pack_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"Invalid pack_id '{pack_id}': must be a valid UUID")
+    try:
+        rows = await adapter.find(
+            table=table,
+            filters=[{"field": "pack_id", "value": uuid.UUID(pack_id)}],
+        )
+    except (ValueError, DatabaseServiceError) as exc:
+        logger.error("verify_pack_tenant_access: DB error for pack_id=%s: %s", pack_id, exc)
+        raise HTTPException(status_code=500, detail="An unexpected server error occurred.")
+    if not rows:
+        raise EvidencePackNotFoundError(pack_id)
+
+    pack_tenant_id = rows[0].get("tenant_id")
+    if pack_tenant_id != user_tenant_id:
+        logger.warning(
+            "Tenant mismatch for pack_id=%s: token_tenant=%s pack_tenant=%s",
+            pack_id, user_tenant_id, pack_tenant_id,
+        )
+        raise HTTPException(status_code=403, detail="Access denied - tenant mismatch")
+
+
 # ---------------------------------------------------------------------------
 # Controls catalog endpoints
 # ---------------------------------------------------------------------------
@@ -640,6 +685,7 @@ async def export_evidence_pack(
     x_request_id: str = Header(..., alias="x-request-id"),
     token_payload: dict = Depends(verify_token),
     adapter=Depends(get_adapter),
+    _: None = Depends(verify_pack_tenant_access),
 ):
     """Export a fully assembled evidence pack by pack_id."""
     logger.info(f"GET /v1/evidence-packs/{pack_id}:export - URL: {request.url}")
@@ -675,6 +721,8 @@ async def export_evidence_pack(
             status_code=500,
             detail="An unexpected server error occurred during evidence processing"
         )
+    except EvidencePackNotFoundError:
+        raise
     except Exception as exc:
         logger.error("Unexpected error exporting pack %s: %s", pack_id, exc)
         raise HTTPException(
@@ -682,7 +730,7 @@ async def export_evidence_pack(
             detail="An unexpected server error occurred during evidence processing"
         )
 
-    # Return 400 for PACK_NOT_FOUND errors, 200 for success.
+    # Return 400 for S3 PACK_NOT_FOUND errors, 200 for success.
     if "error" in result:
         if result["error"]["code"] == "PACK_NOT_FOUND":
             raise HTTPException(
@@ -779,6 +827,7 @@ async def validate_evidence_pack(
     x_request_id: str = Header(..., alias="x-request-id"),
     _token: dict = Depends(verify_token),
     adapter=Depends(get_adapter),
+    _: None = Depends(verify_pack_tenant_access),
 ):
     """Re-run validation for an existing evidence pack using the persisted artifact."""
     logger.info(f"POST /v1/evidence-packs/{pack_id}:validate - URL: {request.url}")
@@ -842,6 +891,7 @@ async def get_evidence_pack(
     x_request_id: Optional[str] = Header(None, alias="x-request-id"),
     token_payload: dict = Depends(verify_token),
     adapter=Depends(get_adapter),
+    _: None = Depends(verify_pack_tenant_access),
 ):
     """Retrieve an evidence pack by ID.
 

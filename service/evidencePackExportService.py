@@ -19,6 +19,7 @@ from pydantic import BaseModel, field_validator
 from app.config import get_config
 from data.storage.s3 import S3StorageAdapter
 from service.databaseService import DatabaseService, DatabaseServiceError
+from service.evidencePackRetrievalService import EvidencePackNotFoundError
 
 logger = logging.getLogger(__name__)
 
@@ -132,7 +133,7 @@ class EvidencePackExportService:
 
         if not packs:
             logger.info("Pack not found in DB: %s", pack_id)
-            return _pack_not_found_error(pack_id, trace_id)
+            raise EvidencePackNotFoundError(pack_id)
 
         pack = packs[0]
 

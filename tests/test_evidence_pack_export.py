@@ -29,6 +29,7 @@ from service.evidencePackExportService import (
     EvidencePackExportService,
     EvidencePackExportError,
 )
+from service.evidencePackRetrievalService import EvidencePackNotFoundError
 from service.databaseService import DatabaseServiceError
 
 
@@ -59,12 +60,14 @@ def client():
         mock_db.disconnect = AsyncMock()
         mock_db_cls.return_value = mock_db
 
-        from app.main import app, verify_token
-        app.dependency_overrides[verify_token] = lambda: {"sub": "test-user", "tenant_id": "test-tenant"}
+        from app.main import app, verify_token, verify_pack_tenant_access
+        app.dependency_overrides[verify_token] = lambda: {"sub": "test-user", "tenant_id": "test-tenant", "iss": "https://keycloak.example.com/realms/test-tenant"}
+        app.dependency_overrides[verify_pack_tenant_access] = lambda: None
         with patch("app.main.authorize_request", new_callable=AsyncMock):
             with TestClient(app) as test_client:
                 yield test_client
         app.dependency_overrides.pop(verify_token, None)
+        app.dependency_overrides.pop(verify_pack_tenant_access, None)
 
 
 @pytest.fixture
@@ -477,8 +480,8 @@ class TestEvidencePackExportServiceExport:
 
     @pytest.mark.asyncio
     async def test_pack_not_found_in_db_returns_not_found(self, mock_storage, mock_config):
-        result = await EvidencePackExportService(_make_db(packs=[])).export(VALID_PACK_ID, token_payload={})
-        assert result["error"]["code"] == "PACK_NOT_FOUND"
+        with pytest.raises(EvidencePackNotFoundError):
+            await EvidencePackExportService(_make_db(packs=[])).export(VALID_PACK_ID, token_payload={})
 
     @pytest.mark.asyncio
     async def test_no_artifact_uri_returns_not_found(self, mock_storage, mock_config):
