@@ -55,6 +55,7 @@ def client():
     """Create a TestClient with auth and DB startup dependencies mocked."""
     with patch("app.main.fetch_realm_public_key"), \
          patch("app.main.validate_issuer", return_value=True), \
+         patch("app.main.authorize_request", new_callable=AsyncMock), \
          patch("app.main.DatabaseService") as mock_db_cls:
         mock_db = MagicMock()
         mock_db.connect = AsyncMock()
