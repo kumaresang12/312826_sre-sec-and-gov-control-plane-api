@@ -22,7 +22,8 @@ from schemas.controls import (
     GetControlParams,
     ListControlsParams,
     Pagination,
-    RequiredEvidence,
+    RequiredAuditEventEvidence,
+    RequiredPolicyEvidence,
 )
 
 
@@ -150,26 +151,27 @@ class TestGetControlParams:
 
 class TestRequiredEvidence:
     def test_audit_event_type_is_valid(self):
-        ev = RequiredEvidence(type="audit_event", pattern="deploy_*", filename="deploy_events.csv")
+        ev = RequiredAuditEventEvidence(type="audit_event", pattern="deploy_*", filename="deploy_events.csv")
         assert ev.type == "audit_event"
         assert ev.pattern == "deploy_*"
 
-    def test_test_result_type_is_valid(self):
-        ev = RequiredEvidence(type="test_result", pattern="unit_*", filename="unit_results.json")
-        assert ev.type == "test_result"
+    def test_policy_type_is_valid(self):
+        ev = RequiredPolicyEvidence(type="policy", path="authz/v1/decision", filename="authz_v1_decision.json")
+        assert ev.type == "policy"
+        assert ev.path == "authz/v1/decision"
 
     def test_invalid_type_raises_validation_error(self):
         with pytest.raises(ValidationError):
-            RequiredEvidence(type="log_event", pattern="*", filename="evidence.json")
+            RequiredAuditEventEvidence(type="log_event", pattern="*", filename="evidence.json")
 
     def test_optional_fields_default_to_none_except_filename(self):
-        ev = RequiredEvidence(type="audit_event", pattern="*", filename="audit_events.csv")
+        ev = RequiredAuditEventEvidence(type="audit_event", pattern="*", filename="audit_events.csv")
         assert ev.filter is None
         assert ev.description is None
         assert ev.filename == "audit_events.csv"
 
     def test_filter_dict_is_accepted(self):
-        ev = RequiredEvidence(
+        ev = RequiredAuditEventEvidence(
             type="audit_event",
             pattern="*",
             filter={"service": "auth-api"},
@@ -178,7 +180,7 @@ class TestRequiredEvidence:
         assert ev.filter == {"service": "auth-api"}
 
     def test_filter_dict_with_null_reason_code_is_accepted(self):
-        ev = RequiredEvidence(
+        ev = RequiredAuditEventEvidence(
             type="audit_event",
             pattern="policy.decision.made",
             filter={"reason_code": None},
@@ -205,8 +207,8 @@ class TestRequiredEvidence:
             )
 
     def test_description_and_filename_are_accepted(self):
-        ev = RequiredEvidence(
-            type="test_result",
+        ev = RequiredAuditEventEvidence(
+            type="audit_event",
             pattern="security_*",
             description="SAST scan",
             filename="scan_report.json",
@@ -216,11 +218,23 @@ class TestRequiredEvidence:
 
     def test_missing_filename_raises_validation_error(self):
         with pytest.raises(ValidationError):
-            RequiredEvidence(type="audit_event", pattern="*")
+            RequiredAuditEventEvidence(type="audit_event", pattern="*")
 
     def test_missing_pattern_raises_validation_error(self):
         with pytest.raises(ValidationError):
-            RequiredEvidence(type="audit_event", filename="audit_events.csv")
+            RequiredAuditEventEvidence(type="audit_event", filename="audit_events.csv")
+
+    def test_policy_missing_path_raises_validation_error(self):
+        with pytest.raises(ValidationError):
+            RequiredPolicyEvidence(type="policy", filename="policy.json")
+
+    def test_policy_missing_filename_raises_validation_error(self):
+        with pytest.raises(ValidationError):
+            RequiredPolicyEvidence(type="policy", path="authz/v1/decision")
+
+    def test_policy_description_optional(self):
+        ev = RequiredPolicyEvidence(type="policy", path="authz/v1/decision", filename="policy.json", description="Test")
+        assert ev.description == "Test"
 
 
 # ---------------------------------------------------------------------------

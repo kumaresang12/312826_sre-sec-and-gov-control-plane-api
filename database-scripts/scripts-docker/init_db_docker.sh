@@ -99,31 +99,79 @@ SET search_path TO $DB_SCHEMA;
 
 CREATE OR REPLACE FUNCTION validate_required_evidence_structure(evidence JSONB)
 RETURNS BOOLEAN AS \$\$
+DECLARE
+    elem JSONB;
+    elem_type TEXT;
 BEGIN
     -- Evidence must be a non-null JSON array
     IF evidence IS NULL OR jsonb_typeof(evidence) <> 'array' THEN
         RETURN FALSE;
     END IF;
-    
+
     -- Allow empty arrays
     IF jsonb_array_length(evidence) = 0 THEN
         RETURN TRUE;
     END IF;
-    
-    -- Check that all elements have required fields with non-null values
-    -- filter must be an object; reason_code is optional but if present must be string or array
-    RETURN (
-        SELECT bool_and(
-            jsonb_typeof(elem) = 'object' AND
-            elem ? 'type' AND elem->>'type' IS NOT NULL AND
-            elem ? 'pattern' AND elem->>'pattern' IS NOT NULL AND
-            elem ? 'filter' AND jsonb_typeof(elem->'filter') = 'object' AND
-            (NOT (elem->'filter') ? 'reason_code' OR jsonb_typeof((elem->'filter')->'reason_code') IN ('string', 'array')) AND
-            elem ? 'description' AND elem->>'description' IS NOT NULL AND
-            elem ? 'filename' AND elem->>'filename' IS NOT NULL
-        )
-        FROM jsonb_array_elements(evidence) AS elem
-    );
+    -- Type-aware validation: each element is validated based on its type field
+    FOR elem IN SELECT * FROM jsonb_array_elements(evidence)
+    LOOP
+        IF jsonb_typeof(elem) <> 'object' THEN
+            RETURN FALSE;
+        END IF;
+
+        IF NOT (elem ? 'type') OR elem->>'type' IS NULL THEN
+            RETURN FALSE;
+        END IF;
+
+        elem_type := elem->>'type';
+
+        IF elem_type = 'audit_event' THEN
+            -- audit_event: require pattern and filename; validate optional fields when present
+            IF NOT (
+                elem ? 'pattern' AND elem->>'pattern' IS NOT NULL AND
+                elem ? 'filename' AND elem->>'filename' IS NOT NULL
+            ) THEN
+                RETURN FALSE;
+            END IF;
+
+            IF elem ? 'filter' AND elem->'filter' IS NOT NULL THEN
+                IF jsonb_typeof(elem->'filter') <> 'object' THEN
+                    RETURN FALSE;
+                END IF;
+
+                IF (elem->'filter') ? 'reason_code'
+                   AND (elem->'filter'->'reason_code') IS NOT NULL
+                   AND jsonb_typeof(elem->'filter'->'reason_code') NOT IN ('string', 'array') THEN
+                    RETURN FALSE;
+                END IF;
+            END IF;
+
+            IF elem ? 'description'
+               AND elem->'description' IS NOT NULL
+               AND jsonb_typeof(elem->'description') <> 'string' THEN
+                RETURN FALSE;
+            END IF;
+
+        ELSIF elem_type = 'policy' THEN
+            -- policy: require path and filename; description is optional but if present must be string
+            IF NOT (
+                elem ? 'path' AND elem->>'path' IS NOT NULL AND
+                elem ? 'filename' AND elem->>'filename' IS NOT NULL
+            ) THEN
+                RETURN FALSE;
+            END IF;
+
+            IF elem ? 'description' AND elem->'description' IS NOT NULL AND jsonb_typeof(elem->'description') <> 'string' THEN
+                RETURN FALSE;
+            END IF;
+
+        ELSE
+            -- Unknown type: fail the constraint
+            RETURN FALSE;
+        END IF;
+    END LOOP;
+
+    RETURN TRUE;
 END;
 \$\$ LANGUAGE plpgsql IMMUTABLE;
 " "Creating validation function for required_evidence"
@@ -251,11 +299,12 @@ CREATE TABLE IF NOT EXISTS evidence_pack_items (
     test_executed_at    TIMESTAMPTZ,
     artifact_ref        VARCHAR(500),
     artifact_type       VARCHAR(50),
+    evidence_filename   VARCHAR(255),
     item_status         VARCHAR(50) NOT NULL DEFAULT 'collected',
     validation_notes    TEXT,
     created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT chk_evidence_type CHECK (evidence_type IN (
-        'audit_events', 'test_results', 'artifact'
+        'audit_events', 'test_results', 'artifact', 'policy'
     )),
     CONSTRAINT chk_item_status CHECK (item_status IN (
         'collected', 'validated', 'missing', 'insufficient'

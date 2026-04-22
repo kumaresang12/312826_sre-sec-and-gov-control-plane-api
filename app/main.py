@@ -34,6 +34,7 @@ from service.evidencePackGenerationService import (
     EvidencePackGenerationError,
     evidencePackGenerationService,
 )
+from service.policyManagerService import PolicyManagerService
 from service.evidencePackRetrievalService import (
     EvidencePackNotFoundError,
     EvidencePackRetrievalError,
@@ -781,6 +782,8 @@ async def generate_evidence_pack(
     s3_cfg = get_config().get("aws", {}).get("s3", {})
     from data.storage.s3 import S3StorageAdapter
     storage = S3StorageAdapter(s3_cfg)
+    
+    policy_manager = PolicyManagerService()
 
     time_start = request_body.time_window.start.astimezone(timezone.utc)
     time_end = request_body.time_window.end.astimezone(timezone.utc)
@@ -798,6 +801,7 @@ async def generate_evidence_pack(
             requested_at=requested_at,
             db=db,
             storage=storage,
+            policy_manager=policy_manager,
             max_events_per_control=options.max_events_per_control if options else GenerateEvidencePackOptions.model_fields["max_events_per_control"].default,
             include_raw_events=True,  # hardcoded until selective raw-event inclusion is implemented
         )

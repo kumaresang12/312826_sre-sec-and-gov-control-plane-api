@@ -1,5 +1,5 @@
 from enum import Enum
-from typing import Literal
+from typing import Annotated, Literal, Union
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
@@ -19,11 +19,13 @@ class ListControlsParams(BaseModel):
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=50, ge=1, le=200)
 
+
 class GetControlParams(BaseModel):
     model_config = ConfigDict(extra="forbid")  # forbid unexpected query parameters
 
-class RequiredEvidence(BaseModel):
-    type: Literal["audit_event", "test_result"]
+
+class RequiredAuditEventEvidence(BaseModel):
+    type: Literal["audit_event"]
     pattern: str
     filter: dict[str, str | list[str] | None] | None = None
     description: str | None = None
@@ -45,6 +47,19 @@ class RequiredEvidence(BaseModel):
                     f"got a list for key '{key}'."
                 )
         return v
+
+
+class RequiredPolicyEvidence(BaseModel):
+    type: Literal["policy"]
+    path: str
+    filename: str
+    description: str | None = None
+
+
+RequiredEvidence = Annotated[
+    Union[RequiredAuditEventEvidence, RequiredPolicyEvidence],
+    Field(discriminator="type")
+]
 
 
 class ControlDefinition(BaseModel):
