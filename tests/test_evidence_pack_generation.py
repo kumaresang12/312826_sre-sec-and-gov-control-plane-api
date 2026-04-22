@@ -125,7 +125,8 @@ def authed_client(mock_adapter):
 
     app.dependency_overrides[get_adapter] = _get_adapter
 
-    with patch("app.main.DatabaseService", return_value=AsyncMock()):
+    with patch("app.main.DatabaseService", return_value=AsyncMock()), \
+         patch("app.main.authorize_request", new_callable=AsyncMock):
         with TestClient(app) as client:
             client.headers.update(TRACE_HEADERS)
             yield client
@@ -515,11 +516,9 @@ class TestGenerateEndpointAuthAndTenant:
 
         app.dependency_overrides[get_adapter] = _get_adapter
 
-        with patch(
-            "service.authorizationService.extract_realm_from_issuer",
-            return_value="unknown",
-        ):
-            with patch("app.main.DatabaseService", return_value=AsyncMock()):
+        with patch("app.main.extract_realm_from_issuer", return_value="unknown"), \
+             patch("app.main.DatabaseService", return_value=AsyncMock()), \
+             patch("app.main.authorize_request", new_callable=AsyncMock):
                 with TestClient(app) as client:
                     client.headers.update(TRACE_HEADERS)
                     response = client.post(
@@ -541,7 +540,8 @@ class TestGenerateEndpointAuthAndTenant:
 
         app.dependency_overrides[get_adapter] = _get_adapter
 
-        with patch("app.main.DatabaseService", return_value=AsyncMock()):
+        with patch("app.main.DatabaseService", return_value=AsyncMock()), \
+             patch("app.main.authorize_request", new_callable=AsyncMock):
             with TestClient(app) as client:
                 client.headers.update(TRACE_HEADERS)
                 response = client.post("/v1/evidence-packs:generate", json=_VALID_BODY)

@@ -23,6 +23,7 @@ from schemas.controls import (
     ListControlsParams,
     Pagination,
     RequiredAuditEventEvidence,
+    RequiredEvidence,
     RequiredPolicyEvidence,
 )
 
@@ -189,7 +190,7 @@ class TestRequiredEvidence:
         assert ev.filter == {"reason_code": None}
 
     def test_filter_dict_with_list_reason_code_is_accepted(self):
-        ev = RequiredEvidence(
+        ev = RequiredAuditEventEvidence(
             type="audit_event",
             pattern="policy.decision.made",
             filter={"reason_code": ["CODE_A", "CODE_B"]},
@@ -199,7 +200,7 @@ class TestRequiredEvidence:
 
     def test_filter_dict_with_list_non_reason_code_key_raises_validation_error(self):
         with pytest.raises(ValidationError):
-            RequiredEvidence(
+            RequiredAuditEventEvidence(
                 type="audit_event",
                 pattern="*",
                 filter={"action": ["READ", "WRITE"]},
