@@ -2537,7 +2537,7 @@ components:
 
     ValidationStatus:
       type: string
-      enum: [complete, incomplete, failed]
+      enum: [complete, complete_with_warnings, incomplete, failed]
       description: Validation status for an evidence pack
       example: "complete"
 
