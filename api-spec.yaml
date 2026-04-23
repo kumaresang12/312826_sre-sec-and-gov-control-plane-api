@@ -2662,14 +2662,15 @@ components:
       type: object
       required:
         - filters
-        - pagination
       properties:
         filters:
           $ref: '#/components/schemas/EvidencePackSearchFilters'
         sort:
           $ref: '#/components/schemas/EvidencePackSortConfig'
         pagination:
-          $ref: '#/components/schemas/PaginationConfig'
+          allOf:
+            - $ref: '#/components/schemas/PaginationConfig'
+          description: Optional pagination settings. If omitted, defaults to page 1 with page_size 25.
 
     EvidencePackDefinition:
       type: object
