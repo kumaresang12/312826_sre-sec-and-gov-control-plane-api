@@ -706,8 +706,8 @@ class TestEvaluateAuthorizationServiceAudit:
             assert result["decision"] == "allow"
             assert hasattr(audit_sink, 'audit_event')
             audit_event = audit_sink.audit_event
-            assert audit_event["payload"]["decision"] == "allow"
-            assert audit_event["payload"]["evaluation_time_ms"] >= 0
+            assert audit_event["decision"] == "allow"
+            assert audit_event["evaluation_time_ms"] >= 0
 
     def test_audit_set_on_deny(self, sample_jwt_payload, sample_authorization_request):
         """A deny decision should set audit_event with denial_reasons."""
@@ -726,8 +726,8 @@ class TestEvaluateAuthorizationServiceAudit:
 
             assert result["decision"] == "deny"
             audit_event = audit_sink.audit_event
-            assert audit_event["payload"]["decision"] == "deny"
-            assert audit_event["payload"]["denial_reasons"] == deny_reasons
+            assert audit_event["decision"] == "deny"
+            assert audit_event["denial_reasons"] == deny_reasons
 
     def test_audit_set_on_missing_claims(self, sample_authorization_request):
         """Missing required claims should still set audit_event."""
@@ -739,7 +739,7 @@ class TestEvaluateAuthorizationServiceAudit:
 
         assert result["decision"] == "deny"
         audit_event = audit_sink.audit_event
-        assert audit_event["payload"]["evaluation_time_ms"] == 0
+        assert audit_event["evaluation_time_ms"] == 0
 
     def test_audit_set_on_opa_failure(self, sample_jwt_payload, sample_authorization_request):
         """OPA returning None should still set audit_event."""
@@ -750,7 +750,7 @@ class TestEvaluateAuthorizationServiceAudit:
 
             assert result["decision"] == "deny"
             audit_event = audit_sink.audit_event
-            assert audit_event["payload"]["evaluation_time_ms"] >= 0
+            assert audit_event["evaluation_time_ms"] >= 0
 
     def test_audit_set_on_exception(self, sample_jwt_payload, sample_authorization_request):
         """An unexpected exception should still set audit_event."""
@@ -761,7 +761,7 @@ class TestEvaluateAuthorizationServiceAudit:
 
             assert result["decision"] == "deny"
             audit_event = audit_sink.audit_event
-            assert audit_event["payload"]["evaluation_time_ms"] == 0
+            assert audit_event["evaluation_time_ms"] == 0
 
     def test_no_audit_sink_does_not_fail(self, sample_jwt_payload, sample_authorization_request):
         """Calling without audit_sink (default None) should not raise."""

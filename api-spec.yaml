@@ -1068,8 +1068,8 @@ paths:
                 error: "UNAUTHORIZED"
                 message: "Invalid token: missing tenant_id"
                 timestamp: 1768905388315571000
-        '422':
-          description: Validation error - invalid request body
+        '400':
+          description: Bad request - invalid request body or parameters
           headers:
             x-trace-id:
               schema:
@@ -1087,21 +1087,21 @@ paths:
                 invalidPageNumber:
                   summary: Invalid page number
                   value:
-                    error: "VALIDATION_ERROR"
+                    error: "BAD_REQUEST"
                     message: "page must be at least 1"
                     timestamp: 1768905388315571000
                 
                 invalidTimeRange:
                   summary: Invalid time range
                   value:
-                    error: "VALIDATION_ERROR"
+                    error: "BAD_REQUEST"
                     message: "end_time must be after start_time"
                     timestamp: 1768905388315571000
                 
                 emptyStatusArray:
                   summary: Empty status array
                   value:
-                    error: "VALIDATION_ERROR"
+                    error: "BAD_REQUEST"
                     message: "status must contain at least one value"
                     timestamp: 1768905388315571000
         '500':
@@ -1142,7 +1142,7 @@ paths:
         - `200 OK` / `201 Created`: Pack generation accepted and queued
         - `400 Bad Request`: Invalid time window (start must be before end)
         - `401 Unauthorized`: Missing or invalid JWT token
-        - `422 Unprocessable Entity`: Missing required fields (`control_set` or `time_window`)
+        - `400 Bad Request`: Missing required fields (`control_set` or `time_window`)
         - `500 Internal Server Error`: Unexpected server-side failure
 
         **Required Roles:** Any authenticated role
@@ -1221,7 +1221,7 @@ paths:
                 estimated_completion_seconds: 120
                 poll_url: "/v1/evidence-packs/6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
         '400':
-          description: Bad request — invalid time window (start must be before end)
+          description: Bad request — missing required fields or invalid input
           headers:
             x-trace-id:
               description: Echo of the request trace ID
@@ -1250,27 +1250,6 @@ paths:
               example:
                 error: "UNAUTHORIZED"
                 message: "Invalid or expired JWT token"
-                timestamp: 1744102800000000000
-        '422':
-          description: Unprocessable entity — missing required fields
-          headers:
-            x-trace-id:
-              description: Echo of the request trace ID
-              schema:
-                type: string
-                format: uuid
-            x-request-id:
-              description: Echo of the request ID
-              schema:
-                type: string
-                format: uuid
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              example:
-                error: "VALIDATION_ERROR"
-                message: "Value error, time_window.end cannot be in the future."
                 timestamp: 1744102800000000000
         '500':
           description: Internal server error

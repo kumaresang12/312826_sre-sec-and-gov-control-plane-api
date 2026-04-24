@@ -80,13 +80,13 @@ class TestValidateEndpointValidation:
         assert response.status_code == 400
         assert response.json()["error"] == "BAD_REQUEST"
 
-    def test_invalid_body_returns_422(self, client):
+    def test_invalid_body_returns_400(self, client):
         response = client.post(
             _url(),
             json={"unexpected": True},
             headers=DEFAULT_HEADERS,
         )
-        assert response.status_code == 422
+        assert response.status_code == 400
 
 
 class TestValidateEndpointErrors:

@@ -127,8 +127,8 @@ class TestAuditLoggingMiddleware:
             audit_event = mock_pub.call_args[0][0]
             assert audit_event["decision"] == "deny"
             assert audit_event["event_type"] == "policy.decision.made.denied"
-            assert audit_event["payload"]["denial_reasons"][0]["code"] == "INPUT_VALIDATION_FAILED"
-            assert audit_event["payload"]["denial_reasons"][0]["source"] == "input_validation"
+            assert audit_event["denial_reasons"][0]["code"] == "INPUT_VALIDATION_FAILED"
+            assert audit_event["denial_reasons"][0]["source"] == "input_validation"
 
     # ── Middleware builds rejection event for 401 ────────────────────────
 
@@ -150,8 +150,8 @@ class TestAuditLoggingMiddleware:
             mock_pub.assert_called_once()
             audit_event = mock_pub.call_args[0][0]
             assert audit_event["decision"] == "deny"
-            assert audit_event["payload"]["denial_reasons"][0]["code"] == "AUTHENTICATION_FAILED"
-            assert audit_event["payload"]["denial_reasons"][0]["source"] == "authentication"
+            assert audit_event["denial_reasons"][0]["code"] == "AUTHENTICATION_FAILED"
+            assert audit_event["denial_reasons"][0]["source"] == "authentication"
 
     # ── Middleware does not audit successful requests with no service event ─
 

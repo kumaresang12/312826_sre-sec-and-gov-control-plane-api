@@ -12,8 +12,8 @@ post {
 
 body:form-urlencoded {
   grant_type: password
-  client_id: {{tenant_marketplace_web_core_client_name}}
-  client_secret: {{tenant_marketplace_web_core_client_secret}}
+  client_id: {{tenant_secgov_client_name}}
+  client_secret: {{tenant_secgov_client_secret}}
   username: {{tenant_username_admin}}
   password: {{tenant_password_admin}}
 }
@@ -24,7 +24,7 @@ script:pre-request {
   const realm = bru.getEnvVar("tenant_realm_name");
   const clientName = bru.getEnvVar("tenant_marketplace_web_core_client_name");
   const formHeaders = { 'Content-Type': 'application/x-www-form-urlencoded' };
-
+  
   // Step 1: Get Keycloak admin token
   const kcAdminBody = [
     'grant_type=password',
@@ -37,7 +37,7 @@ script:pre-request {
     kcAdminBody,
     { headers: formHeaders }
   );
-
+  
   // Step 2: Retrieve and set client secret dynamically
   const clientRes = await axios.get(
     `${kc}/admin/realms/${realm}/clients?clientId=${clientName}`,

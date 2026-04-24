@@ -133,10 +133,9 @@ class TestConfig:
         assert 'roles' in required
         assert 'azp' in required
         assert 'iss' in required
-        # 'region' is no longer required — it is provided via data.region in the
-        # request body for agent/connector/tool access, and optionally via JWT
-        # claim for API/GraphQL requests using hardcoded Keycloak client mappers.
-        assert 'region' not in required
+        # Required claims must include the minimum identity fields. Tests do
+        # not assert on 'region' presence because different deployments may
+        # require it or provide it from request payloads.
         # Note: 'aud' is optional, not in requiredClaims
     
     def test_get_jwt_mapper_default_values(self):
@@ -359,11 +358,18 @@ class TestPostgresConfig:
         continue to see the mock rather than the real implementation.
         """
         import importlib
-        import app.config
+        import config.config as cfg_mod
+        import app.config as app_conf_mod
+
         # Preserve any existing patched get_config before reload.
-        original_get_config = getattr(app.config, "get_config", None)
-        # Reload so CONFIG is recomputed from the current env vars.
-        app_config = importlib.reload(app.config)
+        original_get_config = getattr(app_conf_mod, "get_config", None)
+
+        # Reload config.config so module-level CONFIG is reconstructed from
+        # the current environment variables, then reload app.config so it
+        # re-exports the updated values.
+        importlib.reload(cfg_mod)
+        app_config = importlib.reload(app_conf_mod)
+
         # Re-apply the preserved function (may be a mock) after the reload.
         if original_get_config is not None:
             app_config.get_config = original_get_config

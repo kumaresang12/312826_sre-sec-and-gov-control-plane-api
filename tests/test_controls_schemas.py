@@ -13,7 +13,7 @@ Covers:
   - ControlListResponse: valid construction, empty controls list
 """
 import pytest
-from pydantic import ValidationError
+from pydantic import ValidationError, TypeAdapter
 
 from schemas.controls import (
     ControlDefinition,
@@ -24,6 +24,7 @@ from schemas.controls import (
     Pagination,
     RequiredAuditEventEvidence,
     RequiredPolicyEvidence,
+    RequiredEvidence
 )
 
 
@@ -189,21 +190,25 @@ class TestRequiredEvidence:
         assert ev.filter == {"reason_code": None}
 
     def test_filter_dict_with_list_reason_code_is_accepted(self):
-        ev = RequiredEvidence(
-            type="audit_event",
-            pattern="policy.decision.made",
-            filter={"reason_code": ["CODE_A", "CODE_B"]},
-            filename="policy_decision.csv",
+        ev = TypeAdapter(RequiredEvidence).validate_python(
+            {
+                "type": "audit_event",
+                "pattern": "policy.decision.made",
+                "filter": {"reason_code": ["CODE_A", "CODE_B"]},
+                "filename": "policy_decision.csv",
+            }
         )
         assert ev.filter == {"reason_code": ["CODE_A", "CODE_B"]}
 
     def test_filter_dict_with_list_non_reason_code_key_raises_validation_error(self):
         with pytest.raises(ValidationError):
-            RequiredEvidence(
-                type="audit_event",
-                pattern="*",
-                filter={"action": ["READ", "WRITE"]},
-                filename="audit_events.csv",
+            TypeAdapter(RequiredEvidence).validate_python(
+                {
+                    "type": "audit_event",
+                    "pattern": "*",
+                    "filter": {"action": ["READ", "WRITE"]},
+                    "filename": "audit_events.csv",
+                }
             )
 
     def test_description_and_filename_are_accepted(self):

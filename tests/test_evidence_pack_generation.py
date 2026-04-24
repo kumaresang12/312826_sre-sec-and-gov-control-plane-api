@@ -343,10 +343,10 @@ class TestGenerateEndpointSuccess:
 class TestGenerateEndpointRequestValidation:
     """Ensure Pydantic schema and header constraints are enforced."""
 
-    def test_returns_422_when_body_is_absent(self, authed_client):
-        """No body → 422 Unprocessable Entity."""
+    def test_returns_400_when_body_is_absent(self, authed_client):
+        """No body → 400 Unprocessable Entity."""
         response = authed_client.post("/v1/evidence-packs:generate")
-        assert response.status_code == 422
+        assert response.status_code == 400
 
     def test_returns_202_when_body_has_no_tenant_id(self, authed_client):
         """A body without tenant_id is accepted — tenant comes from the JWT."""
@@ -365,28 +365,28 @@ class TestGenerateEndpointRequestValidation:
             response = authed_client.post("/v1/evidence-packs:generate", json=body)
         assert response.status_code == 202
 
-    def test_returns_422_when_time_window_missing(self, authed_client):
+    def test_returns_400_when_time_window_missing(self, authed_client):
         """time_window is required."""
         body = {"control_set": "SOC2"}
-        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 422
+        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 400
 
-    def test_returns_422_when_time_window_start_missing(self, authed_client):
+    def test_returns_400_when_time_window_start_missing(self, authed_client):
         """time_window.start is required."""
         body = {
             "control_set": "SOC2",
             "time_window": {"end": "2025-03-31T23:59:59Z"},
         }
-        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 422
+        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 400
 
-    def test_returns_422_when_time_window_end_missing(self, authed_client):
+    def test_returns_400_when_time_window_end_missing(self, authed_client):
         """time_window.end is required."""
         body = {
             "control_set": "SOC2",
             "time_window": {"start": "2025-01-01T00:00:00Z"},
         }
-        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 422
+        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 400
 
-    def test_returns_422_when_end_before_start(self, authed_client):
+    def test_returns_400_when_end_before_start(self, authed_client):
         """end must not precede start."""
         body = {
             "control_set": "SOC2",
@@ -395,22 +395,22 @@ class TestGenerateEndpointRequestValidation:
                 "end": "2025-01-01T00:00:00Z",
             },
         }
-        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 422
+        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 400
 
-    def test_returns_422_when_control_set_is_blank(self, authed_client):
+    def test_returns_400_when_control_set_is_blank(self, authed_client):
         """Blank control_set is rejected by the schema validator."""
         body = {**_VALID_BODY, "control_set": ""}
-        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 422
+        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 400
 
-    def test_returns_422_when_max_events_less_than_one(self, authed_client):
+    def test_returns_400_when_max_events_less_than_one(self, authed_client):
         """max_events_per_control must be >= 1."""
         body = {**_VALID_BODY, "options": {"max_events_per_control": 0}}
-        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 422
+        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 400
 
-    def test_returns_422_when_max_events_exceeds_10000(self, authed_client):
+    def test_returns_400_when_max_events_exceeds_10000(self, authed_client):
         """max_events_per_control must be <= 10000."""
         body = {**_VALID_BODY, "options": {"max_events_per_control": 10001}}
-        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 422
+        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 400
 
     def test_returns_202_when_max_events_is_exactly_10000(self, authed_client):
         """max_events_per_control == 10000 is the valid upper boundary."""
@@ -471,7 +471,7 @@ class TestGenerateEndpointRequestValidation:
         app.dependency_overrides.pop(verify_token, None)
         app.dependency_overrides.pop(get_adapter, None)
 
-        assert response.status_code in (400, 422)
+        assert response.status_code in (400, 400)
 
     def test_accepts_iso8601_z_suffix_in_time_window(self, authed_client):
         """'Z' suffix is accepted and treated as UTC."""

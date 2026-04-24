@@ -138,43 +138,6 @@ async def custom_http_exception_handler(request: Request, exc: HTTPException):
         headers=headers
     )
 
-# Custom exception handler for RequestValidationError (422 validation errors)
-@app.exception_handler(RequestValidationError)
-async def validation_exception_handler(request: Request, exc: RequestValidationError):
-    """
-    Custom exception handler for Pydantic validation errors.
-    Returns a formatted error response with trace headers.
-    """
-    # Extract trace headers from request (if present)
-    headers = {}
-    x_trace_id = request.headers.get("x-trace-id")
-    x_request_id = request.headers.get("x-request-id")
-    
-    if x_trace_id:
-        headers["x-trace-id"] = x_trace_id
-    if x_request_id:
-        headers["x-request-id"] = x_request_id
-    
-    # Format validation errors into a readable message
-    errors = exc.errors()
-    if len(errors) == 1:
-        # Single error - use just the message
-        error = errors[0]
-        message = error.get("msg", "Validation error")
-    else:
-        # Multiple errors - combine them
-        error_messages = [e.get("msg", "Validation error") for e in errors]
-        message = "; ".join(error_messages)
-    
-    return JSONResponse(
-        status_code=422,
-        content={
-            "error": "VALIDATION_ERROR",
-            "message": message,
-            "timestamp": int(time.time_ns())
-        },
-        headers=headers
-    )
 
 # Custom exception handler for ControlNotFoundError and EvidencePackNotFoundError
 @app.exception_handler(ControlNotFoundError)
@@ -207,6 +170,16 @@ async def not_found_exception_handler(request: Request, exc: ControlNotFoundErro
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
     """Map Pydantic 422 validation errors to 400 BAD_REQUEST per API spec."""
+    # Extract trace headers from request (if present)
+    headers = {}
+    x_trace_id = request.headers.get("x-trace-id")
+    x_request_id = request.headers.get("x-request-id")
+
+    if x_trace_id:
+        headers["x-trace-id"] = x_trace_id
+    if x_request_id:
+        headers["x-request-id"] = x_request_id
+
     message = "; ".join(
         ".".join(str(l) for l in e["loc"]) + ": " + e["msg"]
         for e in exc.errors()
@@ -217,7 +190,8 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
             "error": "BAD_REQUEST",
             "message": message,
             "timestamp": int(time.time_ns())
-        }
+        },
+        headers=headers
     )
 
 def setup_app():
@@ -756,10 +730,7 @@ def _parse_query_params(model: type[TParams], query_params) -> TParams:
     try:
         return model(**query_params)
     except ValidationError as e:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Invalid query parameters: {e.errors()}"
-        )
+        raise RequestValidationError(e.errors())
 
 def _query_params_dependency(model: type[TParams]):
     def _dependency(request: Request) -> TParams:
