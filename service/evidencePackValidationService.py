@@ -20,6 +20,7 @@ from service.databaseService import DatabaseService
 logger = logging.getLogger(__name__)
 
 _CSV_PREFETCH_CONCURRENCY = 10
+_POLICY_VERSION_FILENAME = "policy_version.json"
 
 # Required columns for a valid audit-event CSV.
 _AUDIT_EVENT_COLUMNS: frozenset[str] = frozenset({
@@ -90,9 +91,9 @@ def _make_finding(
     rule_id: str,
     severity: str,
     message: str,
-    control_id: str,
+    control_id: str | None = None,
 ) -> dict[str, Any]:
-    """Construct a finding dict."""
+    """Construct a finding dict. control_id is None for pack-level findings."""
     return {
         "rule_id": rule_id,
         "severity": severity,
@@ -609,6 +610,25 @@ def _run_validators(ctx: ValidationContext) -> list[dict[str, Any]]:
 # Status derivation
 # ---------------------------------------------------------------------------
 
+def _make_item_result(
+    item_id: uuid.UUID | None,
+    findings: list[dict[str, Any]],
+    *,
+    csv_errors: list[str] | None = None,
+    has_warning: bool | None = None,
+) -> dict[str, Any]:
+    """Build a per-item result dict from a finding list."""
+    status, notes = _derive_item_status(findings, csv_errors=csv_errors)
+    return {
+        "item_id": item_id,
+        "item_status": status,
+        "validation_notes": notes,
+        "has_warning": has_warning if has_warning is not None else bool(
+            findings and any(f["severity"] == "WARNING" for f in findings)
+        ),
+    }
+
+
 def _derive_item_status(findings: list[dict[str, Any]], csv_errors: list[str] = None) -> tuple[str, str]:
     """Return (item_status, validation_notes) derived from the finding list."""
     errors = [f for f in findings if f["severity"] == "ERROR"]
@@ -794,6 +814,11 @@ async def _load_evidence_pack_items(
     return dict(items_by_control)
 
 
+def _coerce_item_id(value: Any) -> uuid.UUID:
+    """Return a normalized UUID for an evidence_pack_items primary key value."""
+    return value if isinstance(value, uuid.UUID) else uuid.UUID(str(value))
+
+
 # ---------------------------------------------------------------------------
 # Evidence definition ↔ item matching
 # ---------------------------------------------------------------------------
@@ -810,10 +835,6 @@ def _match_items_to_defs(
     """
     items_with_filename = [r for r in item_rows if r.get("evidence_filename")]
 
-    def _item_id(row: dict[str, Any]) -> uuid.UUID:
-        val = row["item_id"]
-        return val if isinstance(val, uuid.UUID) else uuid.UUID(str(val))
-
     matched: list[tuple[uuid.UUID | None, RequiredAuditEvidence | RequiredPolicyEvidence]] = []
 
     for req in [*expected.required_audit_evidence, *expected.required_policy_evidence]:
@@ -822,7 +843,7 @@ def _match_items_to_defs(
             (r for r in items_with_filename if str(r["evidence_filename"]).strip().lower() == req_name),
             None,
         )
-        matched.append((_item_id(item) if item else None, req))
+        matched.append((_coerce_item_id(item["item_id"]) if item else None, req))
 
     return matched
 
@@ -863,7 +884,7 @@ async def _validate_single_control(
         events.extend(per_file_events)
 
     all_item_ids = [
-        (r["item_id"] if isinstance(r["item_id"], uuid.UUID) else uuid.UUID(str(r["item_id"])))
+        _coerce_item_id(r["item_id"])
         for r in item_rows if "item_id" in r
     ]
 
@@ -930,14 +951,8 @@ async def _validate_single_control(
 
         raw_findings = _run_validators(ctx)
         raw_findings = _apply_strict_mode(raw_findings, strict_mode=strict_mode)
-        item_status, validation_notes = _derive_item_status(raw_findings, csv_errors=def_csv_errors)
 
-        per_item_results.append({
-            "item_id": item_id,
-            "item_status": item_status,
-            "validation_notes": validation_notes,
-            "has_warning": bool(raw_findings and any(f["severity"] == "WARNING" for f in raw_findings))
-        })
+        per_item_results.append(_make_item_result(item_id, raw_findings, csv_errors=def_csv_errors))
         all_findings.extend(raw_findings)
 
     # Aggregate worst-case status across all defs for pack-level flags.
@@ -1206,11 +1221,53 @@ async def evidencePackValidationService(
         if data is not None:
             policy_cache_by_control.setdefault(cid, {})[fname] = data
 
+    # Pack-level VAL001: validate policy_version.json at ZIP root before per-control validation.
+    _policy_version_bytes: bytes | None = None
+    _pack_validation_findings: list[dict[str, Any]] = []
+
+    if _POLICY_VERSION_FILENAME not in zip_entries:
+        _pack_validation_findings.append(_make_finding(
+            "VAL001", "ERROR",
+            f"Evidence pack is missing required pack-level artifact: {_POLICY_VERSION_FILENAME}",
+        ))
+    else:
+        try:
+            _policy_version_bytes = await loop.run_in_executor(
+                None, storage.zipDownloadStreaming, str(pack_id), _POLICY_VERSION_FILENAME
+            )
+        except Exception as exc:
+            logger.warning("Failed to read policy_version.json: pack_id=%s error=%s", pack_id, exc)
+
+
+        if _policy_version_bytes is None:
+            _pack_validation_findings.append(_make_finding(
+                "VAL001", "ERROR",
+                f"{_POLICY_VERSION_FILENAME} could not be read from the evidence pack ZIP.",
+            ))
+        else:
+            try:
+                _pv_data = json.loads(_policy_version_bytes.decode("utf-8"))
+                _pv_str = _pv_data.get("version") if isinstance(_pv_data, dict) else None
+                if not (isinstance(_pv_str, str) and _pv_str.strip()):
+                    _pack_validation_findings.append(_make_finding(
+                        "VAL001", "ERROR",
+                        f"{_POLICY_VERSION_FILENAME} must contain a non-empty 'version' string.",
+                    ))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                _pack_validation_findings.append(_make_finding(
+                    "VAL001", "ERROR",
+                    f"{_POLICY_VERSION_FILENAME} contains invalid JSON: {exc}",
+                ))
+
     # Validate each control while accumulating pack-level status and rule outcomes.
     control_results, pack_findings = [], []
+    pack_findings.extend(_pack_validation_findings)
     pack_failed = False
     pack_incomplete = False
     pack_has_warning = False
+
+    if len(_pack_validation_findings) > 1:
+        pack_failed = True
 
     for expected in normalized_controls:
         control_id = expected.control_id

@@ -340,6 +340,32 @@ async def _generate_pack_content(
     total_audit_events = 0
     pack_items: list[dict[str, Any]] = []
     last_s3_url: str | None = None
+    _opa_bundle_revision: str | None = None
+
+    # Fetch and persist policy bundle revision at pack level (once per pack).
+    if policy_manager is not None:
+        try:
+            _opa_bundle_revision = await asyncio.to_thread(
+                policy_manager.get_policy_bundle_revision, tenant_id, None
+            )
+            if isinstance(_opa_bundle_revision, str) and _opa_bundle_revision.strip():
+                _version_bytes = json.dumps({"version": _opa_bundle_revision.strip()}).encode("utf-8")
+                await asyncio.to_thread(
+                    storage.zipUploadStreaming, pack_id, "policy_version.json", _version_bytes
+                )
+                logger.info(
+                    "Policy bundle version captured: pack_id=%s revision=%s",
+                    pack_id, _opa_bundle_revision,
+                )
+            else:
+                logger.warning(
+                    "Empty or blank policy bundle revision for tenant=%s; not uploading policy_version.json for pack_id=%s",
+                    tenant_id, pack_id,
+                )
+        except Exception as exc:
+            logger.warning(
+                "Failed to capture policy bundle version: pack_id=%s error=%s", pack_id, exc
+            )
 
     # 2. Loop through controls -----------------------------------------------
     for control in controls:
@@ -502,7 +528,11 @@ async def _generate_pack_content(
         else None
     )
     artifact_refs = (
-        {"artifact_uri": s3_zip_url, "created_at": now.isoformat()}
+        {
+            "artifact_uri": s3_zip_url,
+            "created_at": now.isoformat(),
+            **({"policy_bundle_version": _opa_bundle_revision} if _opa_bundle_revision else {}),
+        }
         if s3_zip_url
         else {}
     )
