@@ -42,6 +42,15 @@ script:pre-request {
   bru.setEnvVar("generated_uuid", uuidv4());
 }
 
+tests {
+  test("should return HTTP 200 allow viewer can list", function() {
+    expect(res.getStatus()).to.equal(200);
+    const result = res.getBody().result;
+    expect(result.decision).to.equal("allow");
+    expect(result.reasons).to.deep.equal([]);
+  });
+}
+
 settings {
   encodeUrl: true
   timeout: 0

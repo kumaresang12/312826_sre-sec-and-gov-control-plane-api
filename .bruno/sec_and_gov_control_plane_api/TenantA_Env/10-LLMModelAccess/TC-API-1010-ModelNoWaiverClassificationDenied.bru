@@ -1,0 +1,63 @@
+meta {
+  name: TC-API-1010-ModelNoWaiverClassificationDenied
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{security_governance_api_url}}
+  body: json
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+body:json {
+  {
+    "data": {
+      "model": {
+        "model_id": "gpt-5-1",
+        "usage_type": "chat"
+      },
+      "classification_context": {
+        "data_class": "restricted"
+      }
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  // waiver-model-001 covers summarization only — chat does NOT match
+  test("should return HTTP 403 MODEL_CLASSIFICATION_DENIED no waiver match", function() {
+    expect(res.getStatus()).to.equal(403);
+    const result = res.getBody().result;
+    expect(result.decision).to.equal("deny");
+    expect(result.reasons).to.be.an("array").that.is.not.empty;
+    const codes = result.reasons.map(r => r.code);
+    expect(codes).to.include("MODEL_CLASSIFICATION_DENIED");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
