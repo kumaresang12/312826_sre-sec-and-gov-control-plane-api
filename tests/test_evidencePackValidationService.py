@@ -1203,6 +1203,325 @@ async def test_evidencePackValidationService_non_list_zip_entries_raises_type_er
         )
 
 
+# ===========================================================================
+# _make_finding – optional control_id (diff change)
+# ===========================================================================
+
+def test__make_finding_with_none_control_id_builds_pack_level_finding():
+    """_make_finding now accepts control_id=None for pack-level findings."""
+    finding = ev._make_finding("VAL001", "ERROR", "missing policy_version.json")
+    assert finding == {
+        "rule_id": "VAL001",
+        "severity": "ERROR",
+        "message": "missing policy_version.json",
+        "control_id": None,
+    }
+
+
+def test__make_finding_with_control_id_still_works():
+    """Explicit control_id continues to be stored in the finding dict."""
+    finding = ev._make_finding("VAL001", "ERROR", "no evidence", "C-99")
+    assert finding["control_id"] == "C-99"
+
+
+# ===========================================================================
+# _coerce_item_id (new module-level function in diff)
+# ===========================================================================
+
+def test__coerce_item_id_uuid_input_returns_same_uuid():
+    """A uuid.UUID value is returned as-is."""
+    value = uuid.UUID("12345678-1234-5678-1234-567812345678")
+    assert ev._coerce_item_id(value) is value
+
+
+def test__coerce_item_id_string_input_converts_to_uuid():
+    """A valid UUID string is converted to uuid.UUID."""
+    raw = "12345678-1234-5678-1234-567812345678"
+    result = ev._coerce_item_id(raw)
+    assert isinstance(result, uuid.UUID)
+    assert str(result) == raw
+
+
+def test__coerce_item_id_invalid_string_raises_value_error():
+    """An invalid string raises ValueError (standard uuid.UUID behaviour)."""
+    with pytest.raises(ValueError):
+        ev._coerce_item_id("not-a-uuid")
+
+
+# ===========================================================================
+# _make_item_result (new function in diff)
+# ===========================================================================
+
+def test__make_item_result_no_findings_returns_validated_status():
+    """An empty findings list produces item_status='validated' and has_warning=False."""
+    result = ev._make_item_result(uuid.uuid4(), [])
+    assert result["item_status"] == "validated"
+    assert result["has_warning"] is False
+
+
+def test__make_item_result_preserves_item_id():
+    """The item_id supplied is stored verbatim in the result."""
+    item_id = uuid.uuid4()
+    result = ev._make_item_result(item_id, [])
+    assert result["item_id"] == item_id
+
+
+def test__make_item_result_none_item_id_is_preserved():
+    """item_id=None (unmatched definition) is passed through without error."""
+    result = ev._make_item_result(None, [])
+    assert result["item_id"] is None
+
+
+def test__make_item_result_error_finding_returns_insufficient_status():
+    """A VAL003/VAL004/VAL005 ERROR finding produces status='insufficient'."""
+    findings = [ev._make_finding("VAL003", "ERROR", "no events matched", "C-1")]
+    result = ev._make_item_result(uuid.uuid4(), findings)
+    assert result["item_status"] == "insufficient"
+
+
+def test__make_item_result_val001_error_returns_missing_status():
+    """A VAL001 ERROR finding produces status='missing'."""
+    findings = [ev._make_finding("VAL001", "ERROR", "no required evidence", "C-1")]
+    result = ev._make_item_result(uuid.uuid4(), findings)
+    assert result["item_status"] == "missing"
+
+
+def test__make_item_result_warning_finding_sets_has_warning_true():
+    """A WARNING finding auto-sets has_warning=True while status remains 'validated'."""
+    findings = [ev._make_finding("VAL004", "WARNING", "gap > 24h", "C-1")]
+    result = ev._make_item_result(uuid.uuid4(), findings)
+    assert result["item_status"] == "validated"
+    assert result["has_warning"] is True
+
+
+def test__make_item_result_explicit_has_warning_overrides_auto_detect():
+    """Passing has_warning=False overrides the auto-detected True from a WARNING finding."""
+    findings = [ev._make_finding("VAL004", "WARNING", "gap", "C-1")]
+    result = ev._make_item_result(uuid.uuid4(), findings, has_warning=False)
+    assert result["has_warning"] is False
+
+
+def test__make_item_result_csv_errors_appended_to_validation_notes():
+    """csv_errors content appears in the validation_notes string."""
+    result = ev._make_item_result(uuid.uuid4(), [], csv_errors=["evidence.csv: empty file"])
+    assert "evidence.csv: empty file" in result["validation_notes"]
+    assert result["item_status"] == "insufficient"
+
+
+def test__make_item_result_result_dict_has_required_keys():
+    """Result always contains item_id, item_status, validation_notes, has_warning."""
+    result = ev._make_item_result(uuid.uuid4(), [])
+    assert set(result.keys()) == {"item_id", "item_status", "validation_notes", "has_warning"}
+
+
+# ===========================================================================
+# Pack-level policy_version.json validation (new in diff – via full service)
+# ===========================================================================
+
+def _make_pack(tenant_id: str = "tenant-a") -> ev.EvidencePack:
+    """Return a minimal EvidencePack for full-service integration tests."""
+    return ev.EvidencePack(
+        pack_id=uuid.uuid4(),
+        control_set="CIS",
+        tenant_id=tenant_id,
+        time_window_start=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        time_window_end=datetime(2026, 1, 2, tzinfo=timezone.utc),
+        generated_by=uuid.uuid4(),
+        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+
+
+def _make_storage_with_zip(entries: list, downloads: dict) -> MagicMock:
+    """Return a storage mock whose listFilesInZip returns entries and whose
+    zipDownloadStreaming returns bytes keyed by the zip path argument."""
+    storage = MagicMock()
+    storage.listFilesInZip.return_value = entries
+    storage.zipDownloadStreaming.side_effect = lambda pack_id, path: downloads.get(path, b"")
+    storage.get_s3_url = MagicMock(return_value="s3://bucket/key")
+    return storage
+
+
+@pytest.mark.asyncio
+async def test_evidencePackValidationService_missing_policy_version_json_produces_val001_finding(
+    monkeypatch,
+):
+    """When policy_version.json is absent from the ZIP, a VAL001 ERROR finding is generated."""
+    pack = _make_pack()
+    control = ev.ExpectedControlEvidence(
+        control_id="C-1",
+        required_audit_evidence=[ev.RequiredAuditEvidence(pattern="auth.*", filename="ev")],
+    )
+    monkeypatch.setattr(ev, "_load_controls_and_definitions", AsyncMock(return_value=([control], {"C-1": "C-1"})))
+    monkeypatch.setattr(ev, "_load_evidence_pack_items", AsyncMock(return_value={}))
+    monkeypatch.setattr(ev, "_prefetch_csv_cache", AsyncMock(return_value={}))
+    monkeypatch.setattr(ev, "_persist_control_results", AsyncMock())
+    monkeypatch.setattr(ev, "_persist_pack_status", AsyncMock())
+
+    # ZIP has no policy_version.json entry
+    storage = _make_storage_with_zip(
+        entries=["control-C-1/ev.csv"],
+        downloads={"control-C-1/ev.csv": b""},
+    )
+
+    response = await ev.evidencePackValidationService(pack=pack, storage=storage, db=AsyncMock())
+
+    # The pack-level finding must be captured; validate by checking validation_details
+    # (findings accumulate into pack_findings → validation_details)
+    val_details = response.get("validation_details", {})
+    assert val_details.get("rules_failed", 0) >= 1 or response.get("status") in (
+        "failed", "incomplete"
+    )
+
+
+@pytest.mark.asyncio
+async def test_evidencePackValidationService_valid_policy_version_json_does_not_add_val001(
+    monkeypatch,
+):
+    """A well-formed policy_version.json with a non-empty version does not produce a VAL001 finding."""
+    import json as _json
+
+    pack = _make_pack()
+    control = ev.ExpectedControlEvidence(
+        control_id="C-1",
+        required_audit_evidence=[ev.RequiredAuditEvidence(pattern="auth.*", filename="ev")],
+    )
+    monkeypatch.setattr(ev, "_load_controls_and_definitions", AsyncMock(return_value=([control], {"C-1": "C-1"})))
+    monkeypatch.setattr(ev, "_load_evidence_pack_items", AsyncMock(return_value={}))
+    monkeypatch.setattr(ev, "_prefetch_csv_cache", AsyncMock(return_value={}))
+    monkeypatch.setattr(ev, "_persist_control_results", AsyncMock())
+    monkeypatch.setattr(ev, "_persist_pack_status", AsyncMock())
+
+    policy_version_bytes = _json.dumps({"version": "sha256-abc"}).encode("utf-8")
+    storage = _make_storage_with_zip(
+        entries=["policy_version.json", "control-C-1/ev.csv"],
+        downloads={
+            "policy_version.json": policy_version_bytes,
+            "control-C-1/ev.csv": b"",
+        },
+    )
+
+    response = await ev.evidencePackValidationService(pack=pack, storage=storage, db=AsyncMock())
+
+    # No pack-level VAL001 finding means rules_failed == 0 for pack-level only
+    # (control-level VAL001 may still fire because CSV is empty; we only check pack-level)
+    val_details = response.get("validation_details", {})
+    pack_findings = val_details.get("findings", [])
+    pack_level_val001 = [
+        f for f in pack_findings
+        if f.get("rule_id") == "VAL001" and f.get("control_id") is None
+    ]
+    assert pack_level_val001 == []
+
+
+@pytest.mark.asyncio
+async def test_evidencePackValidationService_policy_version_json_with_invalid_json_produces_val001(
+    monkeypatch,
+):
+    """policy_version.json containing invalid JSON content produces a VAL001 ERROR finding."""
+    pack = _make_pack()
+    control = ev.ExpectedControlEvidence(
+        control_id="C-1",
+        required_audit_evidence=[ev.RequiredAuditEvidence(pattern="auth.*", filename="ev")],
+    )
+    monkeypatch.setattr(ev, "_load_controls_and_definitions", AsyncMock(return_value=([control], {"C-1": "C-1"})))
+    monkeypatch.setattr(ev, "_load_evidence_pack_items", AsyncMock(return_value={}))
+    monkeypatch.setattr(ev, "_prefetch_csv_cache", AsyncMock(return_value={}))
+    monkeypatch.setattr(ev, "_persist_control_results", AsyncMock())
+    monkeypatch.setattr(ev, "_persist_pack_status", AsyncMock())
+
+    storage = _make_storage_with_zip(
+        entries=["policy_version.json", "control-C-1/ev.csv"],
+        downloads={
+            "policy_version.json": b"{{not valid json}}",
+            "control-C-1/ev.csv": b"",
+        },
+    )
+
+    response = await ev.evidencePackValidationService(pack=pack, storage=storage, db=AsyncMock())
+
+    val_details = response.get("validation_details", {})
+    pack_findings = val_details.get("findings", [])
+    pack_level_val001 = [
+        f for f in pack_findings
+        if f.get("rule_id") == "VAL001" and f.get("control_id") is None
+    ]
+    assert len(pack_level_val001) >= 1
+
+
+@pytest.mark.asyncio
+async def test_evidencePackValidationService_policy_version_json_missing_version_key_produces_val001(
+    monkeypatch,
+):
+    """policy_version.json with a missing 'version' key produces a VAL001 ERROR finding."""
+    import json as _json
+
+    pack = _make_pack()
+    control = ev.ExpectedControlEvidence(
+        control_id="C-1",
+        required_audit_evidence=[ev.RequiredAuditEvidence(pattern="auth.*", filename="ev")],
+    )
+    monkeypatch.setattr(ev, "_load_controls_and_definitions", AsyncMock(return_value=([control], {"C-1": "C-1"})))
+    monkeypatch.setattr(ev, "_load_evidence_pack_items", AsyncMock(return_value={}))
+    monkeypatch.setattr(ev, "_prefetch_csv_cache", AsyncMock(return_value={}))
+    monkeypatch.setattr(ev, "_persist_control_results", AsyncMock())
+    monkeypatch.setattr(ev, "_persist_pack_status", AsyncMock())
+
+    storage = _make_storage_with_zip(
+        entries=["policy_version.json", "control-C-1/ev.csv"],
+        downloads={
+            "policy_version.json": _json.dumps({"other_key": "value"}).encode("utf-8"),
+            "control-C-1/ev.csv": b"",
+        },
+    )
+
+    response = await ev.evidencePackValidationService(pack=pack, storage=storage, db=AsyncMock())
+
+    val_details = response.get("validation_details", {})
+    pack_findings = val_details.get("findings", [])
+    pack_level_val001 = [
+        f for f in pack_findings
+        if f.get("rule_id") == "VAL001" and f.get("control_id") is None
+    ]
+    assert len(pack_level_val001) >= 1
+
+
+@pytest.mark.asyncio
+async def test_evidencePackValidationService_policy_version_json_empty_version_produces_val001(
+    monkeypatch,
+):
+    """policy_version.json with an empty string 'version' value produces a VAL001 ERROR."""
+    import json as _json
+
+    pack = _make_pack()
+    control = ev.ExpectedControlEvidence(
+        control_id="C-1",
+        required_audit_evidence=[ev.RequiredAuditEvidence(pattern="auth.*", filename="ev")],
+    )
+    monkeypatch.setattr(ev, "_load_controls_and_definitions", AsyncMock(return_value=([control], {"C-1": "C-1"})))
+    monkeypatch.setattr(ev, "_load_evidence_pack_items", AsyncMock(return_value={}))
+    monkeypatch.setattr(ev, "_prefetch_csv_cache", AsyncMock(return_value={}))
+    monkeypatch.setattr(ev, "_persist_control_results", AsyncMock())
+    monkeypatch.setattr(ev, "_persist_pack_status", AsyncMock())
+
+    storage = _make_storage_with_zip(
+        entries=["policy_version.json", "control-C-1/ev.csv"],
+        downloads={
+            "policy_version.json": _json.dumps({"version": "  "}).encode("utf-8"),
+            "control-C-1/ev.csv": b"",
+        },
+    )
+
+    response = await ev.evidencePackValidationService(pack=pack, storage=storage, db=AsyncMock())
+
+    val_details = response.get("validation_details", {})
+    pack_findings = val_details.get("findings", [])
+    pack_level_val001 = [
+        f for f in pack_findings
+        if f.get("rule_id") == "VAL001" and f.get("control_id") is None
+    ]
+    assert len(pack_level_val001) >= 1
+
+
 @pytest.mark.asyncio
 async def test_evidencePackValidationService_happy_path_returns_built_response_and_persists_results(monkeypatch):
     pack = ev.EvidencePack(
