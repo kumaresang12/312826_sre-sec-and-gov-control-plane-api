@@ -766,6 +766,213 @@ paths:
                 message: "Controls database not configured"
                 timestamp: 1768905388315571000
 
+  /v1/evidence-packs:search:
+    post:
+      tags:
+        - Evidence
+      summary: Search evidence packs
+      description: |
+        Search for evidence packs with filters, sorting, and pagination.
+        Evidence packs contain collected evidence for compliance controls over a specific time window.
+        Results are automatically tenant-isolated based on the JWT token.
+        
+        **Filters:**
+        - `tenant_id` (optional): Filter by tenant - if not provided, extracted from JWT token
+        - `control_set` (optional): Filter by control set name
+        - `status` (optional): Array of status values to filter by
+        - `time_range` (optional): Filter by time window start/end
+        
+        **Sorting:**
+        - Supports sorting by `requested_at`, `completed_at`, or `created_at`
+        - Order can be `asc` or `desc` (default: `desc` by `created_at`)
+        
+        **Required Roles:** Any authenticated role
+      operationId: searchEvidencePacks
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID for correlating requests across services
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchEvidencePacksRequest'
+            examples:
+              basicSearch:
+                summary: Basic search with pagination
+                value:
+                  filters: {}
+                  pagination:
+                    page: 1
+                    page_size: 25
+              
+              filteredSearch:
+                summary: Search with filters
+                value:
+                  filters:
+                    tenant_id: "tenant_a"
+                    control_set: "SOC2"
+                    status: ["validated", "exported"]
+                  pagination:
+                    page: 1
+                    page_size: 50
+              
+              sortedSearch:
+                summary: Search with sorting
+                value:
+                  filters:
+                    status: ["generated"]
+                  sort:
+                    field: "requested_at"
+                    order: "desc"
+                  pagination:
+                    page: 1
+                    page_size: 10
+              
+              timeRangeSearch:
+                summary: Search with time range filter
+                value:
+                  filters:
+                    time_range:
+                      start_time: "2024-01-01T00:00:00Z"
+                      end_time: "2024-12-31T23:59:59Z"
+                  pagination:
+                    page: 1
+                    page_size: 100
+      responses:
+        '200':
+          description: Evidence packs search results retrieved successfully
+          headers:
+            x-trace-id:
+              description: Echo of the request trace ID
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              description: Echo of the request run ID
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchEvidencePacksResponse'
+              example:
+                evidence_packs:
+                  - pack_id: "ep-2024-q1-soc2-001"
+                    tenant_id: "tenant_a"
+                    control_set: "SOC2"
+                    time_window:
+                      start: "2024-01-01T00:00:00Z"
+                      end: "2024-03-31T23:59:59Z"
+                    status: "validated"
+                    validation_status: "complete"
+                    summary:
+                      total_controls: 50
+                      controls_complete: 48
+                      controls_warning: 2
+                      controls_incomplete: 0
+                    requested_by: "admin@tenant-a.com"
+                    requested_at: "2024-04-01T10:00:00Z"
+                    completed_at: "2024-04-05T15:30:00Z"
+                    created_at: "2024-04-01T10:00:00Z"
+                pagination:
+                  page: 1
+                  page_size: 25
+                  total_count: 42
+                  total_pages: 2
+        '401':
+          description: Unauthorized - missing or invalid JWT token
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "UNAUTHORIZED"
+                message: "Invalid token: missing tenant_id"
+                timestamp: 1768905388315571000
+        '422':
+          description: Validation error - invalid request body
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidPageNumber:
+                  summary: Invalid page number
+                  value:
+                    error: "VALIDATION_ERROR"
+                    message: "page must be at least 1"
+                    timestamp: 1768905388315571000
+                
+                invalidTimeRange:
+                  summary: Invalid time range
+                  value:
+                    error: "VALIDATION_ERROR"
+                    message: "end_time must be after start_time"
+                    timestamp: 1768905388315571000
+                
+                emptyStatusArray:
+                  summary: Empty status array
+                  value:
+                    error: "VALIDATION_ERROR"
+                    message: "status must contain at least one value"
+                    timestamp: 1768905388315571000
+        '500':
+          description: Internal server error
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "INTERNAL_SERVER_ERROR"
+                message: "Database service error"
+                timestamp: 1768905388315571000
+
+
   /v1/evidence-packs:generate:
     post:
       tags:
@@ -2319,6 +2526,215 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ControlDefinition'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+
+    PackStatus:
+      type: string
+      enum: [generating, generated, validating, validated, incomplete, failed, exported]
+      description: Evidence pack status
+      example: "validated"
+
+    ValidationStatus:
+      type: string
+      enum: [complete, complete_with_warnings, incomplete, failed]
+      description: Validation status for an evidence pack
+      example: "complete"
+
+    SortField:
+      type: string
+      enum: [requested_at, completed_at, created_at]
+      description: Field to sort evidence packs by
+      example: "created_at"
+
+    SortOrder:
+      type: string
+      enum: [asc, desc]
+      description: Sort order direction
+      example: "desc"
+
+    TimeWindow:
+      type: object
+      required:
+        - start
+        - end
+      properties:
+        start:
+          type: string
+          format: date-time
+          description: Start of the time window
+          example: "2024-01-01T00:00:00Z"
+        end:
+          type: string
+          format: date-time
+          description: End of the time window
+          example: "2024-03-31T23:59:59Z"
+
+    PackSummary:
+      type: object
+      required:
+        - total_controls
+        - controls_complete
+        - controls_warning
+        - controls_incomplete
+      properties:
+        total_controls:
+          type: integer
+          minimum: 0
+          description: Total number of controls in this pack
+          example: 50
+        controls_complete:
+          type: integer
+          minimum: 0
+          description: Number of controls with complete evidence
+          example: 48
+        controls_warning:
+          type: integer
+          minimum: 0
+          description: Number of controls with warnings
+          example: 2
+        controls_incomplete:
+          type: integer
+          minimum: 0
+          description: Number of controls with incomplete evidence
+          example: 0
+
+    TimeRange:
+      type: object
+      properties:
+        start_time:
+          type: string
+          format: date-time
+          description: Start time for filtering
+          example: "2024-01-01T00:00:00Z"
+        end_time:
+          type: string
+          format: date-time
+          description: End time for filtering (must be after start_time)
+          example: "2024-12-31T23:59:59Z"
+
+    EvidencePackSearchFilters:
+      type: object
+      properties:
+        tenant_id:
+          type: string
+          description: Optional tenant ID - if not provided, extracted from JWT token
+          example: "tenant_a"
+        control_set:
+          type: string
+          description: Filter by control set name
+          example: "SOC2"
+        status:
+          type: array
+          description: Filter by status values (must contain at least one value if provided)
+          items:
+            $ref: '#/components/schemas/PackStatus'
+          example: ["validated", "exported"]
+        time_range:
+          $ref: '#/components/schemas/TimeRange'
+
+    EvidencePackSortConfig:
+      type: object
+      properties:
+        field:
+          $ref: '#/components/schemas/SortField'
+        order:
+          $ref: '#/components/schemas/SortOrder'
+
+    PaginationConfig:
+      type: object
+      properties:
+        page:
+          type: integer
+          minimum: 1
+          default: 1
+          description: Page number (1-based)
+          example: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 25
+          description: Number of items per page
+          example: 25
+
+    SearchEvidencePacksRequest:
+      type: object
+      required:
+        - filters
+      properties:
+        filters:
+          $ref: '#/components/schemas/EvidencePackSearchFilters'
+        sort:
+          $ref: '#/components/schemas/EvidencePackSortConfig'
+        pagination:
+          allOf:
+            - $ref: '#/components/schemas/PaginationConfig'
+          description: Optional pagination settings. If omitted, defaults to page 1 with page_size 25.
+
+    EvidencePackDefinition:
+      type: object
+      required:
+        - pack_id
+        - tenant_id
+        - control_set
+        - time_window
+        - status
+        - summary
+        - requested_by
+        - requested_at
+        - created_at
+      properties:
+        pack_id:
+          type: string
+          description: Unique identifier for this evidence pack
+          example: "ep-2024-q1-soc2-001"
+        tenant_id:
+          type: string
+          description: Tenant this pack belongs to
+          example: "tenant_a"
+        control_set:
+          type: string
+          description: Control set this pack covers
+          example: "SOC2"
+        time_window:
+          $ref: '#/components/schemas/TimeWindow'
+        status:
+          $ref: '#/components/schemas/PackStatus'
+        validation_status:
+          $ref: '#/components/schemas/ValidationStatus'
+        summary:
+          $ref: '#/components/schemas/PackSummary'
+        requested_by:
+          type: string
+          description: User who requested this pack
+          example: "admin@tenant-a.com"
+        requested_at:
+          type: string
+          format: date-time
+          description: When the pack was requested
+          example: "2024-04-01T10:00:00Z"
+        completed_at:
+          type: string
+          format: date-time
+          description: When the pack was completed (if applicable)
+          example: "2024-04-05T15:30:00Z"
+        created_at:
+          type: string
+          format: date-time
+          description: When the pack record was created
+          example: "2024-04-01T10:00:00Z"
+
+    SearchEvidencePacksResponse:
+      type: object
+      required:
+        - evidence_packs
+        - pagination
+      properties:
+        evidence_packs:
+          type: array
+          items:
+            $ref: '#/components/schemas/EvidencePackDefinition'
         pagination:
           $ref: '#/components/schemas/Pagination'
 

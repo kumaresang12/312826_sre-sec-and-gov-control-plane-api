@@ -49,7 +49,7 @@ tests {
   const body = res.getBody();
   
   expect(res.getStatus()).to.equal(422);
-  expect(body).to.have.property("detail");
+  expect(body).to.have.property("message");
 }
 
 settings {

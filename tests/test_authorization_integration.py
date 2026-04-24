@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from app.main import app, get_adapter, verify_token, authorize_request
+from app.main import app, get_adapter, verify_token, authorize_request, verify_pack_tenant_access
 
 
 # ---------------------------------------------------------------------------
@@ -88,6 +88,8 @@ def mock_adapter():
 def denied_client(mock_adapter):
     """TestClient where the Decision API HTTP call returns deny (403)."""
     app.dependency_overrides[verify_token] = lambda: MOCK_TOKEN_PAYLOAD
+    # Bypass pack-tenant isolation so authorize_request is reached on pack-scoped endpoints.
+    app.dependency_overrides[verify_pack_tenant_access] = lambda: None
 
     async def _override_get_adapter():
         return mock_adapter
@@ -108,6 +110,7 @@ def denied_client(mock_adapter):
             yield client
 
     app.dependency_overrides.pop(verify_token, None)
+    app.dependency_overrides.pop(verify_pack_tenant_access, None)
     app.dependency_overrides.pop(get_adapter, None)
 
 

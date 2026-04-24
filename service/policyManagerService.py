@@ -65,3 +65,22 @@ class PolicyManagerService:
             raise PolicyManagerServiceError(
                 f"Failed to retrieve policy '{path}': {exc}"
             ) from exc
+
+    def get_policy_bundle_revision(
+        self,
+        tenant_id: str,
+        bundle_name: str | None = None,
+    ) -> str:
+        """Resolve the deployed bundle revision from OPA status."""
+        try:
+            return self._adapter.get_policy_bundle_revision(tenant_id, bundle_name)
+        except PolicyRetrievalError as exc:
+            logger.error(
+                "OPA bundle revision retrieval failed for tenant '%s' bundle '%s': %s",
+                tenant_id,
+                bundle_name,
+                exc,
+            )
+            raise PolicyManagerServiceError(
+                f"Failed to retrieve deployed policy version: {exc}"
+            ) from exc

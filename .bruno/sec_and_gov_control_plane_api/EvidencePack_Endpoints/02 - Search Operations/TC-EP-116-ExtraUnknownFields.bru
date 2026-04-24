@@ -46,10 +46,10 @@ tests {
   const body = res.getBody();
   
   expect(res.getStatus()).to.equal(422);
-  expect(body).to.have.property("detail");
+  expect(body).to.have.property("message");
   
   // Verify error message about extra fields
-  const detailStr = JSON.stringify(body.detail);
+  const detailStr = JSON.stringify(body.message);
   expect(detailStr.toLowerCase()).to.satisfy(msg => 
     msg.includes("extra") || msg.includes("unknown") || msg.includes("not permitted")
   );

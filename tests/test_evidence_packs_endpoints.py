@@ -278,8 +278,8 @@ class TestSearchEvidencePacksEndpoint:
         assert request_body.pagination.page == 2
         assert request_body.pagination.page_size == 50
 
-    def test_enforces_tenant_isolation_from_jwt(self, authed_client):
-        """Test that tenant_id is extracted from JWT and overrides request."""
+    def test_accepts_tenant_id_from_filters(self, authed_client):
+        """Test that tenant_id from filters is accepted (cross-tenant access checked by OPA)."""
         expected = _make_search_response(packs=[])
         
         with patch(
@@ -287,7 +287,6 @@ class TestSearchEvidencePacksEndpoint:
             new_callable=AsyncMock,
             return_value=expected,
         ) as mock_svc:
-            # Try to search for different tenant - should be overridden
             response = authed_client.post(
                 "/v1/evidence-packs:search",
                 json={
@@ -296,7 +295,26 @@ class TestSearchEvidencePacksEndpoint:
             )
 
         assert response.status_code == 200
-        # Verify tenant_id from JWT was used, not from request
+        # Verify user-provided tenant_id is passed through
+        call_args = mock_svc.call_args
+        tenant_id_arg = call_args[0][1]
+        assert tenant_id_arg == "different-tenant"
+
+    def test_falls_back_to_jwt_tenant_id(self, authed_client):
+        """Test that tenant_id is extracted from JWT when not in filters."""
+        expected = _make_search_response(packs=[])
+        
+        with patch(
+            "app.main.evidencePacksService.search_evidence_packs_service",
+            new_callable=AsyncMock,
+            return_value=expected,
+        ) as mock_svc:
+            response = authed_client.post(
+                "/v1/evidence-packs:search",
+                json={"filters": {}},
+            )
+
+        assert response.status_code == 200
         call_args = mock_svc.call_args
         tenant_id_arg = call_args[0][1]
         assert tenant_id_arg == "tenant-123"

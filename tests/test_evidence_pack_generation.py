@@ -516,14 +516,17 @@ class TestGenerateEndpointAuthAndTenant:
 
         app.dependency_overrides[get_adapter] = _get_adapter
 
-        with patch("app.main.extract_realm_from_issuer", return_value="unknown"), \
-             patch("app.main.DatabaseService", return_value=AsyncMock()), \
-             patch("app.main.authorize_request", new_callable=AsyncMock):
-                with TestClient(app) as client:
-                    client.headers.update(TRACE_HEADERS)
-                    response = client.post(
-                        "/v1/evidence-packs:generate", json=_VALID_BODY
-                    )
+        with patch(
+            "service.authorizationService.extract_realm_from_issuer",
+            return_value="unknown",
+        ):
+            with patch("app.main.DatabaseService", return_value=AsyncMock()):
+                with patch("app.main.authorize_request", new_callable=AsyncMock):
+                    with TestClient(app) as client:
+                        client.headers.update(TRACE_HEADERS)
+                        response = client.post(
+                            "/v1/evidence-packs:generate", json=_VALID_BODY
+                        )
 
         app.dependency_overrides.pop(verify_token, None)
         app.dependency_overrides.pop(get_adapter, None)
@@ -540,11 +543,11 @@ class TestGenerateEndpointAuthAndTenant:
 
         app.dependency_overrides[get_adapter] = _get_adapter
 
-        with patch("app.main.DatabaseService", return_value=AsyncMock()), \
-             patch("app.main.authorize_request", new_callable=AsyncMock):
-            with TestClient(app) as client:
-                client.headers.update(TRACE_HEADERS)
-                response = client.post("/v1/evidence-packs:generate", json=_VALID_BODY)
+        with patch("app.main.DatabaseService", return_value=AsyncMock()):
+            with patch("app.main.authorize_request", new_callable=AsyncMock):
+                with TestClient(app) as client:
+                    client.headers.update(TRACE_HEADERS)
+                    response = client.post("/v1/evidence-packs:generate", json=_VALID_BODY)
 
         app.dependency_overrides.pop(verify_token, None)
         app.dependency_overrides.pop(get_adapter, None)
@@ -1909,3 +1912,211 @@ class TestGeneratePackContent:
             f"control-{_CONTROL_ID}/policy.json",
             b'{"result": {"allow": true}}',
         )
+
+    # -----------------------------------------------------------------------
+    # Policy bundle revision capture (diff changes)
+    # -----------------------------------------------------------------------
+
+    @pytest.mark.asyncio
+    async def test_policy_bundle_revision_captured_and_uploaded_when_policy_manager_provided(
+        self, mock_storage
+    ):
+        """When policy_manager is provided and revision succeeds, policy_version.json is uploaded."""
+        import json as _json
+
+        mock_db = _make_db_for_full_generation()
+        mock_policy_manager = MagicMock()
+        mock_policy_manager.get_policy_bundle_revision.return_value = "sha256-bundle-rev"
+
+        with patch(
+            "service.evidencePackGenerationService.evidencePackValidationService",
+            new_callable=AsyncMock,
+        ):
+            await _generate_pack_content(
+                pack_id=PACK_ID,
+                tenant_id=TENANT_ID,
+                control_set="SOC2",
+                time_start=_TIME_START,
+                time_end=_TIME_END,
+                db=mock_db,
+                storage=mock_storage,
+                generation_start=0.0,
+                policy_manager=mock_policy_manager,
+            )
+
+        # policy_version.json must have been uploaded to the zip
+        upload_calls = [
+            call
+            for call in mock_storage.zipUploadStreaming.call_args_list
+            if call.args[1] == "policy_version.json"
+        ]
+        assert len(upload_calls) == 1
+        uploaded_bytes = upload_calls[0].args[2]
+        data = _json.loads(uploaded_bytes.decode("utf-8"))
+        assert data["version"] == "sha256-bundle-rev"
+
+    @pytest.mark.asyncio
+    async def test_policy_bundle_version_included_in_artifact_refs_when_revision_captured(
+        self, mock_storage
+    ):
+        """artifact_refs in the DB update includes policy_bundle_version when revision is captured."""
+        mock_db = _make_db_for_full_generation()
+        mock_policy_manager = MagicMock()
+        mock_policy_manager.get_policy_bundle_revision.return_value = "sha256-rev-001"
+
+        with patch(
+            "service.evidencePackGenerationService.evidencePackValidationService",
+            new_callable=AsyncMock,
+        ):
+            await _generate_pack_content(
+                pack_id=PACK_ID,
+                tenant_id=TENANT_ID,
+                control_set="SOC2",
+                time_start=_TIME_START,
+                time_end=_TIME_END,
+                db=mock_db,
+                storage=mock_storage,
+                generation_start=0.0,
+                policy_manager=mock_policy_manager,
+            )
+
+        # Find the DB update call that sets status='generated'
+        generated_update = next(
+            (
+                c for c in mock_db.update.call_args_list
+                if c.kwargs.get("updates", {}).get("status") == "generated"
+            ),
+            None,
+        )
+        assert generated_update is not None
+        artifact_refs = generated_update.kwargs["updates"]["artifact_refs"]
+        assert artifact_refs.get("policy_bundle_version") == "sha256-rev-001"
+
+    @pytest.mark.asyncio
+    async def test_policy_bundle_version_absent_from_artifact_refs_when_no_policy_manager(
+        self, mock_storage
+    ):
+        """When policy_manager=None, artifact_refs does not contain policy_bundle_version."""
+        mock_db = _make_db_for_full_generation()
+
+        with patch(
+            "service.evidencePackGenerationService.evidencePackValidationService",
+            new_callable=AsyncMock,
+        ):
+            await _generate_pack_content(
+                pack_id=PACK_ID,
+                tenant_id=TENANT_ID,
+                control_set="SOC2",
+                time_start=_TIME_START,
+                time_end=_TIME_END,
+                db=mock_db,
+                storage=mock_storage,
+                generation_start=0.0,
+                policy_manager=None,
+            )
+
+        generated_update = next(
+            (
+                c for c in mock_db.update.call_args_list
+                if c.kwargs.get("updates", {}).get("status") == "generated"
+            ),
+            None,
+        )
+        assert generated_update is not None
+        artifact_refs = generated_update.kwargs["updates"]["artifact_refs"]
+        assert "policy_bundle_version" not in artifact_refs
+
+    @pytest.mark.asyncio
+    async def test_policy_bundle_revision_failure_swallowed_and_generation_continues(
+        self, mock_storage
+    ):
+        """If get_policy_bundle_revision raises, the exception is swallowed and generation proceeds."""
+        mock_db = _make_db_for_full_generation()
+        mock_policy_manager = MagicMock()
+        mock_policy_manager.get_policy_bundle_revision.side_effect = Exception("OPA unavailable")
+
+        with patch(
+            "service.evidencePackGenerationService.evidencePackValidationService",
+            new_callable=AsyncMock,
+        ):
+            # Must not raise
+            await _generate_pack_content(
+                pack_id=PACK_ID,
+                tenant_id=TENANT_ID,
+                control_set="SOC2",
+                time_start=_TIME_START,
+                time_end=_TIME_END,
+                db=mock_db,
+                storage=mock_storage,
+                generation_start=0.0,
+                policy_manager=mock_policy_manager,
+            )
+
+        # Pack must still progress to 'generated'
+        statuses = [
+            c.kwargs["updates"].get("status") for c in mock_db.update.call_args_list
+        ]
+        assert "generated" in statuses
+
+    @pytest.mark.asyncio
+    async def test_policy_bundle_version_absent_when_revision_retrieval_fails(
+        self, mock_storage
+    ):
+        """If get_policy_bundle_revision raises, policy_bundle_version is not in artifact_refs."""
+        mock_db = _make_db_for_full_generation()
+        mock_policy_manager = MagicMock()
+        mock_policy_manager.get_policy_bundle_revision.side_effect = RuntimeError("timeout")
+
+        with patch(
+            "service.evidencePackGenerationService.evidencePackValidationService",
+            new_callable=AsyncMock,
+        ):
+            await _generate_pack_content(
+                pack_id=PACK_ID,
+                tenant_id=TENANT_ID,
+                control_set="SOC2",
+                time_start=_TIME_START,
+                time_end=_TIME_END,
+                db=mock_db,
+                storage=mock_storage,
+                generation_start=0.0,
+                policy_manager=mock_policy_manager,
+            )
+
+        generated_update = next(
+            (
+                c for c in mock_db.update.call_args_list
+                if c.kwargs.get("updates", {}).get("status") == "generated"
+            ),
+            None,
+        )
+        assert generated_update is not None
+        artifact_refs = generated_update.kwargs["updates"]["artifact_refs"]
+        assert "policy_bundle_version" not in artifact_refs
+
+    @pytest.mark.asyncio
+    async def test_policy_version_json_not_uploaded_when_no_policy_manager(self, mock_storage):
+        """When policy_manager=None, no policy_version.json upload is made."""
+        mock_db = _make_db_for_full_generation()
+
+        with patch(
+            "service.evidencePackGenerationService.evidencePackValidationService",
+            new_callable=AsyncMock,
+        ):
+            await _generate_pack_content(
+                pack_id=PACK_ID,
+                tenant_id=TENANT_ID,
+                control_set="SOC2",
+                time_start=_TIME_START,
+                time_end=_TIME_END,
+                db=mock_db,
+                storage=mock_storage,
+                generation_start=0.0,
+                policy_manager=None,
+            )
+
+        policy_version_uploads = [
+            c for c in mock_storage.zipUploadStreaming.call_args_list
+            if len(c.args) > 1 and c.args[1] == "policy_version.json"
+        ]
+        assert policy_version_uploads == []
