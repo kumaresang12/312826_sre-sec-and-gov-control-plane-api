@@ -22,6 +22,10 @@ uvicorn app.main:app --reload --port 8003
 
 ## API Endpoints
 
+### Documentation
+- `GET /docs` - Swagger UI backed by the OpenAPI spec
+- `GET /openapi.yaml` - Raw OpenAPI spec file (`api-spec.yaml`)
+
 ### Authorization
 - `POST /v1/policies/decide` - Evaluate authorization decision
 - `GET /v1/policies/health` - Health check for authorization service
