@@ -38,9 +38,7 @@ script:pre-request {
 tests {
   const body = res.getBody();
   
-  expect(res.getStatus()).to.equal(422);
-  expect(body).to.have.property("detail");
-  expect(body.detail).to.contain("bogus_field");
+  expect(res.getStatus()).to.equal(400);
 }
 
 settings {

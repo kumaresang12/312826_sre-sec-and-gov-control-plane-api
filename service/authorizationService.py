@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
 
-from app.config import get_config, get_jwt_mapper
+from config.config import get_config, get_jwt_mapper, get_decision_audit_mapper
 from data.opaAdapter import evaluate_policy
 from data.kafkaProducerAdapter import KafkaProducerAdapter, KafkaProducerError
 
@@ -188,6 +188,36 @@ def build_opa_input(mapped_claims: Dict[str, Any], request_data: Dict[str, Any],
                 "type": request_data.get("data", {}).get("graphql", {}).get("type"),
                 "operation": request_data.get("data", {}).get("graphql", {}).get("operation")
             }
+        if "agent" in request_data.get("data", {}):
+            agent_data = request_data["data"]["agent"]
+            result["agent"] = {
+                "agent_id": agent_data.get("agent_id"),
+                "source_agent_id": agent_data.get("source_agent_id"),
+                "tools": agent_data.get("tools"),
+                "connectors": agent_data.get("connectors")
+            }
+        if "connector" in request_data.get("data", {}):
+            conn_data = request_data["data"]["connector"]
+            result["connector"] = {
+                "connector_id": conn_data.get("connector_id"),
+                "action": conn_data.get("action")
+            }
+        if "tool" in request_data.get("data", {}):
+            tool_data = request_data["data"]["tool"]
+            result["tool"] = {
+                "tool_id": tool_data.get("tool_id"),
+                "action": tool_data.get("action")
+            }
+        if "model" in request_data.get("data", {}):
+            model_data = request_data["data"]["model"]
+            result["model"] = {
+                "model_id": model_data.get("model_id"),
+                "usage_type": model_data.get("usage_type")
+            }
+        if "classification_context" in request_data.get("data", {}):
+            result["classification_context"] = request_data["data"]["classification_context"]
+        if "resource" in request_data.get("data", {}):
+            result["resource"] = request_data["data"]["resource"]
         return result
     
     # Use template mapping
@@ -240,7 +270,152 @@ def build_opa_input(mapped_claims: Dict[str, Any], request_data: Dict[str, Any],
     
     return clean_none_values(opa_input)
 
-def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Dict[str, Any], headers: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def _derive_event_type(
+    decision: str,
+    waivers_applied: List[Any],
+) -> str:
+    """Derive the event_type based on decision outcome and waivers."""
+    mapper = get_decision_audit_mapper()
+    base = mapper.get("eventTypeBase", "policy.decision.made")
+    suffixes = mapper.get("eventTypeSuffixes", {})
+
+    if decision == "allow" and waivers_applied:
+        return base + suffixes.get("allow_waived", ".allow.waived")
+    if decision == "allow":
+        return base + suffixes.get("allow", ".allow")
+    return base + suffixes.get("deny", ".denied")
+
+
+def _derive_resource_info(
+    request_data: Dict[str, Any],
+) -> tuple:
+    """Derive resource_type, resource_id, and action from the request data.
+
+    Returns:
+        (resource_type, resource_id, action)
+    """
+    mapper = get_decision_audit_mapper()
+    defaults = mapper.get("defaultValues", {})
+    data = request_data.get("data", {})
+
+    for rule in mapper.get("resourceTypeDetection", []):
+        field_value = data.get(rule["requestField"])
+        if isinstance(field_value, dict):
+            resource_type = rule["type"]
+            resource_id = field_value.get(rule["resourceIdField"], defaults.get("resource_id", "unknown"))
+            action = field_value.get(rule["actionField"], defaults.get("action", "unknown"))
+            return resource_type, resource_id, action
+
+    return (
+        defaults.get("resource_type", "unknown"),
+        defaults.get("resource_id", "unknown"),
+        defaults.get("action", "unknown"),
+    )
+
+
+def _build_audit_event(
+    mapped_claims: Dict[str, Any],
+    request_data: Dict[str, Any],
+    response_payload: Dict[str, Any],
+    headers: Optional[Dict[str, Any]] = None,
+    evaluation_time_ms: int = 0,
+    opa_result: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Build an audit event dict aligned to the unified audit_events schema.
+
+    Uses the ``DECISION_AUDIT_MAPPER`` configuration to derive envelope
+    fields (event_type, resource_type, action, service, etc.) and packs
+    decision-specific context into the ``payload`` JSONB column.
+
+    Args:
+        mapped_claims: JWT claims mapped via the JWT mapper.
+        request_data: Original authorization request body.
+        response_payload: The authorization response dict.
+        headers: Request headers (trace context).
+        evaluation_time_ms: OPA evaluation latency.
+        opa_result: Raw OPA evaluation result (for waivers_applied).
+    """
+    mapper = get_decision_audit_mapper()
+    defaults = mapper.get("defaultValues", {})
+    headers = headers or {}
+    data = request_data.get("data", {})
+    opa_result = opa_result or {}
+
+    # Derive envelope fields
+    decision = response_payload.get("decision", "deny")
+    waivers_applied = opa_result.get("waivers_applied", [])
+    event_type = _derive_event_type(decision, waivers_applied)
+    resource_type, resource_id, action = _derive_resource_info(request_data)
+
+    return {
+        # ── Envelope ─────────────────────────────────────────────────
+        "event_id": str(uuid.uuid4()),
+        "event_type": event_type,
+        "event_version": mapper.get("eventVersion", "1.0"),
+        "tenant_id": mapped_claims.get("tenant_id", defaults.get("tenant_id", "unknown")),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        # Actor
+        "actor_id": mapped_claims.get(mapper.get("actorIdClaim", "preferred_username")),
+        "actor_roles": mapped_claims.get("roles", []),
+        # Resource
+        "resource_type": resource_type,
+        "resource_id": resource_id,
+        "action": action,
+        # ── Payload (request/response only) ──────────────────────────
+        "payload": {
+            "request_payload": request_data,
+            "response_payload": response_payload,
+        },
+        # ── Decision context ─────────────────────────────────────────
+        "decision_id": str(uuid.uuid4()),
+        "decision": decision,
+        "policy_version": response_payload.get("policy_version", "v1.0.0"),
+        "evaluation_time_ms": evaluation_time_ms,
+        "denial_reasons": response_payload.get("reasons", []),
+        "waivers_applied": waivers_applied,
+        # ── JWT metadata ─────────────────────────────────────────────
+        "client_azp": mapped_claims.get("azp"),
+        "client_aud": mapped_claims.get("aud"),
+        "actor_username": mapped_claims.get("preferred_username"),
+        "source_region": data.get("region") or mapped_claims.get("region"),
+        # ── Classification context ───────────────────────────────────
+        "data_class": data.get("classification_context", {}).get("data_class") if isinstance(data.get("classification_context"), dict) else None,
+        "target_region": data.get("resource", {}).get("target_region") if isinstance(data.get("resource"), dict) else None,
+        # ── API context ──────────────────────────────────────────────
+        "api_uri": data.get("api", {}).get("uri") if isinstance(data.get("api"), dict) else None,
+        "api_verb": data.get("api", {}).get("verb") if isinstance(data.get("api"), dict) else None,
+        # ── GraphQL context ──────────────────────────────────────────
+        "graphql_type": data.get("graphql", {}).get("type") if isinstance(data.get("graphql"), dict) else None,
+        "graphql_operation": data.get("graphql", {}).get("operation") if isinstance(data.get("graphql"), dict) else None,
+        # ── Agent / Connector / Tool / Model context ─────────────────
+        "agent_id": data.get("agent", {}).get("agent_id") if isinstance(data.get("agent"), dict) else None,
+        "connector_id": data.get("connector", {}).get("connector_id") if isinstance(data.get("connector"), dict) else None,
+        "tool_id": data.get("tool", {}).get("tool_id") if isinstance(data.get("tool"), dict) else None,
+        "model_id": data.get("model", {}).get("model_id") if isinstance(data.get("model"), dict) else None,
+        "model_usage_type": data.get("model", {}).get("usage_type") if isinstance(data.get("model"), dict) else None,
+        # ── Tracing ──────────────────────────────────────────────────
+        "trace_id": headers.get("x-trace-id"),
+        "request_id": headers.get("x-request-id"),
+        # ── Provenance ───────────────────────────────────────────────
+        "service": mapper.get("service", "decision-service"),
+        "region": data.get("region") or mapped_claims.get("region") or defaults.get("region", "unknown"),
+        # ── Integrity (MVP — null) ───────────────────────────────────
+        "previous_event_hash": None,
+        "signature": None,
+    }
+
+
+def _set_audit_event(audit_sink: Any, audit_event: Dict[str, Any]) -> None:
+    """Store an audit event on the sink so the middleware can publish it."""
+    if audit_sink is not None:
+        try:
+            audit_sink.audit_event = audit_event
+        except Exception as exc:
+            logger.warning("Failed to set audit event on sink: %s", exc)
+
+
+def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Dict[str, Any], headers: Optional[Dict[str, Any]] = None, audit_sink: Any = None) -> Dict[str, Any]:
     """
     Evaluate authorization decision using OPA.
     
@@ -253,6 +428,7 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
         Authorization response dictionary
     """
     timestamp = int(time.time_ns())
+    mapped_claims: Dict[str, Any] = {}
     
     try:
         # Map JWT claims
@@ -262,39 +438,49 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
         # Validate required claims
         missing_claims = validate_required_claims(mapped_claims)
         if missing_claims:
-            return {
+            response = {
                 "decision": "deny",
                 "reasons": [{
                     "code": "JWT_VALIDATION_FAILED",
                     "message": f"JWT missing required claims: {', '.join(missing_claims)}",
                     "source": "jwt_validation"
                 }],
+                "waivers_applied": [],
                 "tenant_id": mapped_claims.get("tenant_id", "unknown"),
                 "policy_version": "v1.0.0",
                 "timestamp": timestamp
             }
+            _set_audit_event(audit_sink, _build_audit_event(mapped_claims, request_data, response, headers, evaluation_time_ms=0))
+            return response
         
         # Build OPA input
         opa_input = build_opa_input(mapped_claims, request_data, headers)
         logger.info(f"Built OPA input: {json.dumps(opa_input, indent=2)}")
         
-        # Evaluate policy
+        # Evaluate policy with timing
         config = get_config()
         policy_path = config.get('opa', {}).get('authzPolicy', 'authz/decision')
+
+        opa_start = time.monotonic()
         result = evaluate_policy(policy_path, opa_input)
+        evaluation_time_ms = int((time.monotonic() - opa_start) * 1000)
+
         logger.info(f"OPA evaluation result: {json.dumps(result, indent=2) if result else 'None'}")
         if result is None:
-            return {
+            response = {
                 "decision": "deny",
                 "reasons": [{
                     "code": "INTERNAL_SERVER_ERROR",
                     "message": "Failed to evaluate authorization policy",
                     "source": "opa"
                 }],
+                "waivers_applied": [],
                 "tenant_id": mapped_claims.get("tenant_id", "unknown"),
                 "policy_version": "v1.0.0",
                 "timestamp": timestamp
             }
+            _set_audit_event(audit_sink, _build_audit_event(mapped_claims, request_data, response, headers, evaluation_time_ms))
+            return response
         
         # Format response
         decision = "allow" if result.get("decision") == "allow" else "deny"
@@ -309,27 +495,35 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
                     "source": "policy"
                 })
         
-        return {
+        waivers_applied = result.get("waivers_applied", [])
+
+        response = {
             "decision": decision,
             "reasons": reasons,
+            "waivers_applied": waivers_applied,
             "tenant_id": mapped_claims.get("tenant_id", "unknown"),
             "policy_version": result.get("policy_version", "v1.0.0"),
             "timestamp": result.get("timestamp", timestamp)
         }
+        _set_audit_event(audit_sink, _build_audit_event(mapped_claims, request_data, response, headers, evaluation_time_ms, opa_result=result))
+        return response
         
     except Exception as e:
         logger.error(f"Authorization evaluation failed: {str(e)}")
-        return {
+        response = {
             "decision": "deny",
             "reasons": [{
                 "code": "INTERNAL_SERVER_ERROR",
                 "message": "Internal server error during authorization",
                 "source": "system"
             }],
+            "waivers_applied": [],
             "tenant_id": "unknown",
             "policy_version": "v1.0.0",
             "timestamp": timestamp
         }
+        _set_audit_event(audit_sink, _build_audit_event(mapped_claims, request_data, response, headers, evaluation_time_ms=0))
+        return response
 
 def health_check_service() -> Dict[str, Any]:
     """

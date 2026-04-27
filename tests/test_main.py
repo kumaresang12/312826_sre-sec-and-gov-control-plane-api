@@ -72,7 +72,7 @@ class TestMainAPI:
     def client(self):
         """Create test client with mocked dependencies."""
         with patch('app.main.fetch_realm_public_key') as mock_key, \
-             patch('app.config.get_config') as mock_config, \
+             patch('config.config.get_config') as mock_config, \
              patch('app.main.validate_issuer') as mock_validate:
             
             mock_key.return_value = "-----BEGIN PUBLIC KEY-----\nMOCK_KEY\n-----END PUBLIC KEY-----"
@@ -372,6 +372,535 @@ class TestMainAPI:
             assert response.status_code == 401
 
 
+class TestInputValidation:
+    """Test suite for strict input validation per api-spec.yaml schema."""
+
+    @pytest.fixture
+    def client(self):
+        """Create test client with mocked dependencies."""
+        with patch('app.main.fetch_realm_public_key') as mock_key, \
+             patch('config.config.get_config') as mock_config, \
+             patch('app.main.validate_issuer') as mock_validate:
+            mock_key.return_value = "-----BEGIN PUBLIC KEY-----\nMOCK_KEY\n-----END PUBLIC KEY-----"
+            mock_validate.return_value = True
+            mock_config.return_value = {
+                'logLevel': 'INFO',
+                'cors': {'origins': ['*']},
+                'apiFeatures': {'enableSecurityHeaders': False},
+                'keycloak': {'url': 'https://test.com', 'realm': 'test-realm'},
+                'opa': {'url': 'http://opa:8181', 'authzPolicy': '/v1/data/authz/decision'}
+            }
+            from app.main import app
+            yield TestClient(app)
+
+    @pytest.fixture
+    def valid_token(self):
+        return "Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.test.signature"
+
+    @pytest.fixture
+    def authed_decode(self):
+        """Shared mock for a valid authenticated decode."""
+        return {
+            "iss": "https://test.com/realms/tenant_a",
+            "preferred_username": "test.user",
+            "realm_access": {"roles": ["admin"]}
+        }
+
+    def _make_request(self, client, valid_token, trace_headers, authed_decode, body):
+        with patch('jwt.decode') as mock_decode, \
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate:
+            mock_validate.return_value = True
+            mock_header.return_value = {"alg": "RS256"}
+            mock_decode.return_value = authed_decode
+            return client.post(
+                "/v1/policies/decide",
+                json=body,
+                headers={**trace_headers, "Authorization": valid_token}
+            )
+
+    # ── Empty / missing context ──────────────────────────────────────────────
+
+    def test_empty_data_no_context_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """data object present but no recognised context key → 400."""
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, {"data": {}})
+        assert resp.status_code == 400
+        assert resp.json()["error"] == "BAD_REQUEST"
+
+    def test_data_with_only_classification_no_context_400(self, client, valid_token, trace_headers, authed_decode):
+        """classification_context alone (no api/graphql/agent/connector/tool) → 400."""
+        body = {"data": {"classification_context": {"data_class": "public"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+
+    # ── API context validation ───────────────────────────────────────────────
+
+    def test_api_missing_uri_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """api context without uri → 400."""
+        body = {"data": {"api": {"verb": "GET"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+
+    def test_api_missing_verb_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """api context without verb → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/users"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+
+    def test_api_invalid_verb_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """api context with invalid HTTP verb → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/users", "verb": "CONNECT"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "Invalid HTTP verb" in resp.json()["message"]
+
+    def test_api_uri_without_leading_slash_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """api.uri not starting with '/' → 400."""
+        body = {"data": {"api": {"uri": "api/v1/users", "verb": "GET"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "'/'" in resp.json()["message"]
+
+    def test_api_valid_passes_validation(self, client, valid_token, trace_headers, authed_decode):
+        """Valid api context passes validation gate (reaches service layer)."""
+        with patch('jwt.decode') as mock_decode, \
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate, \
+             patch('service.authorizationService.evaluate_authorization_service') as mock_svc:
+            mock_validate.return_value = True
+            mock_header.return_value = {"alg": "RS256"}
+            mock_decode.return_value = authed_decode
+            mock_svc.return_value = {
+                "decision": "allow",
+                "reasons": [],
+                "waivers_applied": [],
+                "tenant_id": "tenant_a",
+                "policy_version": "v1.0.0",
+                "timestamp": 1000000000
+            }
+            resp = client.post(
+                "/v1/policies/decide",
+                json={"data": {"api": {"uri": "/api/v1/users", "verb": "GET"}}},
+                headers={**trace_headers, "Authorization": valid_token}
+            )
+        assert resp.status_code == 200
+
+    # ── GraphQL context validation ───────────────────────────────────────────
+
+    def test_graphql_missing_type_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """graphql context without type → 400."""
+        body = {"data": {"graphql": {"operation": "getUsers"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+
+    def test_graphql_missing_operation_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """graphql context without operation → 400."""
+        body = {"data": {"graphql": {"type": "query"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+
+    def test_graphql_invalid_type_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """graphql context with invalid type value → 400."""
+        body = {"data": {"graphql": {"type": "subscribe", "operation": "onUpdate"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "GraphQL type" in resp.json()["message"]
+
+    # ── Agent context validation ─────────────────────────────────────────────
+
+    def test_agent_missing_agent_id_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """agent context without agent_id → 400."""
+        body = {"data": {"agent": {}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "agent_id" in resp.json()["message"]
+
+    def test_agent_tools_not_array_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """agent.tools is a string instead of array → 400."""
+        body = {"data": {"agent": {"agent_id": "my-agent", "tools": "tool-abc"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "tools" in resp.json()["message"]
+
+    def test_agent_connectors_not_array_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """agent.connectors is not an array → 400."""
+        body = {"data": {"agent": {"agent_id": "my-agent", "connectors": "conn-abc"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "connectors" in resp.json()["message"]
+
+    def test_agent_valid_context_passes_validation(self, client, valid_token, trace_headers, authed_decode):
+        """Valid agent context (with tools and connectors arrays) passes validation."""
+        with patch('jwt.decode') as mock_decode, \
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate, \
+             patch('service.authorizationService.evaluate_authorization_service') as mock_svc:
+            mock_validate.return_value = True
+            mock_header.return_value = {"alg": "RS256"}
+            mock_decode.return_value = authed_decode
+            mock_svc.return_value = {
+                "decision": "allow",
+                "reasons": [],
+                "waivers_applied": [],
+                "tenant_id": "tenant_a",
+                "policy_version": "v1.0.0",
+                "timestamp": 1000000000
+            }
+            resp = client.post(
+                "/v1/policies/decide",
+                json={"data": {"agent": {
+                    "agent_id": "canvas-design-assistant",
+                    "tools": ["tool-image-gen"],
+                    "connectors": ["connector-asset-store"]
+                }}},
+                headers={**trace_headers, "Authorization": valid_token}
+            )
+        assert resp.status_code == 200
+
+    # ── Connector context validation ─────────────────────────────────────────
+
+    def test_connector_missing_connector_id_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """connector context without connector_id → 400."""
+        body = {"data": {"connector": {"action": "read"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "connector_id" in resp.json()["message"]
+
+    def test_connector_invalid_action_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """connector.action with invalid value → 400."""
+        body = {"data": {"connector": {"connector_id": "conn-abc", "action": "delete"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "connector.action" in resp.json()["message"]
+
+    def test_connector_valid_context_passes_validation(self, client, valid_token, trace_headers, authed_decode):
+        """Valid connector context passes validation gate."""
+        with patch('jwt.decode') as mock_decode, \
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate, \
+             patch('service.authorizationService.evaluate_authorization_service') as mock_svc:
+            mock_validate.return_value = True
+            mock_header.return_value = {"alg": "RS256"}
+            mock_decode.return_value = authed_decode
+            mock_svc.return_value = {
+                "decision": "allow",
+                "reasons": [],
+                "waivers_applied": [],
+                "tenant_id": "tenant_a",
+                "policy_version": "v1.0.0",
+                "timestamp": 1000000000
+            }
+            resp = client.post(
+                "/v1/policies/decide",
+                json={"data": {"connector": {"connector_id": "connector-asset-store", "action": "read"},
+                               "region": "us-east-1",
+                               "classification_context": {"data_class": "confidential"}}},
+                headers={**trace_headers, "Authorization": valid_token}
+            )
+        assert resp.status_code == 200
+
+    # ── Tool context validation ──────────────────────────────────────────────
+
+    def test_tool_missing_tool_id_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """tool context without tool_id → 400."""
+        body = {"data": {"tool": {"action": "execute"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "tool_id" in resp.json()["message"]
+
+    def test_tool_invalid_action_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """tool.action with invalid value → 400."""
+        body = {"data": {"tool": {"tool_id": "tool-abc", "action": "run"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "tool.action" in resp.json()["message"]
+
+    def test_tool_valid_context_passes_validation(self, client, valid_token, trace_headers, authed_decode):
+        """Valid tool context passes validation gate."""
+        with patch('jwt.decode') as mock_decode, \
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate, \
+             patch('service.authorizationService.evaluate_authorization_service') as mock_svc:
+            mock_validate.return_value = True
+            mock_header.return_value = {"alg": "RS256"}
+            mock_decode.return_value = authed_decode
+            mock_svc.return_value = {
+                "decision": "allow",
+                "reasons": [],
+                "waivers_applied": [],
+                "tenant_id": "tenant_a",
+                "policy_version": "v1.0.0",
+                "timestamp": 1000000000
+            }
+            resp = client.post(
+                "/v1/policies/decide",
+                json={"data": {"tool": {"tool_id": "tool-image-gen", "action": "execute"}}},
+                headers={**trace_headers, "Authorization": valid_token}
+            )
+        assert resp.status_code == 200
+
+    # ── classification_context validation ────────────────────────────────────
+
+    def test_invalid_data_class_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """classification_context.data_class with invalid value → 400."""
+        body = {"data": {
+            "api": {"uri": "/api/v1/users", "verb": "GET"},
+            "classification_context": {"data_class": "top-secret"}
+        }}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "data_class" in resp.json()["message"] or "classification" in resp.json()["message"]
+
+    def test_valid_classification_passes(self, client, valid_token, trace_headers, authed_decode):
+        """Valid classification values: public, confidential, restricted all pass."""
+        for data_class in ["public", "confidential", "restricted"]:
+            with patch('jwt.decode') as mock_decode, \
+                 patch('jwt.get_unverified_header') as mock_header, \
+                 patch('app.main.validate_issuer') as mock_validate, \
+                 patch('service.authorizationService.evaluate_authorization_service') as mock_svc:
+                mock_validate.return_value = True
+                mock_header.return_value = {"alg": "RS256"}
+                mock_decode.return_value = authed_decode
+                mock_svc.return_value = {
+                    "decision": "allow", "reasons": [], "waivers_applied": [],
+                    "tenant_id": "tenant_a", "policy_version": "v1.0.0", "timestamp": 1000000000
+                }
+                resp = client.post(
+                    "/v1/policies/decide",
+                    json={"data": {
+                        "api": {"uri": "/api/v1/users", "verb": "GET"},
+                        "classification_context": {"data_class": data_class}
+                    }},
+                    headers={**trace_headers, "Authorization": valid_token}
+                )
+            assert resp.status_code == 200, f"Expected 200 for data_class={data_class}"
+
+    # ── Response format ──────────────────────────────────────────────────────
+
+    def test_response_includes_waivers_applied(self, client, valid_token, trace_headers, authed_decode):
+        """Allow response must include waivers_applied field (required by api spec)."""
+        with patch('jwt.decode') as mock_decode, \
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate, \
+             patch('service.authorizationService.evaluate_authorization_service') as mock_svc:
+            mock_validate.return_value = True
+            mock_header.return_value = {"alg": "RS256"}
+            mock_decode.return_value = authed_decode
+            mock_svc.return_value = {
+                "decision": "allow",
+                "reasons": [],
+                "waivers_applied": [],
+                "tenant_id": "tenant_a",
+                "policy_version": "v1.0.0",
+                "timestamp": 1000000000
+            }
+            resp = client.post(
+                "/v1/policies/decide",
+                json={"data": {"api": {"uri": "/api/v1/users", "verb": "GET"}}},
+                headers={**trace_headers, "Authorization": valid_token}
+            )
+        assert resp.status_code == 200
+        result = resp.json()["result"]
+        assert "waivers_applied" in result
+        assert isinstance(result["waivers_applied"], list)
+
+    # ── Resource validation ──────────────────────────────────────────────────
+
+    def test_resource_non_object_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """data.resource as non-object → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/users", "verb": "GET"}, "resource": "us-east-1"}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "resource" in resp.json()["message"]
+
+    def test_resource_target_region_non_string_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """data.resource.target_region as non-string → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/users", "verb": "GET"}, "resource": {"target_region": 123}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "target_region" in resp.json()["message"]
+
+    def test_resource_target_region_empty_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """data.resource.target_region as empty string → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/users", "verb": "GET"}, "resource": {"target_region": ""}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "target_region" in resp.json()["message"]
+
+    # ── GraphQL operation non-empty ──────────────────────────────────────────
+
+    def test_graphql_empty_operation_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """graphql.operation as empty string → 400."""
+        body = {"data": {"graphql": {"type": "query", "operation": ""}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "operation" in resp.json()["message"]
+
+    def test_graphql_whitespace_operation_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """graphql.operation as whitespace-only string → 400."""
+        body = {"data": {"graphql": {"type": "query", "operation": "   "}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "operation" in resp.json()["message"]
+
+    # ── Agent source_agent_id and array item validation ──────────────────────
+
+    def test_agent_source_agent_id_empty_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """agent.source_agent_id as empty string → 400."""
+        body = {"data": {"agent": {"agent_id": "my-agent", "source_agent_id": ""}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "source_agent_id" in resp.json()["message"]
+
+    def test_agent_source_agent_id_non_string_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """agent.source_agent_id as non-string → 400."""
+        body = {"data": {"agent": {"agent_id": "my-agent", "source_agent_id": 123}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "source_agent_id" in resp.json()["message"]
+
+    def test_agent_tools_empty_string_item_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """agent.tools with empty string item → 400."""
+        body = {"data": {"agent": {"agent_id": "my-agent", "tools": ["tool-a", ""]}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "tools" in resp.json()["message"]
+
+    def test_agent_tools_non_string_item_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """agent.tools with non-string item → 400."""
+        body = {"data": {"agent": {"agent_id": "my-agent", "tools": ["tool-a", 123]}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "tools" in resp.json()["message"]
+
+    def test_agent_connectors_empty_string_item_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """agent.connectors with empty string item → 400."""
+        body = {"data": {"agent": {"agent_id": "my-agent", "connectors": ["conn-a", ""]}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "connectors" in resp.json()["message"]
+
+    def test_agent_whitespace_agent_id_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """agent.agent_id as whitespace-only → 400."""
+        body = {"data": {"agent": {"agent_id": "   "}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "agent_id" in resp.json()["message"]
+
+    # ── Connector / Tool whitespace ID validation ────────────────────────────
+
+    def test_connector_whitespace_id_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """connector.connector_id as whitespace-only → 400."""
+        body = {"data": {"connector": {"connector_id": "   "}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "connector_id" in resp.json()["message"]
+
+    def test_tool_whitespace_id_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """tool.tool_id as whitespace-only → 400."""
+        body = {"data": {"tool": {"tool_id": "   "}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "tool_id" in resp.json()["message"]
+
+    # ── Model context validation ─────────────────────────────────────────────
+
+    def test_model_missing_model_id_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """model context without model_id → 400."""
+        body = {"data": {"model": {"usage_type": "chat"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "model_id" in resp.json()["message"]
+
+    def test_model_whitespace_model_id_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """model.model_id as whitespace-only → 400."""
+        body = {"data": {"model": {"model_id": "   "}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "model_id" in resp.json()["message"]
+
+    def test_model_invalid_usage_type_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """model.usage_type with invalid value → 400."""
+        body = {"data": {"model": {"model_id": "gpt-4o", "usage_type": "training"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "usage_type" in resp.json()["message"]
+
+    def test_model_non_object_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """model as non-object → 400."""
+        body = {"data": {"model": "gpt-4o"}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "model" in resp.json()["message"]
+
+    def test_model_valid_context_passes_validation(self, client, valid_token, trace_headers, authed_decode):
+        """Valid model context passes validation gate."""
+        with patch('jwt.decode') as mock_decode, \
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate, \
+             patch('service.authorizationService.evaluate_authorization_service') as mock_svc:
+            mock_validate.return_value = True
+            mock_header.return_value = {"alg": "RS256"}
+            mock_decode.return_value = authed_decode
+            mock_svc.return_value = {
+                "decision": "allow",
+                "reasons": [],
+                "waivers_applied": [],
+                "tenant_id": "tenant_a",
+                "policy_version": "v1.0.0",
+                "timestamp": 1000000000
+            }
+            resp = client.post(
+                "/v1/policies/decide",
+                json={"data": {"model": {"model_id": "gpt-4o", "usage_type": "chat"}}},
+                headers={**trace_headers, "Authorization": valid_token}
+            )
+        assert resp.status_code == 200
+
+    def test_model_valid_without_usage_type_passes(self, client, valid_token, trace_headers, authed_decode):
+        """Model context without usage_type (optional) passes validation."""
+        with patch('jwt.decode') as mock_decode, \
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate, \
+             patch('service.authorizationService.evaluate_authorization_service') as mock_svc:
+            mock_validate.return_value = True
+            mock_header.return_value = {"alg": "RS256"}
+            mock_decode.return_value = authed_decode
+            mock_svc.return_value = {
+                "decision": "allow",
+                "reasons": [],
+                "waivers_applied": [],
+                "tenant_id": "tenant_a",
+                "policy_version": "v1.0.0",
+                "timestamp": 1000000000
+            }
+            resp = client.post(
+                "/v1/policies/decide",
+                json={"data": {"model": {"model_id": "gpt-4o"}}},
+                headers={**trace_headers, "Authorization": valid_token}
+            )
+        assert resp.status_code == 200
+
+    def test_model_all_valid_usage_types_pass(self, client, valid_token, trace_headers, authed_decode):
+        """All valid usage_type values pass validation."""
+        for usage_type in ["chat", "summarization", "embeddings", "image_generation"]:
+            with patch('jwt.decode') as mock_decode, \
+                 patch('jwt.get_unverified_header') as mock_header, \
+                 patch('app.main.validate_issuer') as mock_validate, \
+                 patch('service.authorizationService.evaluate_authorization_service') as mock_svc:
+                mock_validate.return_value = True
+                mock_header.return_value = {"alg": "RS256"}
+                mock_decode.return_value = authed_decode
+                mock_svc.return_value = {
+                    "decision": "allow", "reasons": [], "waivers_applied": [],
+                    "tenant_id": "tenant_a", "policy_version": "v1.0.0", "timestamp": 1000000000
+                }
+                resp = client.post(
+                    "/v1/policies/decide",
+                    json={"data": {"model": {"model_id": "gpt-4o", "usage_type": usage_type}}},
+                    headers={**trace_headers, "Authorization": valid_token}
+                )
+            assert resp.status_code == 200, f"Expected 200 for usage_type={usage_type}"
 class TestDocsEndpoints:
     """Test suite for /docs and /openapi.yaml endpoints."""
 

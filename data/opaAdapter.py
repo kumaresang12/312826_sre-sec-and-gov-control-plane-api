@@ -7,7 +7,7 @@ logger = logging.getLogger(__name__)
 def evaluate_policy(policy_path, input_data):
     """Evaluate OPA policy with given input data."""
     try:
-        from app.config import get_config
+        from config.config import get_config
         config = get_config()
         
         # Use full policy path if it starts with /v1/data, otherwise build it

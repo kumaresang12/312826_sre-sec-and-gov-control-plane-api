@@ -2,26 +2,29 @@ openapi: 3.0.3
 info:
   title: Security & Governance Control Plane API
   description: |
-    Multi-tenant authorization and compliance evidence API for the
-    Security & Governance Control Plane.
+    Multi-tenant authorization API that evaluates access decisions based on JWT claims,
+    tenant configuration, role-based access control (RBAC), API/GraphQL endpoint permissions,
+    and access controls for AI agents, data connectors, and tools.
 
-    **Services:**
-    - **Authorization Decision API**: Evaluates access decisions based on JWT claims,
-      tenant configuration, RBAC, API/GraphQL endpoint permissions, and active waivers.
-
-    
     **Authorization Flow:**
     1. Client sends request with Keycloak JWT token
     2. API extracts tenant_id, roles, azp, and aud from JWT
-    3. Evaluates request against OPA policies (tenant isolation, RBAC, API/GraphQL access, JWT validation)
-    4. Returns allow/deny decision with detailed reasons
-    
+    3. Evaluates request against OPA policies — all active modules must allow:
+       - Tenant isolation, Product derivation, JWT validation
+       - API / GraphQL endpoint RBAC
+       - Agent access (associated clients, role, tool/connector scope)
+       - Connector access (region, classification, role, action)
+       - Tool access (region, classification, role, action)
+       - Data residency enforcement
+    4. Returns allow/deny decision with detailed reasons and optional waiver metadata
+
     **Security Model:**
-    - Deny-by-default: All requests denied unless explicitly allowed
-    - Multi-tenant isolation: Each tenant has isolated configuration
-    - JWT validation: Strict azp (authorized party) and aud (audience) checking per API endpoint
-    - GraphQL support: Authorization for GraphQL queries, mutations, and subscriptions
-    - Role inheritance: Tenants automatically inherit central roles, can define custom roles
+    - Deny-by-default: all requests denied unless explicitly allowed
+    - Multi-tenant isolation: each tenant has isolated configuration
+    - JWT validation: strict azp/aud checking per product mapping
+    - Pass-through semantics: omitting a context key (e.g. `connector`) skips that module
+    - Waiver overrides: time-limited, region/action/classification-scoped exceptions for connectors and tools
+    - Gate vs policy failures: not-found / disabled failures cannot be waived
   version: 1.0.0
   contact:
     name: API Support
@@ -154,7 +157,7 @@ paths:
                       data_class: "restricted"
                     resource:
                       target_region: "us-west-6"
-              
+
               confidentialDataSameRegion:
                 summary: Confidential data access within same region
                 value:
@@ -166,6 +169,60 @@ paths:
                       data_class: "confidential"
                     resource:
                       target_region: "us-west-2"
+
+              agentAccess:
+                summary: AI agent access with tool and connector scope
+                value:
+                  data:
+                    region: "us-east-1"
+                    agent:
+                      agent_id: "canvas-design-assistant"
+                      tools: ["tool-image-gen", "tool-color-palette"]
+                      connectors: ["connector-asset-store"]
+
+              agentToAgentAccess:
+                summary: Agent-to-agent call (source_agent_id present)
+                value:
+                  data:
+                    region: "us-east-1"
+                    agent:
+                      agent_id: "canvas-design-assistant"
+                      source_agent_id: "research-orchestrator"
+                      tools: ["tool-image-gen"]
+                      connectors: []
+
+              connectorAccess:
+                summary: Data connector access with classification context
+                value:
+                  data:
+                    region: "us-east-1"
+                    connector:
+                      connector_id: "connector-asset-store"
+                      action: "read"
+                    classification_context:
+                      data_class: "confidential"
+
+              connectorWaivedAccess:
+                summary: Connector access where a waiver overrides a classification denial
+                value:
+                  data:
+                    region: "us-east-1"
+                    connector:
+                      connector_id: "connector-restricted-source"
+                      action: "read"
+                    classification_context:
+                      data_class: "restricted"
+
+              toolAccess:
+                summary: Tool access with action and classification context
+                value:
+                  data:
+                    region: "us-east-1"
+                    tool:
+                      tool_id: "tool-image-gen"
+                      action: "execute"
+                    classification_context:
+                      data_class: "public"
       
       responses:
         '200':
@@ -177,7 +234,7 @@ paths:
                 type: string
                 format: uuid
             x-request-id:
-              description: Echo of the request run ID
+              description: Echo of the request ID
               schema:
                 type: string
                 format: uuid
@@ -188,13 +245,37 @@ paths:
                 properties:
                   result:
                     $ref: '#/components/schemas/AuthorizationResponse'
-              example:
-                result:
-                  decision: "allow"
-                  reasons: []
-                  tenant_id: "tenant_a"
-                  policy_version: "v1.0.0"
-                  timestamp: 1768905388315571000
+              examples:
+                allowedBasic:
+                  summary: Simple allow
+                  value:
+                    result:
+                      decision: "allow"
+                      reasons: []
+                      waivers_applied: []
+                      tenant_id: "tenant_a"
+                      policy_version: "v1.0.0"
+                      timestamp: 1768905388315571000
+                allowedWithWaiver:
+                  summary: Allowed — waiver overrode a connector classification denial
+                  value:
+                    result:
+                      decision: "allow"
+                      reasons: []
+                      waivers_applied:
+                        - policy: "connector_access"
+                          waiver_id: "waiver-conn-002"
+                          approved_by: "sec-admin-uuid-001"
+                          expires_at: "2027-03-01T00:00:00Z"
+                          overridden_reasons:
+                            - code: "CONNECTOR_CLASSIFICATION_DENIED"
+                              message: "Connector 'connector-restricted-source' is not allowed for data classification 'restricted'"
+                              source: "connector_access"
+                              connector_id: "connector-restricted-source"
+                              classification: "restricted"
+                      tenant_id: "tenant_a"
+                      policy_version: "v1.0.0"
+                      timestamp: 1768905388315571000
         
         '403':
           description: Access denied - authorization failed
@@ -205,7 +286,7 @@ paths:
                 type: string
                 format: uuid
             x-request-id:
-              description: Echo of the request run ID
+              description: Echo of the request ID
               schema:
                 type: string
                 format: uuid
@@ -215,7 +296,7 @@ paths:
                 $ref: '#/components/schemas/AuthorizationResponse'
               examples:
                 insufficientPermissions:
-                  summary: Access denied - role lacks permissions
+                  summary: Access denied - role lacks API permissions
                   value:
                     result:
                       decision: "deny"
@@ -225,26 +306,28 @@ paths:
                           source: "api_access"
                           api: "/api/v1/admin/settings"
                           action: "DELETE"
+                      waivers_applied: []
                       tenant_id: "tenant_a"
                       policy_version: "v1.0.0"
                       timestamp: 1768905704562666800
-                
+
                 invalidJWT:
                   summary: Access denied - invalid JWT claims
                   value:
                     result:
                       decision: "deny"
                       reasons:
-                        - code: "INVALID_AZP_AUD_COMBINATION"
-                          message: "Client 'marketplace-backend-core' is not authorized for product 'hub' in tenant 'tenant_a' with the provided audience"
+                        - code: "INVALID_AZP"
+                          message: "Client 'marketplace-backend-core' is not registered in the product mapping for tenant 'tenant_a'"
                           source: "jwt_validation"
-                          jwt_claim: "azp+aud"
+                          jwt_claim: "azp"
+                      waivers_applied: []
                       tenant_id: "tenant_a"
                       policy_version: "v1.0.0"
                       timestamp: 1768905800000000000
-                
+
                 multipleViolations:
-                  summary: Access denied - multiple policy violations
+                  summary: Access denied - multiple policy violations simultaneously
                   value:
                     result:
                       decision: "deny"
@@ -254,16 +337,17 @@ paths:
                           source: "api_access"
                           api: "/api/v1/admin/users"
                           action: "POST"
-                        - code: "INVALID_AZP_AUD_COMBINATION"
-                          message: "Client 'marketplace-backend-core' is not authorized for product 'hub' in tenant 'tenant_a' with the provided audience"
+                        - code: "INVALID_AZP"
+                          message: "Client 'marketplace-backend-core' is not registered in the product mapping for tenant 'tenant_a'"
                           source: "jwt_validation"
-                          jwt_claim: "azp+aud"
+                          jwt_claim: "azp"
+                      waivers_applied: []
                       tenant_id: "tenant_a"
                       policy_version: "v1.0.0"
                       timestamp: 1768905900000000000
-                
+
                 graphqlAccessDenied:
-                  summary: Access denied - GraphQL operation not allowed
+                  summary: Access denied - GraphQL operation not permitted for role
                   value:
                     result:
                       decision: "deny"
@@ -273,9 +357,77 @@ paths:
                           source: "graphql_access"
                           graphql_type: "mutation"
                           graphql_operation: "createDesign"
+                      waivers_applied: []
                       tenant_id: "tenant_b"
                       policy_version: "v1.0.0"
                       timestamp: 1770991342375231178
+
+                connectorDenied:
+                  summary: Access denied - connector region and classification fail
+                  value:
+                    result:
+                      decision: "deny"
+                      reasons:
+                        - code: "CONNECTOR_REGION_DENIED"
+                          message: "Connector 'connector-restricted-source' is not allowed in region 'eu-west-1'"
+                          source: "connector_access"
+                          connector_id: "connector-restricted-source"
+                          region: "eu-west-1"
+                        - code: "CONNECTOR_CLASSIFICATION_DENIED"
+                          message: "Connector 'connector-restricted-source' is not allowed for data classification 'restricted'"
+                          source: "connector_access"
+                          connector_id: "connector-restricted-source"
+                          classification: "restricted"
+                      waivers_applied: []
+                      tenant_id: "tenant_a"
+                      policy_version: "v1.0.0"
+                      timestamp: 1768906000000000000
+
+                toolDenied:
+                  summary: Access denied - tool region denied
+                  value:
+                    result:
+                      decision: "deny"
+                      reasons:
+                        - code: "TOOL_REGION_DENIED"
+                          message: "Tool 'tool-image-gen' is not allowed in region 'ap-northeast-1'"
+                          source: "tool_access"
+                          tool_id: "tool-image-gen"
+                          region: "ap-northeast-1"
+                      waivers_applied: []
+                      tenant_id: "tenant_a"
+                      policy_version: "v1.0.0"
+                      timestamp: 1768906100000000000
+
+                agentClientNotAuthorized:
+                  summary: Access denied - azp not in agent's associated_clients
+                  value:
+                    result:
+                      decision: "deny"
+                      reasons:
+                        - code: "AGENT_CLIENT_NOT_AUTHORIZED"
+                          message: "Client 'canvas-web-core' is not authorized to access agent 'canvas-design-assistant'"
+                          source: "agent_access"
+                          agent_id: "canvas-design-assistant"
+                      waivers_applied: []
+                      tenant_id: "tenant_a"
+                      policy_version: "v1.0.0"
+                      timestamp: 1768906200000000000
+
+                agentToolDenied:
+                  summary: Access denied - agent requested a tool outside its allowed scope
+                  value:
+                    result:
+                      decision: "deny"
+                      reasons:
+                        - code: "AGENT_TOOL_DENIED"
+                          message: "Tool 'tool-data-exporter' is not in the allowed tools list for agent 'canvas-design-assistant'"
+                          source: "agent_access"
+                          agent_id: "canvas-design-assistant"
+                      waivers_applied: []
+                      tenant_id: "tenant_a"
+                      policy_version: "v1.0.0"
+                      timestamp: 1768906300000000000
         
         '400':
           description: Bad request - invalid input format
@@ -916,8 +1068,8 @@ paths:
                 error: "UNAUTHORIZED"
                 message: "Invalid token: missing tenant_id"
                 timestamp: 1768905388315571000
-        '422':
-          description: Validation error - invalid request body
+        '400':
+          description: Bad request - invalid request body or parameters
           headers:
             x-trace-id:
               schema:
@@ -935,21 +1087,21 @@ paths:
                 invalidPageNumber:
                   summary: Invalid page number
                   value:
-                    error: "VALIDATION_ERROR"
+                    error: "BAD_REQUEST"
                     message: "page must be at least 1"
                     timestamp: 1768905388315571000
                 
                 invalidTimeRange:
                   summary: Invalid time range
                   value:
-                    error: "VALIDATION_ERROR"
+                    error: "BAD_REQUEST"
                     message: "end_time must be after start_time"
                     timestamp: 1768905388315571000
                 
                 emptyStatusArray:
                   summary: Empty status array
                   value:
-                    error: "VALIDATION_ERROR"
+                    error: "BAD_REQUEST"
                     message: "status must contain at least one value"
                     timestamp: 1768905388315571000
         '500':
@@ -990,7 +1142,7 @@ paths:
         - `200 OK` / `201 Created`: Pack generation accepted and queued
         - `400 Bad Request`: Invalid time window (start must be before end)
         - `401 Unauthorized`: Missing or invalid JWT token
-        - `422 Unprocessable Entity`: Missing required fields (`control_set` or `time_window`)
+        - `400 Bad Request`: Missing required fields (`control_set` or `time_window`)
         - `500 Internal Server Error`: Unexpected server-side failure
 
         **Required Roles:** Any authenticated role
@@ -1069,7 +1221,7 @@ paths:
                 estimated_completion_seconds: 120
                 poll_url: "/v1/evidence-packs/6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
         '400':
-          description: Bad request — invalid time window (start must be before end)
+          description: Bad request — missing required fields or invalid input
           headers:
             x-trace-id:
               description: Echo of the request trace ID
@@ -1098,27 +1250,6 @@ paths:
               example:
                 error: "UNAUTHORIZED"
                 message: "Invalid or expired JWT token"
-                timestamp: 1744102800000000000
-        '422':
-          description: Unprocessable entity — missing required fields
-          headers:
-            x-trace-id:
-              description: Echo of the request trace ID
-              schema:
-                type: string
-                format: uuid
-            x-request-id:
-              description: Echo of the request ID
-              schema:
-                type: string
-                format: uuid
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              example:
-                error: "VALIDATION_ERROR"
-                message: "Value error, time_window.end cannot be in the future."
                 timestamp: 1744102800000000000
         '500':
           description: Internal server error
@@ -1709,13 +1840,25 @@ components:
       type: object
       required:
         - data
+      description: |
+        Authorization request body. The `tenant_id`, `roles`, `azp`, and `aud` are
+        extracted server-side from the Bearer JWT; they are not required in the body.
+        Include only the context keys relevant to your request — any omitted module
+        is skipped (pass-through semantics).
       properties:
         data:
           type: object
           properties:
+            region:
+              type: string
+              description: |
+                Deployment region of the caller. Required when using connector, tool,
+                or data residency checks.
+              example: "us-east-1"
+
             api:
               type: object
-              description: REST API request details (provide either api or graphql, not both)
+              description: REST API request details. Activates api_access and jwt_validation modules.
               required:
                 - uri
                 - verb
@@ -1730,10 +1873,10 @@ components:
                   description: HTTP method/verb
                   enum: [GET, POST, PUT, DELETE, PATCH]
                   example: "GET"
-            
+
             graphql:
               type: object
-              description: GraphQL request details (provide either api or graphql, not both)
+              description: GraphQL request details. Activates graphql_access and jwt_validation modules.
               required:
                 - type
                 - operation
@@ -1747,25 +1890,98 @@ components:
                   type: string
                   description: GraphQL operation name
                   example: "createProduct"
-            
+
+            agent:
+              type: object
+              description: |
+                AI agent access context. Activates agent_access module.
+                The JWT azp/aud is validated against the agent's associated_clients.
+              required:
+                - agent_id
+              properties:
+                agent_id:
+                  type: string
+                  description: Identifier of the agent being accessed
+                  example: "canvas-design-assistant"
+                source_agent_id:
+                  type: string
+                  description: |
+                    Identifier of the calling agent (agent-to-agent flow).
+                    When present, validated against the target agent's allowed_calling_agents.
+                  example: "research-orchestrator"
+                tools:
+                  type: array
+                  description: |
+                    Tool IDs the agent is requesting to use.
+                    Each must be in the agent's allowed_tools (or allowed_tools contains "*").
+                  items:
+                    type: string
+                  example: ["tool-image-gen", "tool-color-palette"]
+                connectors:
+                  type: array
+                  description: |
+                    Connector IDs the agent is requesting to use.
+                    Each must be in the agent's allowed_connectors (or allowed_connectors contains "*").
+                  items:
+                    type: string
+                  example: ["connector-asset-store"]
+
+            connector:
+              type: object
+              description: |
+                Data connector access context. Activates connector_access module.
+                Evaluated against the tenant's connector_rules configuration.
+              required:
+                - connector_id
+              properties:
+                connector_id:
+                  type: string
+                  description: Identifier of the connector being accessed
+                  example: "connector-asset-store"
+                action:
+                  type: string
+                  description: Action being performed on the connector
+                  enum: [read, write, execute]
+                  example: "read"
+
+            tool:
+              type: object
+              description: |
+                Tool access context. Activates tool_access module.
+                Evaluated against the tenant's tool_rules configuration.
+              required:
+                - tool_id
+              properties:
+                tool_id:
+                  type: string
+                  description: Identifier of the tool being accessed
+                  example: "tool-image-gen"
+                action:
+                  type: string
+                  description: Action being performed on the tool
+                  enum: [read, write, execute]
+                  example: "execute"
+
             classification_context:
               type: object
-              description: Data classification context for residency checks (optional)
+              description: |
+                Data classification context. Used by connector_access, tool_access,
+                and residency modules.
               properties:
                 data_class:
                   type: string
                   description: Data classification level
                   enum: [public, confidential, restricted]
                   example: "restricted"
-            
+
             resource:
               type: object
-              description: Resource context for cross-region access (optional)
+              description: Resource context for cross-region residency checks (optional).
               properties:
                 target_region:
                   type: string
-                  description: Target region for data access
-                  example: "us-east-1"
+                  description: Target region for data movement
+                  example: "eu-west-1"
       example:
         data:
           api:
@@ -1777,6 +1993,7 @@ components:
       required:
         - decision
         - reasons
+        - waivers_applied
         - tenant_id
         - policy_version
         - timestamp
@@ -1784,25 +2001,37 @@ components:
         decision:
           type: string
           enum: [allow, deny]
-          description: Final authorization decision
+          description: Final authorization decision — all active policy modules must allow.
           example: "allow"
-        
+
         reasons:
           type: array
-          description: List of reasons for denial (empty if allowed)
+          description: |
+            Denial reasons from all failed policy modules. Empty when decision is allow.
+            When a waiver is active, policy failures are moved to waivers_applied.overridden_reasons
+            and this array is empty.
           items:
             $ref: '#/components/schemas/DenialReason'
-        
+
+        waivers_applied:
+          type: array
+          description: |
+            Waiver overrides that were applied. Non-empty only when a connector or tool
+            policy denial was suppressed by an active, matching waiver entry.
+            Gate failures (not found, disabled) are never included here.
+          items:
+            $ref: '#/components/schemas/WaiverApplied'
+
         tenant_id:
           type: string
-          description: Tenant identifier from JWT
+          description: Tenant identifier derived from the JWT
           example: "tenant_a"
-        
+
         policy_version:
           type: string
-          description: Version of the policy engine used for evaluation
+          description: Version of the policy bundle used for evaluation
           example: "v1.0.0"
-        
+
         timestamp:
           type: integer
           format: int64
@@ -1818,61 +2047,183 @@ components:
       properties:
         code:
           type: string
-          description: Machine-readable error code
+          description: Machine-readable denial code
           enum:
-            - TENANT_ISOLATION_FAILED
+            # Tenant
+            - TENANT_ID_REQUIRED
+            - TENANT_NOT_FOUND
+            # Product
+            - PRODUCT_DERIVATION_FAILED
+            - PRODUCT_NOT_FOUND
+            - PRODUCT_DISABLED
+            # JWT
+            - JWT_REQUIRED
+            - MISSING_AZP
+            - INVALID_AZP
+            - INVALID_AUDIENCE
+            - BACKEND_CLIENT_MISSING_AUDIENCE
+            # API
+            - MISSING_API_URI
+            - MISSING_API_ACTION
             - API_ACCESS_DENIED
-            - GRAPHQL_ACCESS_DENIED
-            - JWT_VALIDATION_FAILED
-            - RESIDENCY_VIOLATION
-            - MISSING_API
-            - MISSING_ACTION
+            # GraphQL
             - MISSING_GRAPHQL_TYPE
             - MISSING_GRAPHQL_OPERATION
+            - GRAPHQL_ACCESS_DENIED
+            # Agent — gate
+            - AGENT_ID_REQUIRED
+            - AGENT_NOT_FOUND
+            - AGENT_DISABLED
+            - AGENT_JWT_REQUIRED
+            - AGENT_AZP_REQUIRED
+            - AGENT_CLIENT_NOT_AUTHORIZED
+            # Agent — policy
+            - CALLING_AGENT_DENIED
+            - AGENT_ROLE_DENIED
+            - AGENT_TOOL_DENIED
+            - AGENT_CONNECTOR_DENIED
+            # Connector — gate
+            - CONNECTOR_ID_REQUIRED
+            - CONNECTOR_NOT_FOUND
+            - CONNECTOR_DISABLED
+            # Connector — policy (waiverable)
+            - CONNECTOR_REGION_DENIED
+            - CONNECTOR_CLASSIFICATION_DENIED
+            - CONNECTOR_ROLE_DENIED
+            - CONNECTOR_ACTION_DENIED
+            # Tool — gate
+            - TOOL_ID_REQUIRED
+            - TOOL_NOT_FOUND
+            - TOOL_DISABLED
+            # Tool — policy (waiverable)
+            - TOOL_REGION_DENIED
+            - TOOL_CLASSIFICATION_DENIED
+            - TOOL_ROLE_DENIED
+            - TOOL_ACTION_DENIED
+            # Data residency
+            - CROSS_REGION_RESTRICTED
+            - CROSS_REGION_NOT_ALLOWED
           example: "API_ACCESS_DENIED"
-        
+
         message:
           type: string
           description: Human-readable explanation of the denial
           example: "No role grants access to 'DELETE /api/v1/admin/settings'"
-        
+
         source:
           type: string
           description: Policy module that generated the denial
           enum:
             - tenant_isolation
-            - rbac
+            - product_access
+            - jwt_validation
             - api_access
             - graphql_access
-            - jwt_validation
+            - agent_access
+            - connector_access
+            - tool_access
+            - rbac
             - residency
           example: "api_access"
-        
+
+        # API context
         api:
           type: string
-          description: API endpoint that was evaluated (when applicable)
+          description: API endpoint evaluated (api_access denials)
           example: "/api/v1/users/12345"
-        
+
         action:
           type: string
-          description: HTTP method that was evaluated (when applicable)
+          description: HTTP method or resource action evaluated
           example: "GET"
-        
+
+        # JWT context
         jwt_claim:
           type: string
-          description: JWT claim that failed validation (when applicable)
-          example: "azp+aud"
-        
+          description: JWT claim that failed validation
+          example: "azp"
+
+        # GraphQL context
         graphql_type:
           type: string
-          description: GraphQL operation type (when applicable)
+          description: GraphQL operation type (graphql_access denials)
           enum: [query, mutation, subscription]
           example: "mutation"
-        
+
         graphql_operation:
           type: string
-          description: GraphQL operation name (when applicable)
+          description: GraphQL operation name (graphql_access denials)
           example: "createProduct"
+
+        # Agent context
+        agent_id:
+          type: string
+          description: Agent identifier (agent_access denials)
+          example: "canvas-design-assistant"
+
+        # Connector context
+        connector_id:
+          type: string
+          description: Connector identifier (connector_access denials)
+          example: "connector-restricted-source"
+
+        # Tool context
+        tool_id:
+          type: string
+          description: Tool identifier (tool_access denials)
+          example: "tool-image-gen"
+
+        # Region / classification context
+        region:
+          type: string
+          description: Region that was denied (region denial codes)
+          example: "eu-west-1"
+
+        classification:
+          type: string
+          description: Data classification that was denied (classification denial codes)
+          example: "restricted"
+
+    WaiverApplied:
+      type: object
+      description: |
+        Metadata about a waiver that suppressed one or more policy denials.
+        Waivers are matched by: resource ID + action + classification + region + expiry.
+        Gate failures (not found, disabled) are never waiverable.
+      required:
+        - policy
+        - waiver_id
+        - approved_by
+        - expires_at
+        - overridden_reasons
+      properties:
+        policy:
+          type: string
+          description: Policy module where the waiver was applied
+          enum: [connector_access, tool_access]
+          example: "connector_access"
+
+        waiver_id:
+          type: string
+          description: Unique identifier of the matching waiver entry from the tenant's waiver data
+          example: "waiver-conn-002"
+
+        approved_by:
+          type: string
+          description: Identity of the approver who authorized the waiver
+          example: "sec-admin-uuid-001"
+
+        expires_at:
+          type: string
+          format: date-time
+          description: RFC 3339 timestamp after which the waiver is no longer valid
+          example: "2027-03-01T00:00:00Z"
+
+        overridden_reasons:
+          type: array
+          description: The policy denial reasons that were suppressed by this waiver
+          items:
+            $ref: '#/components/schemas/DenialReason'
     
     ErrorResponse:
       type: object

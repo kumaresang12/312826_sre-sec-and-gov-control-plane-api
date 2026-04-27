@@ -4,14 +4,14 @@ Tests for controls-related additions in app/main.py
 Covers:
   - lifespan: connects DB on enter when configured, disconnects on exit, sets app.state.db
   - get_adapter: returns db from app.state, raises 503 when unavailable
-  - _parse_query_params: valid model, ValidationError raises HTTPException 422
+  - _parse_query_params: valid model, ValidationError raises HTTPException 400
   - list_controls_endpoint (GET /v1/controls):
       200 with default params, control_set filter, owner filter,
       frequency filter, enabled=false filter,
-      422 on invalid query params, 403 when no auth token
+      400 on invalid query params, 403 when no auth token
   - get_control_endpoint (GET /v1/controls/{control_id}):
       200 returns control, 404 for missing control,
-      403 when no auth token, 422 for invalid control_id pattern
+      403 when no auth token, 400 for invalid control_id pattern
 
 All DB and service interactions are mocked — no real database needed.
 """
@@ -19,6 +19,7 @@ import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi import HTTPException
+from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 
 from app.main import app, get_adapter, _parse_query_params, verify_token
@@ -197,20 +198,26 @@ class TestParseQueryParams:
         assert result.page == 2
         assert result.page_size == 10
 
-    def test_extra_fields_raises_http_422(self):
-        with pytest.raises(HTTPException) as exc_info:
+    def test_extra_fields_raises_http_400(self):
+        with pytest.raises(RequestValidationError) as exc_info:
             _parse_query_params(ListControlsParams, {"unknown": "value"})
-        assert exc_info.value.status_code == 422
+        # _parse_query_params raises RequestValidationError with extra field error
+        errs = exc_info.value.errors()
+        assert any('unknown' in e.get('loc', ()) for e in errs)
 
-    def test_invalid_page_value_raises_http_422(self):
-        with pytest.raises(HTTPException) as exc_info:
+    def test_invalid_page_value_raises_http_400(self):
+        with pytest.raises(RequestValidationError) as exc_info:
             _parse_query_params(ListControlsParams, {"page": "0"})
-        assert exc_info.value.status_code == 422
+        # _parse_query_params raises RequestValidationError for invalid page value
+        errs = exc_info.value.errors()
+        assert any('page' in e.get('loc', ()) for e in errs)
 
-    def test_invalid_frequency_raises_http_422(self):
-        with pytest.raises(HTTPException) as exc_info:
+    def test_invalid_frequency_raises_http_400(self):
+        with pytest.raises(RequestValidationError) as exc_info:
             _parse_query_params(ListControlsParams, {"frequency": "daily"})
-        assert exc_info.value.status_code == 422
+        # _parse_query_params raises RequestValidationError for invalid enum
+        errs = exc_info.value.errors()
+        assert any('frequency' in e.get('loc', ()) for e in errs)
 
 
 # ---------------------------------------------------------------------------
@@ -299,13 +306,15 @@ class TestListControlsEndpoint:
         assert called_params.page == 3
         assert called_params.page_size == 20
 
-    def test_returns_422_for_invalid_query_params(self, authed_client):
+    def test_returns_400_for_invalid_query_params(self, authed_client):
+        # Invalid query params are handled by the app's RequestValidationError handler
         response = authed_client.get("/v1/controls?page=0")
-        assert response.status_code == 422
+        assert response.status_code == 400
 
-    def test_returns_422_for_unknown_query_param(self, authed_client):
+    def test_returns_400_for_unknown_query_param(self, authed_client):
+        # Unknown query params are handled by the app's RequestValidationError handler
         response = authed_client.get("/v1/controls?bogus_field=abc")
-        assert response.status_code == 422
+        assert response.status_code == 400
 
     def test_returns_403_when_no_authorization_header(self, unauthed_client):
         response = unauthed_client.get("/v1/controls")
@@ -377,15 +386,15 @@ class TestGetControlEndpoint:
         response = unauthed_client.get("/v1/controls/CTRL-001")
         assert response.status_code == 403
 
-    def test_returns_422_for_control_id_exceeding_max_length(self, authed_client):
+    def test_returns_400_for_control_id_exceeding_max_length(self, authed_client):
         long_id = "A" * 51
         response = authed_client.get(f"/v1/controls/{long_id}")
-        assert response.status_code == 422
+        assert response.status_code == 400
 
-    def test_returns_422_for_control_id_with_invalid_characters(self, authed_client):
+    def test_returns_400_for_control_id_with_invalid_characters(self, authed_client):
         response = authed_client.get("/v1/controls/ctrl%20with%20spaces")
         # URL-encoded space becomes space which violates the [\w-]+ pattern
-        assert response.status_code == 422
+        assert response.status_code == 400
 
     def test_passes_control_id_to_service(self, authed_client):
         ctrl = _make_control(control_id="CTRL-XYZ")

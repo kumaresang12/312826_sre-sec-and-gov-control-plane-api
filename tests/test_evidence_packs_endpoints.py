@@ -319,8 +319,8 @@ class TestSearchEvidencePacksEndpoint:
         tenant_id_arg = call_args[0][1]
         assert tenant_id_arg == "tenant-123"
 
-    def test_returns_422_for_invalid_page_size(self, authed_client):
-        """Test that invalid page_size returns 422."""
+    def test_returns_400_for_invalid_page_size(self, authed_client):
+        """Test that invalid page_size returns 400."""
         response = authed_client.post(
             "/v1/evidence-packs:search",
             json={
@@ -329,10 +329,10 @@ class TestSearchEvidencePacksEndpoint:
             },
         )
 
-        assert response.status_code == 422
+        assert response.status_code == 400
 
-    def test_returns_422_for_zero_page_size(self, authed_client):
-        """Test that page_size < 1 returns 422."""
+    def test_returns_400_for_zero_page_size(self, authed_client):
+        """Test that page_size < 1 returns 400."""
         response = authed_client.post(
             "/v1/evidence-packs:search",
             json={
@@ -341,10 +341,10 @@ class TestSearchEvidencePacksEndpoint:
             },
         )
 
-        assert response.status_code == 422
+        assert response.status_code == 400
 
-    def test_returns_422_for_invalid_status(self, authed_client):
-        """Test that invalid status value returns 422."""
+    def test_returns_400_for_invalid_status(self, authed_client):
+        """Test that invalid status value returns 400."""
         response = authed_client.post(
             "/v1/evidence-packs:search",
             json={
@@ -354,10 +354,10 @@ class TestSearchEvidencePacksEndpoint:
             },
         )
 
-        assert response.status_code == 422
+        assert response.status_code == 400
 
-    def test_returns_422_for_empty_status_array(self, authed_client):
-        """Test that empty status array returns 422."""
+    def test_returns_400_for_empty_status_array(self, authed_client):
+        """Test that empty status array returns 400."""
         response = authed_client.post(
             "/v1/evidence-packs:search",
             json={
@@ -367,10 +367,10 @@ class TestSearchEvidencePacksEndpoint:
             },
         )
 
-        assert response.status_code == 422
+        assert response.status_code == 400
 
-    def test_returns_422_for_invalid_sort_field(self, authed_client):
-        """Test that invalid sort field returns 422."""
+    def test_returns_400_for_invalid_sort_field(self, authed_client):
+        """Test that invalid sort field returns 400."""
         response = authed_client.post(
             "/v1/evidence-packs:search",
             json={
@@ -379,10 +379,10 @@ class TestSearchEvidencePacksEndpoint:
             },
         )
 
-        assert response.status_code == 422
+        assert response.status_code == 400
 
-    def test_returns_422_for_invalid_time_range(self, authed_client):
-        """Test that end_time < start_time returns 422."""
+    def test_returns_400_for_invalid_time_range(self, authed_client):
+        """Test that end_time < start_time returns 400."""
         response = authed_client.post(
             "/v1/evidence-packs:search",
             json={
@@ -395,10 +395,10 @@ class TestSearchEvidencePacksEndpoint:
             },
         )
 
-        assert response.status_code == 422
+        assert response.status_code == 400
 
-    def test_returns_422_for_extra_fields_in_request(self, authed_client):
-        """Test that extra fields in request body return 422."""
+    def test_returns_400_for_extra_fields_in_request(self, authed_client):
+        """Test that extra fields in request body return 400."""
         response = authed_client.post(
             "/v1/evidence-packs:search",
             json={
@@ -407,7 +407,7 @@ class TestSearchEvidencePacksEndpoint:
             },
         )
 
-        assert response.status_code == 422
+        assert response.status_code == 400
 
     def test_returns_403_when_no_auth_token(self, unauthed_client):
         """Test that missing auth token returns 403 from HTTPBearer."""

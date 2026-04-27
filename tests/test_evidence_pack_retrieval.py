@@ -248,10 +248,10 @@ class TestGenerateEvidencePackEndpoint:
 
     # --- validation errors ---
 
-    def test_returns_422_when_body_missing(self, authed_client):
-        """A request without a body returns 422."""
+    def test_returns_400_when_body_missing(self, authed_client):
+        """A request without a body returns 400."""
         response = authed_client.post("/v1/evidence-packs:generate")
-        assert response.status_code == 422
+        assert response.status_code == 400
 
     def test_returns_202_when_body_has_no_tenant_id(self, authed_client):
         """tenant_id is no longer accepted in the request body; omitting it is correct."""
@@ -270,13 +270,13 @@ class TestGenerateEvidencePackEndpoint:
             response = authed_client.post("/v1/evidence-packs:generate", json=body)
         assert response.status_code == 202
 
-    def test_returns_422_when_time_window_missing(self, authed_client):
+    def test_returns_400_when_time_window_missing(self, authed_client):
         """time_window is required in the request body."""
         body = {"control_set": "SOC2"}
         response = authed_client.post("/v1/evidence-packs:generate", json=body)
-        assert response.status_code == 422
+        assert response.status_code == 400
 
-    def test_returns_422_when_time_window_end_before_start(self, authed_client):
+    def test_returns_400_when_time_window_end_before_start(self, authed_client):
         """end must not be before start."""
         body = {
             "control_set": "SOC2",
@@ -286,7 +286,7 @@ class TestGenerateEvidencePackEndpoint:
             },
         }
         response = authed_client.post("/v1/evidence-packs:generate", json=body)
-        assert response.status_code == 422
+        assert response.status_code == 400
 
     # --- auth/header enforcement ---
 
@@ -326,7 +326,7 @@ class TestGenerateEvidencePackEndpoint:
         app.dependency_overrides.pop(verify_token, None)
         app.dependency_overrides.pop(get_adapter, None)
 
-        assert response.status_code in (400, 422)
+        assert response.status_code in (400, 400)
 
     # --- service/server errors ---
 
@@ -373,8 +373,11 @@ class TestGenerateEvidencePackEndpoint:
         app.dependency_overrides[get_adapter] = _get_adapter
 
         with patch("service.authorizationService.extract_realm_from_issuer", return_value="unknown"):
-            with patch("app.main.DatabaseService", return_value=AsyncMock()):
-                with patch("app.main.authorize_request", new_callable=AsyncMock):
+            # Prevent the external authorization check from short-circuiting the
+            # request. We want the endpoint to reach the tenant-extraction code
+            # path and return 401, so stub out authorize_request to a no-op.
+            with patch("app.main.authorize_request", new_callable=AsyncMock):
+                with patch("app.main.DatabaseService", return_value=AsyncMock()):
                     with TestClient(app) as client:
                         client.headers.update(TRACE_HEADERS)
                         response = client.post(

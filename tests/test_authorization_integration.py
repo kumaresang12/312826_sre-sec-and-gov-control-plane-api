@@ -96,6 +96,11 @@ def denied_client(mock_adapter):
 
     app.dependency_overrides[get_adapter] = _override_get_adapter
 
+    # Ensure the tenant check in `verify_pack_tenant_access` succeeds so
+    # authorization is reached. When the Decision API is mocked to deny,
+    # we want endpoints to return 403 (not 404 from missing pack).
+    mock_adapter.find = AsyncMock(return_value=[{"tenant_id": "riai-sec"}])
+
     mock_db = AsyncMock()
     deny_resp = _mock_http_response(403, DENY_RESPONSE_BODY)
     with patch("app.main.DatabaseService", return_value=mock_db), \
@@ -219,7 +224,7 @@ class TestAuthorizationDenyOnEndpoints:
         )
         assert response.status_code == 403
 
-    def test_validate_evidence_pack_returns_403_when_denied(self, denied_client):
+    def test_returns_401_when_tenant_unresolvable_from_token(self, denied_client):
         response = denied_client.post(
             "/v1/evidence-packs/770e8400-e29b-41d4-a716-446655440002:validate",
         )
