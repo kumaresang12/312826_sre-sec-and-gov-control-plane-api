@@ -77,7 +77,9 @@ def _mock_http_response(status_code, json_body):
 @pytest.fixture
 def mock_adapter():
     adapter = MagicMock()
-    adapter.find = AsyncMock(return_value=[])
+    # Return a pack row with a matching tenant so verify_pack_tenant_access
+    # passes (pack found, tenant matches), allowing authorize_request to run.
+    adapter.find = AsyncMock(return_value=[{"pack_id": "770e8400-e29b-41d4-a716-446655440002", "tenant_id": "riai-sec"}])
     adapter.count = AsyncMock(return_value=0)
     return adapter
 

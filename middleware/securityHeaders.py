@@ -17,12 +17,32 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         self.headers = headers
         logger.info("Security headers middleware initialized")
     
+    _DOCS_PATHS = {"/docs", "/openapi.yaml"}
+
+    # Headers that conflict with Swagger UI CDN assets or YAML content-type serving.
+    # All other configured headers (HSTS, X-Frame-Options, X-Content-Type-Options, etc.)
+    # are still applied to docs/spec endpoints.
+    _DOCS_INCOMPATIBLE_HEADERS = frozenset({
+        "content-security-policy",
+        "content-security-policy-report-only",
+        "content-type",
+    })
+
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
-        
-        # Add security headers to response
+
+        is_docs_path = request.url.path in self._DOCS_PATHS
+
         for header, value in self.headers.items():
+            # On docs/spec paths, omit only the headers that break CDN assets or
+            # override the response content-type; keep HSTS, nosniff, framing
+            # controls, and all other safe headers.
+            if is_docs_path and header.lower() in self._DOCS_INCOMPATIBLE_HEADERS:
+                logger.debug(
+                    "Skipping header '%s' for docs path %s", header, request.url.path
+                )
+                continue
             response.headers[header] = value
-        
+
         logger.debug(f"Added security headers to response for {request.url.path}")
         return response
