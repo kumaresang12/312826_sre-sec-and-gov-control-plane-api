@@ -27,7 +27,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, Mapping, Optional
 
-from middleware.auditLogging import _publish_audit_event
+import middleware.auditLogging as _audit_logging
 from service.authorizationService import (
     extract_dynamic_roles,
     extract_realm_from_issuer,
@@ -157,7 +157,7 @@ def _safe_publish(event: Dict[str, Any], *, context: str) -> None:
     construction failure in this module cannot impact the caller's response.
     """
     try:
-        _publish_audit_event(event)
+        _audit_logging._publish_audit_event(event)
     except Exception as exc:  # pragma: no cover - defensive
         logger.warning(
             "Evidence-pack audit publish failed (%s): %s", context, exc

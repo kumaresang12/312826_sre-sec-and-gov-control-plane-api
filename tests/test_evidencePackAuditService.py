@@ -3,9 +3,9 @@
 Covers all public emit helpers, envelope-builder edge cases, and the
 ``emit_validation_outcome`` router.
 
-Every test patches ``service.evidencePackAuditService._publish_audit_event``
-(imported from ``middleware.auditLogging``) to a ``MagicMock`` so Kafka is
-never actually touched.
+Every test patches ``middleware.auditLogging._publish_audit_event``
+via the module attribute so the conftest autouse fixture and our patches
+both target the same reference.
 """
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ TOKEN_PAYLOAD = {
 
 @pytest.fixture
 def patched_publish():
-    with patch.object(audit_mod, "_publish_audit_event") as mock_publish:
+    with patch("middleware.auditLogging._publish_audit_event") as mock_publish:
         yield mock_publish
 
 
@@ -279,9 +279,8 @@ class TestEmitValidationOutcome:
 
 class TestSafePublish:
     def test_publish_exception_is_swallowed(self):
-        with patch.object(
-            audit_mod,
-            "_publish_audit_event",
+        with patch(
+            "middleware.auditLogging._publish_audit_event",
             side_effect=RuntimeError("boom"),
         ) as mock_publish:
             # Should not raise
