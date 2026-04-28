@@ -11,6 +11,10 @@ from data.storage.s3 import S3StorageAdapter
 from schemas.evidence_packs import ValidateEvidencePackRequest
 from service import evidencePackValidationService as validation_engine
 from service.databaseService import DatabaseService, DatabaseServiceError
+from service.evidencePackAuditService import (
+    emit_validating,
+    emit_validation_outcome,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -55,8 +59,20 @@ class EvidencePackValidateService:
         self,
         pack_id: str,
         request_model: ValidateEvidencePackRequest | None = None,
+        *,
+        token_payload: dict | None = None,
+        trace_id: str | None = None,
+        request_id: str | None = None,
     ) -> dict:
-        """Validate an existing evidence pack and return the endpoint response payload."""
+        """Validate an existing evidence pack and return the endpoint response payload.
+
+        Audit:
+            Emits ``evidence.pack.validating`` before invoking the validation
+            engine, and ``evidence.pack.validated`` or
+            ``evidence.pack.incomplete`` on completion based on the resulting
+            ``validation_status``.  Audit publishing failures never affect
+            the endpoint response.
+        """
         pack_row, pack_model = await self._load_pack(pack_id)
         self._ensure_pack_can_be_validated(pack_row)
         previous_status = str(pack_row.get("status") or "")
@@ -65,6 +81,23 @@ class EvidencePackValidateService:
             and request_model.options
             and request_model.options.strict_mode
         )
+
+        pack_tenant_id = pack_row.get("tenant_id")
+
+        # Emit "validating" audit event ---------------------------------
+        try:
+            emit_validating(
+                pack_id=pack_id,
+                token_payload=token_payload,
+                tenant_id=pack_tenant_id,
+                trace_id=trace_id,
+                request_id=request_id,
+            )
+        except Exception as audit_exc:
+            logger.warning(
+                "Failed to emit 'validating' audit event for pack %s: %s",
+                pack_id, audit_exc,
+            )
 
         await self._set_pack_status(pack_model.pack_id, "validating")
         storage = self._storage or self._build_storage()
@@ -78,6 +111,22 @@ class EvidencePackValidateService:
         except Exception:
             await self._restore_pack_status(pack_model.pack_id, previous_status)
             raise
+
+        # Emit "validated" or "incomplete" audit event ------------------
+        try:
+            emit_validation_outcome(
+                pack_id=pack_id,
+                validation_status=validation_result.get("validation_status"),
+                token_payload=token_payload,
+                tenant_id=pack_tenant_id,
+                trace_id=trace_id,
+                request_id=request_id,
+            )
+        except Exception as audit_exc:
+            logger.warning(
+                "Failed to emit validation-outcome audit event for pack %s: %s",
+                pack_id, audit_exc,
+            )
 
         return {
             "pack_id": pack_id,

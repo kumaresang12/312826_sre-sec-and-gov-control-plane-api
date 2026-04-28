@@ -1042,6 +1042,10 @@ async def generate_evidence_pack(
             policy_manager=policy_manager,
             max_events_per_control=options.max_events_per_control if options else GenerateEvidencePackOptions.model_fields["max_events_per_control"].default,
             include_raw_events=True,  # hardcoded until selective raw-event inclusion is implemented
+            actor_context=token_payload,
+            trace_id=x_trace_id,
+            request_id=x_request_id,
+            audit_parameters=request_body.model_dump(mode="json"),
         )
     except EvidencePackGenerationError as exc:
         logger.error("EvidencePackGenerationError for pack %s: %s", pack_id, exc)
@@ -1088,7 +1092,13 @@ async def validate_evidence_pack(
 
     service = EvidencePackValidateService(adapter)
     try:
-        return await service.validate(pack_id, validation_request)
+        return await service.validate(
+            pack_id,
+            validation_request,
+            token_payload=_token,
+            trace_id=x_trace_id,
+            request_id=x_request_id,
+        )
     except EvidencePackValidationNotFoundError as exc:
         return JSONResponse(
             status_code=404,

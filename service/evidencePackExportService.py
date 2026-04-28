@@ -7,6 +7,7 @@ Workflow:
   3. Resolve presigned download URL from S3.
   4. Fetch evidence_pack_items rows and enrich with control titles.
   5. Return assembled export object.
+  6. Emit ``evidence.pack.exported`` audit event to Kafka.
 """
 import asyncio
 import logging
@@ -19,6 +20,7 @@ from pydantic import BaseModel, field_validator
 from app.config import get_config
 from data.storage.s3 import S3StorageAdapter
 from service.databaseService import DatabaseService, DatabaseServiceError
+from service.evidencePackAuditService import emit_exported
 from service.evidencePackRetrievalService import EvidencePackNotFoundError
 
 logger = logging.getLogger(__name__)
@@ -207,16 +209,17 @@ class EvidencePackExportService:
             raise EvidencePackExportError(str(exc)) from exc
 
         # 6. Log Audit Event  -------------------------------------------------------
-        asyncio.create_task(
-            call_audit_event(
+        try:
+            emit_exported(
                 pack_id=pack_id,
-                tenant_id=pack.get("tenant_id"),
                 token_payload=token_payload,
+                tenant_id=pack.get("tenant_id"),
                 trace_id=trace_id,
                 request_id=request_id,
             )
-        )
-        
+        except Exception as audit_exc:
+            logger.warning("Failed to emit exported audit event for %s: %s", pack_id, audit_exc)
+
         return resObj
 
 class EvidencePackExportError(Exception):
@@ -224,8 +227,11 @@ class EvidencePackExportError(Exception):
 
 
 # ---------------------------------------------------------------------------
-# Audit helper
+# Audit helpers (kept as thin back-compat shims)
 # ---------------------------------------------------------------------------
+# The canonical implementation now lives in
+# ``service.evidencePackAuditService``.  These shims preserve the previous
+# public API so existing callers and tests keep working.
 
 def _build_export_audit_event(
     pack_id: str,
@@ -234,44 +240,21 @@ def _build_export_audit_event(
     trace_id: str,
     request_id: str,
 ) -> dict:
-    """
-    Build an audit event envelope for an evidence pack export.
+    """Back-compat: build an ``evidence.pack.exported`` audit envelope.
 
-    The shape matches the ``audit_events`` table schema consumed by
-    audit-consumer-to-audit-events/service/auditEventService.py so that
-    once _publish_audit_event is ported from the POC, this dict can be
-    passed directly to it.
+    Delegates to :func:`service.evidencePackAuditService.build_event`.
     """
+    from service.evidencePackAuditService import EVENT_EXPORTED, build_event
 
-    return {
-        # ── Envelope ────────────────────────────────────────────────
-        "event_id": str(uuid.uuid4()),
-        "event_type": "evidence.pack.exported",
-        "event_version": "1.0",
-        "tenant_id": tenant_id or token_payload.get("iss", "unknown"),
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        # ── Actor ───────────────────────────────────────────────────
-        "actor_id": token_payload.get("preferred_username") or token_payload.get("sub", "unknown"),
-        "actor_roles": token_payload.get("roles", []),
-        # ── Resource ────────────────────────────────────────────────
-        "resource_type": "evidence_pack",
-        "resource_id": pack_id,
-        "action": "export",
-        # ── Payload (evidence-export-specific context) ──────────────
-        "payload": {
-            "pack_id": pack_id,
-            "description": "Evidence pack exported",
-        },
-        # ── Tracing ─────────────────────────────────────────────────
-        "trace_id": trace_id,
-        "request_id": request_id,
-        # ── Provenance ──────────────────────────────────────────────
-        "service": "evidence-service",
-        "region": token_payload.get("region", "unknown"),
-        # ── Integrity (MVP — null) ───────────────────────────────────
-        "previous_event_hash": None,
-        "signature": None,
-    }
+    return build_event(
+        event_type=EVENT_EXPORTED,
+        action="export",
+        pack_id=pack_id,
+        token_payload=token_payload,
+        tenant_id=tenant_id,
+        trace_id=trace_id,
+        request_id=request_id,
+    )
 
 
 async def call_audit_event(
@@ -281,43 +264,14 @@ async def call_audit_event(
     trace_id: str,
     request_id: str,
 ) -> None:
-    """
-    Fire-and-forget audit for an evidence pack export.
-
-    Builds the audit event envelope and publishes it to Kafka so that
-    audit-consumer-to-audit-events picks it up and persists it to the
-    audit_events table.
-
-    TODO: replace the log-only stub below with:
-        from service.authorizationService import _publish_audit_event
-        _publish_audit_event(audit_event)
-    once _publish_audit_event and KafkaProducerAdapter are ported from
-    312826_architecture-security-poc into this service.
-    """
+    """Back-compat fire-and-forget wrapper around :func:`emit_exported`."""
     try:
-        audit_event = _build_export_audit_event(
+        emit_exported(
             pack_id=pack_id,
-            tenant_id=tenant_id,
             token_payload=token_payload,
+            tenant_id=tenant_id,
             trace_id=trace_id,
             request_id=request_id,
         )
-
-        # ── Port-ready hook ─────────────────────────────────────────
-        # Once _publish_audit_event is available, replace these two
-        # lines with:
-        #   from service.authorizationService import _publish_audit_event
-        #   _publish_audit_event(audit_event)
-        #logger.info(
-        #    "Audit event ready for pack %s (Kafka publish pending port): event_id=%s event_type=%s",
-        #    pack_id,
-        #    audit_event["event_id"],
-        #    audit_event["event_type"],
-        #)
-
-        # ── Kafka publish ───────────────────────────────────────────
-        from service.authorizationService import _publish_audit_event
-        _publish_audit_event(audit_event)
-
     except Exception as exc:
         logger.warning("Audit event build failed for pack %s: %s", pack_id, exc)
