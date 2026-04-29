@@ -40,7 +40,9 @@ tests {
   
   expect(res.getStatus()).to.equal(422);
   expect(body).to.have.property("detail");
-  expect(body.detail).to.contain("frequency");
+  expect(body.detail).to.be.an("array");
+  const detailStr = JSON.stringify(body.detail);
+  expect(detailStr).to.include("frequency");
 }
 
 settings {

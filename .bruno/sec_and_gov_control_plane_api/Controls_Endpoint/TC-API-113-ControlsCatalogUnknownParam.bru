@@ -40,7 +40,10 @@ tests {
   
   expect(res.getStatus()).to.equal(422);
   expect(body).to.have.property("detail");
-  expect(body.detail).to.contain("bogus_field");
+  expect(body.detail).to.be.an("array");
+  const detailStr = JSON.stringify(body.detail);
+  expect(detailStr).to.include("bogus_field");
+  expect(detailStr).to.include("Extra inputs are not permitted");
 }
 
 settings {

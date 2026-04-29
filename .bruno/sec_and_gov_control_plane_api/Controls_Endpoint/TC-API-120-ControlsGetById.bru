@@ -33,7 +33,20 @@ script:pre-request {
 
 tests {
   const body = res.getBody();
+  const VALID_FREQUENCIES = ["every_build", "every_release", "quarterly", "annual"];
+
   expect(res.getStatus()).to.equal(200);
   expect(body).to.be.an("object");
-  expect(body.control_id).to.equal("AC-01");
+  expect(body.control_id).to.be.a("string").and.to.equal("AC-01");
+  expect(body.title).to.be.a("string").and.to.have.lengthOf.above(0);
+  expect(body.statement).to.be.a("string").and.to.have.lengthOf.above(0);
+  expect(VALID_FREQUENCIES).to.include(body.frequency);
+  expect(body.owner).to.be.a("string").and.to.have.lengthOf.above(0);
+  expect(body.enabled).to.be.a("boolean");
+  expect(body.required_tests).to.be.an("array");
+  expect(body.required_evidence).to.be.an("array");
+  body.required_evidence.forEach((ev, idx) => {
+    expect(ev.type, `required_evidence[${idx}].type`).to.be.oneOf(["audit_event", "policy"]);
+    expect(ev.filename, `required_evidence[${idx}].filename`).to.be.a("string");
+  });
 }
