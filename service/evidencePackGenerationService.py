@@ -20,8 +20,21 @@ from service.policyManagerService import PolicyManagerService, PolicyManagerServ
 from utils.csv_converter import json_to_csv
 from service.databaseService import DatabaseService, DatabaseServiceError
 from service.evidencePackValidationService import EvidencePack, evidencePackValidationService
+from config.otel_config import get_meter
 
 logger = logging.getLogger(__name__)
+
+_meter = get_meter("evidence.generation")
+_generation_duration_histogram = _meter.create_histogram(
+    "evidence.pack.generation.duration_ms",
+    description="End-to-end evidence pack generation and validation duration in milliseconds",
+    unit="ms",
+)
+_packs_generated_counter = _meter.create_counter(
+    "evidence.packs.generated.total",
+    description="Total evidence pack generation requests completed successfully",
+    unit="1",
+)
 
 _ESTIMATED_COMPLETION_SECONDS = 120
 
@@ -249,6 +262,8 @@ async def _create_evidence_pack_row(
 async def _run_generation(
     pack_id: str,
     tenant_id: str,
+    x_trace_id:str,
+    x_request_id: str,
     control_set: str,
     time_start: datetime,
     time_end: datetime,
@@ -267,8 +282,10 @@ async def _run_generation(
     try:
         await _generate_pack_content(
             pack_id=pack_id,
-            tenant_id=tenant_id,
             control_set=control_set,
+            tenant_id=tenant_id,
+            x_trace_id=x_trace_id,
+            x_request_id=x_request_id,
             time_start=time_start,
             time_end=time_end,
             db=db,
@@ -279,6 +296,11 @@ async def _run_generation(
             include_raw_events=include_raw_events,
         )
     except Exception as exc:
+        _total_duration_ms = round((time.monotonic() - generation_start) * 1000, 2)
+        _generation_duration_histogram.record(
+            _total_duration_ms,
+            {"tenant_id": tenant_id, "control_set": control_set, "status": "error"},
+        )
         logger.exception(
             "Evidence pack generation failed: pack_id=%s error=%s", pack_id, exc
         )
@@ -298,6 +320,8 @@ async def _generate_pack_content(
     pack_id: str,
     control_set: str,
     tenant_id: str,
+    x_trace_id:str,
+    x_request_id: str,
     time_start: datetime,
     time_end: datetime,
     db: DatabaseService,
@@ -520,7 +544,6 @@ async def _generate_pack_content(
         )
 
     # 4. Compute duration and build artifact_refs ----------------------------
-    generation_duration_ms = int((time.monotonic() - generation_start) * 1000)
     s3_zip_url = (
         last_s3_url
         or f"s3://{storage.bucket_name}/evidence-pack-{pack_id}.zip"
@@ -549,6 +572,8 @@ async def _generate_pack_content(
             controls_missing_evidence += 1
         else:
             controls_with_evidence += 1
+    
+    generation_duration_ms = int((time.monotonic() - generation_start) * 1000)
 
     await db.update(
         table="evidence_packs",
@@ -564,6 +589,13 @@ async def _generate_pack_content(
             "updated_at": datetime.now(timezone.utc),
         },
     )
+
+    _generation_duration_histogram.record(
+        generation_duration_ms,
+        {"tenant_id": tenant_id, "control_set": control_set, "status": "success"},
+    )
+    _packs_generated_counter.add(1, {"tenant_id": tenant_id, "control_set": control_set})
+
     logger.info(
         "Pack generation complete: pack_id=%s duration_ms=%d events=%d",
         pack_id, generation_duration_ms, total_audit_events,
@@ -606,10 +638,12 @@ async def _generate_pack_content(
     )
 
     try:
-        await evidencePackValidationService(
+        validation_result = await evidencePackValidationService(
             pack=evidence_pack,
             storage=storage,
             db=db,
+            x_trace_id=x_trace_id,
+            x_request_id=x_request_id,
         )
     except Exception as exc:
         logger.error("Validation failed for pack_id=%s: %s", pack_id, exc)
@@ -618,6 +652,25 @@ async def _generate_pack_content(
             primary_key={"pack_id": uuid.UUID(pack_id)},
             updates={"status": "failed", "updated_at": datetime.now(timezone.utc)},
         )
+        validation_result = None
+
+    _total_duration_ms = round((time.monotonic() - generation_start) * 1000, 2)
+    _pack_status = validation_result.get("status", "") if validation_result else ""
+    _validation_status = validation_result.get("validation_status", "") if validation_result else ""
+    _gap_count = (validation_result.get("validation_details") or {}).get("rules_failed", 0) if validation_result else 0
+    logger.info(
+        "Evidence pack generation completed: pack_id=%s tenant_id=%s control_set=%s "
+        "duration_ms=%s validation_status=%s gap_count=%s",
+        pack_id, tenant_id, control_set, _total_duration_ms, _validation_status, _gap_count,
+        extra={
+            "pack_id": pack_id,
+            "tenant_id": tenant_id,
+            "validation_status": _validation_status,
+            "gap_count": _gap_count,
+            "x-trace-id": x_trace_id,
+            "x-request-id": x_request_id,
+        },
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -628,6 +681,8 @@ async def evidencePackGenerationService(
     *,
     pack_id: str,
     tenant_id: str,
+    x_trace_id: str,
+    x_request_id: str,
     control_set: str,
     time_start: datetime,
     time_end: datetime,
@@ -671,6 +726,8 @@ async def evidencePackGenerationService(
         _run_generation(
             pack_id=pack_id,
             tenant_id=tenant_id,
+            x_trace_id=x_trace_id,
+            x_request_id=x_request_id,
             control_set=control_set,
             time_start=time_start,
             time_end=time_end,

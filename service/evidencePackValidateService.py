@@ -55,6 +55,8 @@ class EvidencePackValidateService:
         self,
         pack_id: str,
         request_model: ValidateEvidencePackRequest | None = None,
+        x_trace_id: str = "",
+        x_request_id: str = "",
     ) -> dict:
         """Validate an existing evidence pack and return the endpoint response payload."""
         pack_row, pack_model = await self._load_pack(pack_id)
@@ -74,6 +76,8 @@ class EvidencePackValidateService:
                 storage=storage,
                 db=self._db,
                 strict_mode=strict_mode,
+                x_trace_id=x_trace_id,
+                x_request_id=x_request_id,
             )
         except Exception:
             await self._restore_pack_status(pack_model.pack_id, previous_status)
