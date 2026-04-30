@@ -64,7 +64,7 @@ token_validation_counter = meter.create_counter(
 # Evidence pack business metrics
 evidence_packs_exported_counter = meter.create_counter(
     "evidence.packs.exported.total",
-    description="Total evidence packs exported",
+    description="Number of evidence packs exported/downloaded.",
     unit="1",
 )
 
@@ -1003,7 +1003,7 @@ async def export_evidence_pack(
         )
 
     tenant_id = result.get("tenant_id", "")
-    evidence_packs_exported_counter.add(1, {"pack_id": pack_id, "tenant_id": tenant_id})
+    evidence_packs_exported_counter.add(1, {"tenant_id": tenant_id})
     _export_validation_status = result.get("validation_status", "")
     _export_gap_count = result.get("validation_details", {}).get("rules_failed", 0)
     logger.info(

@@ -27,12 +27,12 @@ logger = logging.getLogger(__name__)
 _meter = get_meter("evidence.generation")
 _generation_duration_histogram = _meter.create_histogram(
     "evidence.pack.generation.duration_ms",
-    description="End-to-end evidence pack generation and validation duration in milliseconds",
+    description="Time spent only on the evidence pack generation stage in milliseconds",
     unit="ms",
 )
 _packs_generated_counter = _meter.create_counter(
     "evidence.packs.generated.total",
-    description="Total evidence pack generation requests completed successfully",
+    description="Number of evidence packs successfully generated.",
     unit="1",
 )
 
@@ -262,7 +262,7 @@ async def _create_evidence_pack_row(
 async def _run_generation(
     pack_id: str,
     tenant_id: str,
-    x_trace_id:str,
+    x_trace_id: str,
     x_request_id: str,
     control_set: str,
     time_start: datetime,
@@ -320,7 +320,7 @@ async def _generate_pack_content(
     pack_id: str,
     control_set: str,
     tenant_id: str,
-    x_trace_id:str,
+    x_trace_id: str,
     x_request_id: str,
     time_start: datetime,
     time_end: datetime,
@@ -655,7 +655,6 @@ async def _generate_pack_content(
         validation_result = None
 
     _total_duration_ms = round((time.monotonic() - generation_start) * 1000, 2)
-    _pack_status = validation_result.get("status", "") if validation_result else ""
     _validation_status = validation_result.get("validation_status", "") if validation_result else ""
     _gap_count = (validation_result.get("validation_details") or {}).get("rules_failed", 0) if validation_result else 0
     logger.info(
@@ -681,8 +680,8 @@ async def evidencePackGenerationService(
     *,
     pack_id: str,
     tenant_id: str,
-    x_trace_id: str,
-    x_request_id: str,
+    x_trace_id: str = "",
+    x_request_id: str = "",
     control_set: str,
     time_start: datetime,
     time_end: datetime,

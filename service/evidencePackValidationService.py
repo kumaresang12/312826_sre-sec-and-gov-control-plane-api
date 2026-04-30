@@ -24,17 +24,17 @@ logger = logging.getLogger(__name__)
 _meter = get_meter("evidence.validation")
 _validation_duration_histogram = _meter.create_histogram(
     "evidence.pack.validation.duration_ms",
-    description="Evidence pack validation duration in milliseconds",
+    description="Time spent validating the generated pack against the control rules in milliseconds",
     unit="ms",
 )
 _packs_validated_counter = _meter.create_counter(
     "evidence.packs.validated.total",
-    description="Total evidence pack validation requests completed",
+    description="Number of evidence packs successfully validated.",
     unit="1",
 )
 _packs_incomplete_counter = _meter.create_counter(
     "evidence.packs.incomplete.total",
-    description="Total evidence packs resulting in incomplete validation status",
+    description="Number of evidence packs that were generated but have validation gaps and the pack is marked incomplete.",
     unit="1",
 )
 
@@ -1352,17 +1352,17 @@ async def evidencePackValidationService(
     _duration_ms = round((time.monotonic() - _validation_start) * 1000, 2)
     _validation_duration_histogram.record(
         _duration_ms,
-        {"tenant_id": pack.tenant_id, "control_set": pack.control_set, "validation_status": validation_status, "pack_id": pack_id},
+        {"tenant_id": pack.tenant_id, "control_set": pack.control_set, "validation_status": validation_status},
     )
     if validation_status in {"complete", "complete_with_warnings"}:
         _packs_validated_counter.add(
             1,
-            {"tenant_id": pack.tenant_id, "control_set": pack.control_set, "validation_status": validation_status, "pack_id": pack_id},
+            {"tenant_id": pack.tenant_id, "control_set": pack.control_set, "validation_status": validation_status},
         )
     if validation_status == "incomplete":
         _packs_incomplete_counter.add(
             1,
-            {"tenant_id": pack.tenant_id, "control_set": pack.control_set, "pack_id": pack_id},
+            {"tenant_id": pack.tenant_id, "control_set": pack.control_set},
         )
 
     # Persist
