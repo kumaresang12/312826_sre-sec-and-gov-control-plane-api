@@ -1,0 +1,242 @@
+"""Pydantic models for waiver API request and response payloads.
+
+Covers:
+  - CreateWaiverRequest    — POST /v1/waivers body
+  - WaiverScope            — reusable scope object
+  - WaiverResponse         — full waiver representation
+  - WaiverErrorResponse    — structured error envelope
+  - ApprovalChainEntry     — single approval record
+  - WaiverAuditTrailEntry  — immutable audit record
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta, timezone
+from enum import Enum
+from typing import Any, Dict, List, Optional
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
+
+
+# ---------------------------------------------------------------------------
+# Enums
+# ---------------------------------------------------------------------------
+
+class WaiverStatus(str, Enum):
+    """Waiver lifecycle statuses (mirrors DB CHECK constraint)."""
+    requested = "requested"
+    approved = "approved"
+    rejected = "rejected"
+    cancelled = "cancelled"
+    expired = "expired"
+
+
+class ResourceType(str, Enum):
+    """Allowed resource types for waiver scope."""
+    connector = "connector"
+    tool = "tool"
+    product = "product"
+    marketplace_asset = "marketplace_asset"
+    export = "export"
+    agent = "agent"
+    model = "model"
+
+
+class Classification(str, Enum):
+    """Data classification levels."""
+    public = "public"
+    confidential = "confidential"
+    restricted = "restricted"
+
+
+# ---------------------------------------------------------------------------
+# Reusable components
+# ---------------------------------------------------------------------------
+
+class WaiverScope(BaseModel):
+    """Scope of a waiver — what resource/action/region it applies to.
+
+    ``resource_type``, ``resource_id``, and ``action`` are always required.
+    ``classification`` and ``region`` are optional refinements.
+    No wildcards allowed in MVP.
+    """
+    resource_type: ResourceType = Field(
+        ...,
+        description="Type of resource the waiver applies to",
+    )
+    resource_id: str = Field(
+        ...,
+        min_length=1,
+        max_length=255,
+        description="Specific resource identifier. No wildcards allowed in MVP.",
+    )
+    action: str = Field(
+        ...,
+        min_length=1,
+        max_length=100,
+        description="The denied action being waived",
+    )
+    classification: Optional[Classification] = Field(
+        None,
+        description="Data classification level. Optional.",
+    )
+    region: Optional[str] = Field(
+        None,
+        max_length=50,
+        description="Region identifier. Optional.",
+    )
+
+    @field_validator("resource_id", "action")
+    @classmethod
+    def _no_wildcards(cls, v: str) -> str:
+        """MVP: no wildcard scopes."""
+        if "*" in v:
+            raise ValueError("Wildcard scopes ('*') are not permitted in MVP")
+        return v.strip()
+
+
+class ApprovalChainEntry(BaseModel):
+    """Single entry in the waiver approval chain."""
+    approver_id: str
+    approved_at: datetime
+    notes: Optional[str] = None
+    evidence_refs: Optional[List[str]] = None
+
+
+class WaiverAuditTrailEntry(BaseModel):
+    """Immutable audit record for a waiver lifecycle event."""
+    audit_id: str
+    action: str
+    actor_id: str
+    actor_role: Optional[str] = None
+    timestamp: datetime
+    details: Optional[Dict[str, Any]] = None
+
+
+# ---------------------------------------------------------------------------
+# Request schemas
+# ---------------------------------------------------------------------------
+
+class CreateWaiverRequest(BaseModel):
+    """POST /v1/waivers request body."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    scope: WaiverScope = Field(
+        ...,
+        description="Scope of the waiver — resource type, ID, action, and optional refinements",
+    )
+    justification: str = Field(
+        ...,
+        min_length=20,
+        max_length=5000,
+        description="Business justification for the waiver request (20-5000 chars)",
+    )
+    expires_at: datetime = Field(
+        ...,
+        description="When the waiver should expire (ISO 8601). Must be in the future and ≤ 90 days.",
+    )
+    evidence_refs: Optional[List[str]] = Field(
+        None,
+        max_length=20,
+        description="Links to external evidence (risk assessments, tickets, etc.)",
+    )
+    metadata: Optional[Dict[str, Any]] = Field(
+        None,
+        description="Free-form metadata (max 10 KB serialised)",
+    )
+
+    @field_validator("expires_at", mode="before")
+    @classmethod
+    def _coerce_z_suffix(cls, v: object) -> object:
+        """Accept ISO-8601 strings with a literal 'Z' suffix."""
+        if isinstance(v, str):
+            text = v.strip()
+            if text.endswith("Z"):
+                text = text[:-1] + "+00:00"
+            return datetime.fromisoformat(text)
+        return v
+
+    @model_validator(mode="after")
+    def _validate_expiration(self) -> "CreateWaiverRequest":
+        """Ensure expires_at is in the future and within 90 days."""
+        now = datetime.now(timezone.utc)
+        exp = self.expires_at
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        else:
+            exp = exp.astimezone(timezone.utc)
+
+        if exp <= now:
+            raise ValueError("Expiration date must be in the future")
+        max_expiry = now + timedelta(days=90)
+        if exp > max_expiry:
+            raise ValueError(
+                "Expiration date must be no more than 90 days from now"
+            )
+        return self
+
+    @field_validator("evidence_refs")
+    @classmethod
+    def _validate_evidence_refs(cls, v: Optional[List[str]]) -> Optional[List[str]]:
+        if v is not None:
+            for ref in v:
+                if len(ref) > 2048:
+                    raise ValueError("Each evidence_ref must be ≤ 2048 characters")
+        return v
+
+    @field_validator("metadata")
+    @classmethod
+    def _validate_metadata_size(cls, v: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        if v is not None:
+            serialised = json.dumps(v)
+            if len(serialised.encode("utf-8")) > 10240:
+                raise ValueError("metadata must be ≤ 10 KB when serialised as JSON")
+        return v
+
+
+# ---------------------------------------------------------------------------
+# Response schemas
+# ---------------------------------------------------------------------------
+
+class WaiverResponse(BaseModel):
+    """Full waiver representation returned from GET/POST endpoints."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    waiver_id: str
+    tenant_id: str
+    scope: WaiverScope
+    justification: str
+    status: WaiverStatus
+    requested_by: str
+    requested_at: datetime
+    expires_at: datetime
+    evidence_refs: Optional[List[str]] = None
+    approval_chain: List[ApprovalChainEntry] = Field(default_factory=list)
+    parent_waiver_id: Optional[str] = None
+    renewal_count: int = 0
+    metadata: Optional[Dict[str, Any]] = None
+    audit_trail: Optional[List[WaiverAuditTrailEntry]] = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class WaiverErrorDetail(BaseModel):
+    """Structured error detail inside the error envelope."""
+    code: str
+    message: str
+    details: Optional[List[Any]] = Field(default_factory=list)
+    trace_id: Optional[str] = None
+
+
+class WaiverErrorResponse(BaseModel):
+    """Standard error envelope for waiver endpoints."""
+    error: WaiverErrorDetail

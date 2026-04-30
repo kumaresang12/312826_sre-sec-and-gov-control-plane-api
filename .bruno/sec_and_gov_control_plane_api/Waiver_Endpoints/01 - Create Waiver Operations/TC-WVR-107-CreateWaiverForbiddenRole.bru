@@ -1,0 +1,77 @@
+meta {
+  name: TC-WVR-107-CreateWaiverForbiddenRole
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{waiver_endpoint_url}}
+  body: json
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{viewer_token}}
+}
+
+body:json {
+  {
+    "scope": {
+      "resource_type": "connector",
+      "resource_id": "conn-forbidden-test",
+      "action": "execute"
+    },
+    "justification": "This request should be rejected because the caller has a viewer role which lacks permission to create waivers.",
+    "expires_at": "2026-07-01T00:00:00Z"
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  bru.setEnvVar("generated_uuid", uuidv4());
+
+  // Get token for viewer_role_user (lacks waiver creation permission)
+  const axios = require('axios');
+  const tokenUrl = bru.getEnvVar("keycloak_token_url");
+  const clientId = bru.getEnvVar("client_id");
+  const clientSecret = bru.getEnvVar("client_secret");
+
+  const params = new URLSearchParams();
+  params.append('grant_type', 'password');
+  params.append('client_id', clientId);
+  params.append('client_secret', clientSecret);
+  params.append('username', 'viewer_role_user');
+  params.append('password', 'password');
+
+  try {
+    const response = await axios.post(tokenUrl, params.toString(), {
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
+    });
+    bru.setEnvVar("viewer_token", response.data.access_token);
+  } catch (error) {
+    console.error("Failed to get viewer token:", error.message);
+  }
+}
+
+tests {
+  expect(res.getStatus()).to.equal(403);
+  const body = res.getBody();
+  expect(body).to.have.property("error");
+  expect(body.error).to.equal("FORBIDDEN");
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

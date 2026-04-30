@@ -1,0 +1,58 @@
+meta {
+  name: TC-WVR-110-CreateWaiverDuplicateScope
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{waiver_endpoint_url}}
+  body: json
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+body:json {
+  {
+    "scope": {
+      "resource_type": "connector",
+      "resource_id": "conn-001",
+      "action": "deploy"
+    },
+    "justification": "This request should be rejected with 409 because an approved waiver with the same scope (connector/conn-001/deploy) already exists in the database.",
+    "expires_at": "2026-07-01T00:00:00Z"
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  expect(res.getStatus()).to.equal(409);
+  const body = res.getBody();
+  expect(body).to.have.property("error");
+  expect(body.error.code).to.equal("DUPLICATE_WAIVER");
+  expect(body.error.message).to.include("active waiver with the same scope already exists");
+  expect(body.error.details).to.be.an("array").that.is.not.empty;
+  expect(body.error.details[0]).to.have.property("existing_waiver_id");
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
