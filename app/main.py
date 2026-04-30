@@ -1145,7 +1145,7 @@ async def validate_evidence_pack(
     tenant_id = extract_realm_from_issuer(token_payload.get("iss", ""))
     service = EvidencePackValidateService(adapter)
     try:
-        return await service.validate(pack_id, validation_request)
+        return await service.validate(pack_id, validation_request, x_trace_id=x_trace_id, x_request_id=x_request_id)
     except EvidencePackValidationNotFoundError as exc:
         logger.warning("Evidence pack not found for validation: pack_id=%s: %s", pack_id, exc,
             extra={
