@@ -90,9 +90,17 @@ class TestEmitWaiverRequested:
     def test_should_not_raise_on_publish_failure(self):
         from service.waiverAuditService import emit_waiver_requested
         with patch("service.waiverAuditService._safe_publish", side_effect=Exception("boom")):
-            # _safe_publish catches internally, but even if it re-raises, emit should handle it
-            # In practice _safe_publish never re-raises; this tests the outer layer
-            pass  # The function itself wraps in _safe_publish which is defensive
+            event = emit_waiver_requested(
+                waiver_id="waiver-uuid",
+                scope={"resource_type": "connector", "resource_id": "sfdc"},
+                justification="test justification for the waiver",
+                expires_at="2025-05-01T00:00:00+00:00",
+                tenant_id="t-123",
+                trace_id="trace-1",
+            )
+            assert event["event_type"] == "waiver.requested"
+            assert event["payload"]["status"] == "requested"
+            assert event["payload"]["waiver_id"] == "waiver-uuid"
 
 
 class TestSafePublish:

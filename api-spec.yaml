@@ -48,6 +48,9 @@ tags:
       validation, search, and export. Supports SOC2 baseline controls for MVP.
   - name: Health
     description: Service health endpoints
+  - name: Waivers
+    description: Waiver lifecycle management — request, approve, reject, cancel, and renew
+      time-limited policy exceptions for resources.
 
 paths:
   /v1/policies/decide:
@@ -1822,6 +1825,197 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/waivers:
+    post:
+      tags:
+        - Waivers
+      summary: Create waiver request
+      description: |
+        Submits a new waiver request for a specific resource/action combination.
+        The waiver starts in `requested` status and must be approved by an authorized
+        approver before it takes effect.
+
+        **Business Rules:**
+        - `expires_at` must be in the future and no more than 90 days from now
+        - Duplicate active waivers (same tenant + scope + non-terminal status) are rejected with 409
+        - Wildcard scopes (`*`) are not permitted in MVP
+        - `justification` must be 20–5000 characters
+        - `metadata` must be ≤ 10 KB when serialised as JSON
+        - `evidence_refs` limited to 20 entries, each ≤ 2048 characters
+
+        **Required Roles:** tenant-admin, tenant-developer (enforced by OPA)
+      operationId: createWaiver
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID for correlating requests across services
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWaiverRequest'
+            examples:
+              connectorWaiver:
+                summary: Waiver for a connector deployment
+                value:
+                  scope:
+                    resource_type: "connector"
+                    resource_id: "sfdc-connector-v2"
+                    action: "deploy"
+                  justification: "Required for Q4 deployment — risk accepted by security team per JIRA-1234"
+                  expires_at: "2026-07-01T00:00:00Z"
+                  evidence_refs:
+                    - "https://jira.example.com/JIRA-1234"
+                  metadata:
+                    requested_by_team: "platform-engineering"
+              toolWaiverWithClassification:
+                summary: Waiver for a tool with classification
+                value:
+                  scope:
+                    resource_type: "tool"
+                    resource_id: "code-scanner-v3"
+                    action: "execute"
+                    classification: "confidential"
+                    region: "eu-west-1"
+                  justification: "Temporary access needed for compliance audit preparation in EU region"
+                  expires_at: "2026-06-15T23:59:59Z"
+      responses:
+        '201':
+          description: Waiver request created successfully
+          headers:
+            x-trace-id:
+              description: Echo of the request trace ID
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              description: Echo of the request ID
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaiverResponse'
+              example:
+                waiver_id: "49ce6f5b-2b98-4466-add7-82fcb2d5d8c3"
+                tenant_id: "tenant_a"
+                scope:
+                  resource_type: "connector"
+                  resource_id: "sfdc-connector-v2"
+                  action: "deploy"
+                  classification: null
+                  region: null
+                justification: "Required for Q4 deployment — risk accepted by security team per JIRA-1234"
+                status: "requested"
+                requested_by: "02be6e62-3db6-4f88-ae2b-e0035067daae"
+                requested_at: "2026-04-30T12:08:35.682009Z"
+                expires_at: "2026-07-01T00:00:00Z"
+                evidence_refs:
+                  - "https://jira.example.com/JIRA-1234"
+                approval_chain: []
+                parent_waiver_id: null
+                renewal_count: 0
+                metadata:
+                  requested_by_team: "platform-engineering"
+                audit_trail: null
+                created_at: "2026-04-30T12:08:35.682009Z"
+                updated_at: "2026-04-30T12:08:35.682009Z"
+        '400':
+          description: Bad request — validation failed (invalid scope, expiration, metadata size, etc.)
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidExpiration:
+                  summary: Expiration date too far in the future
+                  value:
+                    error: "BAD_REQUEST"
+                    message: "Expiration date must be no more than 90 days from now"
+                    timestamp: 1768905388315571000
+                wildcardScope:
+                  summary: Wildcard not allowed
+                  value:
+                    error: "BAD_REQUEST"
+                    message: "Wildcard scopes ('*') are not permitted in MVP"
+                    timestamp: 1768905388315571000
+        '401':
+          description: Unauthorized — missing or invalid JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "UNAUTHORIZED"
+                message: "Invalid token"
+                timestamp: 1768905388315571000
+        '403':
+          description: Forbidden — role not permitted to create waivers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "FORBIDDEN"
+                message: "Access denied by authorization policy"
+                timestamp: 1768905388315571000
+        '409':
+          description: Conflict — an active waiver already exists for this scope
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "CONFLICT"
+                message: "An active waiver already exists for this scope"
+                timestamp: 1768905388315571000
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "INTERNAL_SERVER_ERROR"
+                message: "An unexpected server error occurred"
+                timestamp: 1768905388315571000
+
 components:
   securitySchemes:
     BearerAuth:
@@ -3293,6 +3487,217 @@ components:
           type: string
           description: Presigned S3 URL to download the evidence pack archive
           example: "https://local-riai-secgov-audit-files.s3.amazonaws.com/evidence-pack-6b1670b3-a755-4fa6-8fcd-e7e9822222e4.zip"
+
+    # ── Waiver Schemas ──────────────────────────────────────────────────────
+
+    WaiverStatus:
+      type: string
+      enum: [requested, approved, rejected, cancelled, expired]
+      description: Waiver lifecycle status
+      example: "requested"
+
+    ResourceType:
+      type: string
+      enum: [connector, tool, product, marketplace_asset, export, agent, model]
+      description: Type of resource a waiver applies to
+      example: "connector"
+
+    Classification:
+      type: string
+      enum: [public, confidential, restricted]
+      description: Data classification level
+      example: "confidential"
+
+    WaiverScope:
+      type: object
+      required:
+        - resource_type
+        - resource_id
+        - action
+      properties:
+        resource_type:
+          $ref: '#/components/schemas/ResourceType'
+        resource_id:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Specific resource identifier. No wildcards allowed in MVP.
+          example: "sfdc-connector-v2"
+        action:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: The denied action being waived
+          example: "deploy"
+        classification:
+          $ref: '#/components/schemas/Classification'
+        region:
+          type: string
+          maxLength: 50
+          description: Region identifier (optional refinement)
+          example: "eu-west-1"
+
+    ApprovalChainEntry:
+      type: object
+      required:
+        - approver_id
+        - approved_at
+      properties:
+        approver_id:
+          type: string
+          description: UUID of the approver
+          example: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+        approved_at:
+          type: string
+          format: date-time
+          description: ISO 8601 timestamp of approval
+          example: "2026-05-02T10:30:00Z"
+        notes:
+          type: string
+          description: Optional approver notes
+        evidence_refs:
+          type: array
+          items:
+            type: string
+          description: Optional evidence references from the approver
+
+    CreateWaiverRequest:
+      type: object
+      required:
+        - scope
+        - justification
+        - expires_at
+      additionalProperties: false
+      properties:
+        scope:
+          $ref: '#/components/schemas/WaiverScope'
+        justification:
+          type: string
+          minLength: 20
+          maxLength: 5000
+          description: Business justification for the waiver request (20–5000 chars)
+          example: "Required for Q4 deployment — risk accepted by security team per JIRA-1234"
+        expires_at:
+          type: string
+          format: date-time
+          description: When the waiver should expire (ISO 8601). Must be in the future and ≤ 90 days.
+          example: "2026-07-01T00:00:00Z"
+        evidence_refs:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 2048
+          description: Links to external evidence (risk assessments, tickets, etc.)
+          example:
+            - "https://jira.example.com/JIRA-1234"
+        metadata:
+          type: object
+          additionalProperties: true
+          description: Free-form metadata (max 10 KB serialised)
+          example:
+            requested_by_team: "platform-engineering"
+
+    WaiverResponse:
+      type: object
+      required:
+        - waiver_id
+        - tenant_id
+        - scope
+        - justification
+        - status
+        - requested_by
+        - requested_at
+        - expires_at
+        - created_at
+        - updated_at
+      properties:
+        waiver_id:
+          type: string
+          format: uuid
+          description: Unique waiver identifier
+          example: "49ce6f5b-2b98-4466-add7-82fcb2d5d8c3"
+        tenant_id:
+          type: string
+          description: Tenant owning this waiver
+          example: "tenant_a"
+        scope:
+          $ref: '#/components/schemas/WaiverScope'
+        justification:
+          type: string
+          description: Business justification
+        status:
+          $ref: '#/components/schemas/WaiverStatus'
+        requested_by:
+          type: string
+          format: uuid
+          description: UUID of the user who requested the waiver
+          example: "02be6e62-3db6-4f88-ae2b-e0035067daae"
+        requested_at:
+          type: string
+          format: date-time
+          description: When the waiver was requested
+          example: "2026-04-30T12:08:35.682009Z"
+        expires_at:
+          type: string
+          format: date-time
+          description: When the waiver expires
+          example: "2026-07-01T00:00:00Z"
+        evidence_refs:
+          type: array
+          items:
+            type: string
+          description: External evidence references
+        approval_chain:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApprovalChainEntry'
+          description: Ordered list of approvals
+        parent_waiver_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: ID of the parent waiver (for renewals)
+        renewal_count:
+          type: integer
+          minimum: 0
+          description: Number of times this waiver has been renewed
+          example: 0
+        metadata:
+          type: object
+          additionalProperties: true
+          nullable: true
+          description: Free-form metadata
+        audit_trail:
+          type: array
+          nullable: true
+          items:
+            type: object
+            properties:
+              audit_id:
+                type: string
+              action:
+                type: string
+              actor_id:
+                type: string
+              actor_role:
+                type: string
+              timestamp:
+                type: string
+                format: date-time
+              details:
+                type: object
+          description: Immutable audit trail entries
+        created_at:
+          type: string
+          format: date-time
+          description: Record creation timestamp
+          example: "2026-04-30T12:08:35.682009Z"
+        updated_at:
+          type: string
+          format: date-time
+          description: Record last update timestamp
+          example: "2026-04-30T12:08:35.682009Z"
 
   examples:
     JWTTokenExample:

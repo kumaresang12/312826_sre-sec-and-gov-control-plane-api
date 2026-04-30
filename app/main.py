@@ -1202,7 +1202,7 @@ async def get_evidence_pack(
 # ---------------------------------------------------------------------------
 
 
-@app.post("/v1/waivers", status_code=201)
+@app.post("/v1/waivers", status_code=201, response_model=WaiverResponseSchema)
 async def create_waiver_endpoint(
     request_body: CreateWaiverRequestSchema,
     request: Request,
@@ -1252,72 +1252,17 @@ async def create_waiver_endpoint(
         )
         return result
     except WaiverForbiddenError as exc:
-        return JSONResponse(
-            status_code=403,
-            content={
-                "error": {
-                    "code": exc.code,
-                    "message": exc.message,
-                    "details": [],
-                    "trace_id": x_trace_id,
-                }
-            },
-            headers={"x-trace-id": x_trace_id},
-        )
+        raise HTTPException(status_code=403, detail=exc.message)
     except WaiverDuplicateError as exc:
-        return JSONResponse(
-            status_code=409,
-            content={
-                "error": {
-                    "code": exc.code,
-                    "message": exc.message,
-                    "details": [{"existing_waiver_id": exc.existing_waiver_id}],
-                    "trace_id": x_trace_id,
-                }
-            },
-            headers={"x-trace-id": x_trace_id},
-        )
+        raise HTTPException(status_code=409, detail=exc.message)
     except (WaiverInvalidScopeError, WaiverInvalidExpirationError) as exc:
-        return JSONResponse(
-            status_code=400,
-            content={
-                "error": {
-                    "code": exc.code,
-                    "message": exc.message,
-                    "details": [],
-                    "trace_id": x_trace_id,
-                }
-            },
-            headers={"x-trace-id": x_trace_id},
-        )
+        raise HTTPException(status_code=400, detail=exc.message)
     except WaiverServiceError as exc:
         logger.error("WaiverServiceError: %s", exc)
-        return JSONResponse(
-            status_code=500,
-            content={
-                "error": {
-                    "code": exc.code,
-                    "message": exc.message,
-                    "details": [],
-                    "trace_id": x_trace_id,
-                }
-            },
-            headers={"x-trace-id": x_trace_id},
-        )
+        raise HTTPException(status_code=500, detail=exc.message)
     except Exception as exc:
         logger.error("Unexpected error creating waiver: %s", exc)
-        return JSONResponse(
-            status_code=500,
-            content={
-                "error": {
-                    "code": "INTERNAL_ERROR",
-                    "message": "An unexpected server error occurred",
-                    "details": [],
-                    "trace_id": x_trace_id,
-                }
-            },
-            headers={"x-trace-id": x_trace_id},
-        )
+        raise HTTPException(status_code=500, detail="An unexpected server error occurred")
 
 
 @app.on_event("shutdown")

@@ -97,9 +97,12 @@ class WaiverScope(BaseModel):
     @classmethod
     def _no_wildcards(cls, v: str) -> str:
         """MVP: no wildcard scopes."""
+        v = v.strip()
+        if not v:
+            raise ValueError("Value must not be blank")
         if "*" in v:
             raise ValueError("Wildcard scopes ('*') are not permitted in MVP")
-        return v.strip()
+        return v
 
 
 class ApprovalChainEntry(BaseModel):

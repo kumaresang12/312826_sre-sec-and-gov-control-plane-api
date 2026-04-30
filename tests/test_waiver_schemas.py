@@ -7,7 +7,7 @@ Covers:
   - WaiverResponse serialisation
   - WaiverErrorResponse structure
 """
-import json
+
 import pytest
 from datetime import datetime, timedelta, timezone
 from pydantic import ValidationError

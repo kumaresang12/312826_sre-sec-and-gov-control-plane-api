@@ -163,5 +163,8 @@ def emit_waiver_requested(
         trace_id=trace_id,
         request_id=request_id,
     )
-    _safe_publish(event, context="waiver.requested")
+    try:
+        _safe_publish(event, context="waiver.requested")
+    except Exception as exc:
+        logger.warning("Unexpected error in emit_waiver_requested: %s", exc)
     return event

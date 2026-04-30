@@ -158,6 +158,8 @@ async def create_waiver(
     # Normalise expires_at to UTC ISO string
     if expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=timezone.utc)
+    else:
+        expires_at = expires_at.astimezone(timezone.utc)
     expires_at_iso = expires_at.isoformat()
 
     import json as _json

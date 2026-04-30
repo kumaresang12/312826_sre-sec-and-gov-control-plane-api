@@ -10,32 +10,33 @@ Covers:
 """
 import sys
 import pytest
-import uuid
+
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
-# Mock the heavy database adapter chain that uses Python 3.10+ syntax
-# before any imports of waiverService pull it in transitively.
-_mock_adapter_module = MagicMock()
-sys.modules.setdefault("data.databaseAdapter", _mock_adapter_module)
-sys.modules.setdefault("data.databases.postgres.postgresAdapter", MagicMock())
-# Provide the AdapterError that databaseService references
-_mock_adapter_module.AdapterError = type("AdapterError", (Exception,), {})
-_mock_adapter_module.DatabaseAdapter = MagicMock()
+@pytest.fixture(autouse=True)
+def _mock_waiver_service_dependencies(monkeypatch):
+    """Mock heavy dependencies that use Python 3.10+ syntax, scoped per-test."""
+    mock_adapter_module = MagicMock()
+    mock_adapter_module.AdapterError = type("AdapterError", (Exception,), {})
+    mock_adapter_module.DatabaseAdapter = MagicMock()
+    monkeypatch.setitem(sys.modules, "data.databaseAdapter", mock_adapter_module)
+    monkeypatch.setitem(sys.modules, "data.databases.postgres.postgresAdapter", MagicMock())
 
-# Also mock databaseService itself — it uses Python 3.10 syntax too
-_DatabaseServiceError = type("DatabaseServiceError", (Exception,), {})
-_mock_db_svc = MagicMock()
-_mock_db_svc.DatabaseService = MagicMock
-_mock_db_svc.DatabaseServiceError = _DatabaseServiceError
-sys.modules["service.databaseService"] = _mock_db_svc
+    database_service_error = type("DatabaseServiceError", (Exception,), {})
+    mock_db_svc = MagicMock()
+    mock_db_svc.DatabaseService = MagicMock
+    mock_db_svc.DatabaseServiceError = database_service_error
+    monkeypatch.setitem(sys.modules, "service.databaseService", mock_db_svc)
 
-# Mock app.config so get_config() returns expected structure
-_mock_config = MagicMock()
-_mock_config.get_config = lambda: {
-    "postgres": {"tables": {"waivers": "waivers", "evidence_packs": "evidence_packs"}}
-}
-sys.modules.setdefault("app.config", _mock_config)
+    mock_config = MagicMock()
+    mock_config.get_config = lambda: {
+        "postgres": {"tables": {"waivers": "waivers", "evidence_packs": "evidence_packs"}}
+    }
+    monkeypatch.setitem(sys.modules, "app.config", mock_config)
+
+    # Ensure waiverService is re-imported fresh against patched modules
+    monkeypatch.delitem(sys.modules, "service.waiverService", raising=False)
 
 
 def _make_token(roles=None, sub="user-uuid-abc", username="admin-user",
