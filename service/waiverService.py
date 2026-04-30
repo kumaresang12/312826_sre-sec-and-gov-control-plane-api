@@ -86,13 +86,15 @@ async def check_duplicate_waiver(
     tenant_id: str,
     scope: Dict[str, Any],
 ) -> None:
-    """Check if an active (approved) waiver with the same scope exists.
+    """Check if a waiver with the same scope in a non-terminal status exists.
 
+    Non-terminal statuses: requested, approved.
     Raises WaiverDuplicateError if a match is found.
     """
+    # Non-terminal statuses — waivers that are still active or pending
+    non_terminal_statuses = ["requested", "approved"]
     filters = [
         {"field": "tenant_id", "value": tenant_id},
-        {"field": "status", "value": "approved"},
         {"field": "scope_resource_type", "value": scope["resource_type"]},
         {"field": "scope_resource_id", "value": scope["resource_id"]},
         {"field": "scope_action", "value": scope["action"]},
@@ -104,14 +106,17 @@ async def check_duplicate_waiver(
         filters.append({"field": "scope_region", "value": scope["region"]})
 
     try:
-        existing = await db.find(table=WAIVERS_TABLE, filters=filters, limit=1)
+        existing = await db.find(table=WAIVERS_TABLE, filters=filters, limit=10)
     except DatabaseServiceError:
         logger.warning("Failed to check for duplicate waivers — proceeding with creation")
         return
 
     if existing:
-        existing_id = str(existing[0].get("id", existing[0].get("waiver_id", "unknown")))
-        raise WaiverDuplicateError(existing_id)
+        # Filter to non-terminal statuses in application layer
+        active = [r for r in existing if r.get("status") in non_terminal_statuses]
+        if active:
+            existing_id = str(active[0].get("id", active[0].get("waiver_id", "unknown")))
+            raise WaiverDuplicateError(existing_id)
 
 
 async def create_waiver(
@@ -162,10 +167,10 @@ async def create_waiver(
         expires_at = expires_at.astimezone(timezone.utc)
     expires_at_iso = expires_at.isoformat()
 
-    import json as _json
-
-    # Calculate max_duration_days from now to expires_at
-    max_duration_days = max((expires_at - now).days + 1, 1)
+    # Calculate max_duration_days as ceiling of actual duration
+    import math
+    duration_seconds = (expires_at - now).total_seconds()
+    max_duration_days = max(math.ceil(duration_seconds / 86400), 1)
 
     row = {
         "waiver_id": uuid.UUID(waiver_id),
@@ -181,7 +186,7 @@ async def create_waiver(
         "requested_at": now,
         "expires_at": expires_at,
         "max_duration_days": max_duration_days,
-        "evidence_refs": _json.dumps(evidence_refs or []),
+        "evidence_refs": evidence_refs or [],
         "parent_waiver_id": None,
         "renewal_count": 0,
         "created_at": now,

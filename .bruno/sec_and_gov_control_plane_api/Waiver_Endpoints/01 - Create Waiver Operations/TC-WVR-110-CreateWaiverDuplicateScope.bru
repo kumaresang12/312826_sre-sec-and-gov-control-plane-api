@@ -46,10 +46,10 @@ tests {
   expect(res.getStatus()).to.equal(409);
   const body = res.getBody();
   expect(body).to.have.property("error");
-  expect(body.error.code).to.equal("DUPLICATE_WAIVER");
-  expect(body.error.message).to.include("active waiver with the same scope already exists");
-  expect(body.error.details).to.be.an("array").that.is.not.empty;
-  expect(body.error.details[0]).to.have.property("existing_waiver_id");
+  expect(body.error).to.equal("CONFLICT");
+  expect(body).to.have.property("message");
+  expect(body.message).to.include("active waiver");
+  expect(body).to.have.property("timestamp");
 }
 
 settings {

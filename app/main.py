@@ -122,13 +122,14 @@ async def custom_http_exception_handler(request: Request, exc: HTTPException):
         headers["x-request-id"] = x_request_id
     
     # For error responses that should follow the ErrorResponse schema
-    if exc.status_code in [400, 401, 403, 404, 422, 500]:
+    if exc.status_code in [400, 401, 403, 404, 409, 422, 500]:
         # Map status codes to error types
         error_type_map = {
             400: "BAD_REQUEST",
             401: "UNAUTHORIZED",
             403: "FORBIDDEN",
             404: "NOT_FOUND",
+            409: "CONFLICT",
             422: "VALIDATION_ERROR",
             500: "INTERNAL_SERVER_ERROR"
         }
@@ -1208,7 +1209,7 @@ async def create_waiver_endpoint(
     request: Request,
     response: Response,
     x_trace_id: str = Header(..., alias="x-trace-id"),
-    x_request_id: str = Header(None, alias="x-request-id"),
+    x_request_id: str = Header(..., alias="x-request-id"),
     token_payload: dict = Depends(verify_token),
     adapter=Depends(get_adapter),
 ):
@@ -1221,8 +1222,7 @@ async def create_waiver_endpoint(
     """
     logger.info("POST /v1/waivers - x-trace-id: %s", x_trace_id)
     response.headers["x-trace-id"] = x_trace_id
-    if x_request_id:
-        response.headers["x-request-id"] = x_request_id
+    response.headers["x-request-id"] = x_request_id
 
     # Authorize via Decision API
     # await authorize_request(
@@ -1259,6 +1259,8 @@ async def create_waiver_endpoint(
         raise HTTPException(status_code=400, detail=exc.message)
     except WaiverServiceError as exc:
         logger.error("WaiverServiceError: %s", exc)
+        if getattr(exc, "code", None) == "UNAUTHORIZED":
+            raise HTTPException(status_code=401, detail=exc.message)
         raise HTTPException(status_code=500, detail=exc.message)
     except Exception as exc:
         logger.error("Unexpected error creating waiver: %s", exc)

@@ -16,7 +16,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 @pytest.fixture(autouse=True)
 def _mock_waiver_service_dependencies(monkeypatch):
-    """Mock heavy dependencies that use Python 3.10+ syntax, scoped per-test."""
+    """Mock DB/config dependencies to avoid real imports and import-time side effects, scoped per-test."""
     mock_adapter_module = MagicMock()
     mock_adapter_module.AdapterError = type("AdapterError", (Exception,), {})
     mock_adapter_module.DatabaseAdapter = MagicMock()
@@ -80,7 +80,7 @@ class TestCheckDuplicateWaiver:
     async def test_should_raise_when_duplicate_exists(self):
         from service.waiverService import check_duplicate_waiver, WaiverDuplicateError
         mock_db = AsyncMock()
-        mock_db.find = AsyncMock(return_value=[{"id": "existing-uuid-123"}])
+        mock_db.find = AsyncMock(return_value=[{"id": "existing-uuid-123", "status": "requested"}])
         with pytest.raises(WaiverDuplicateError, match="existing-uuid-123"):
             await check_duplicate_waiver(mock_db, "tenant-123", _valid_scope())
 
@@ -132,7 +132,7 @@ class TestCreateWaiver:
     async def test_should_reject_duplicate_waiver(self):
         from service.waiverService import create_waiver, WaiverDuplicateError
         mock_db = AsyncMock()
-        mock_db.find = AsyncMock(return_value=[{"id": "dup-uuid"}])
+        mock_db.find = AsyncMock(return_value=[{"id": "dup-uuid", "status": "approved"}])
         token = _make_token()
         expires = datetime.now(timezone.utc) + timedelta(days=30)
 
