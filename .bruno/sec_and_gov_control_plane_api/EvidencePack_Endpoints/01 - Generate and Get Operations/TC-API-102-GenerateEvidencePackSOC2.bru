@@ -21,7 +21,7 @@ auth:bearer {
 
 body:json {
   {
-    "control_set": "test-incomplete",
+    "control_set": "SOC2",
     "time_window": {
       "start": "2026-04-01 00:00:00.000000+00",
       "end": "2026-04-13 23:59:59.999999+00"
@@ -42,13 +42,11 @@ script:pre-request {
       return v.toString(16);
     });
   }
-  
   bru.setEnvVar("generated_uuid", uuidv4());
 }
 
 tests {
   const body = res.getBody();
-  
   expect(res.getStatus()).to.equal(202);
   expect(body).to.have.property("pack_id");
   expect(body).to.have.property("status");
