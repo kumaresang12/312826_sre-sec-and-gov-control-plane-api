@@ -1,0 +1,55 @@
+meta {
+  name: TC-WVR-308-SearchWaiversPagination
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{waiver_endpoint_url}}:search
+  body: json
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+body:json {
+  {
+    "filters": {},
+    "pagination": {
+      "page": 2,
+      "page_size": 5
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  expect(res.getStatus()).to.equal(200);
+  const body = res.getBody();
+  expect(body.pagination).to.have.property("page");
+  expect(body.pagination).to.have.property("page_size");
+  expect(body.pagination.page).to.equal(2);
+  expect(body.pagination.page_size).to.equal(5);
+  expect(body.waivers).to.be.an("array");
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
