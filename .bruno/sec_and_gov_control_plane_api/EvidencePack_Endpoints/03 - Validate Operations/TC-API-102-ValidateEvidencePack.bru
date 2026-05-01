@@ -45,15 +45,20 @@ script:pre-request {
 
 tests {
   const body = res.getBody();
+
   expect(res.getStatus()).to.equal(200);
+
   // Validate top-level status
   expect(body.new_validation_status).to.equal("complete");
+
   // Validate validation_details object
   expect(body.validation_details).to.be.an("object");
+
   expect(body.validation_details.rules_evaluated).to.equal(5);
   expect(body.validation_details.rules_passed).to.equal(5);
   expect(body.validation_details.rules_warning).to.equal(0);
   expect(body.validation_details.rules_failed).to.equal(0);
+
   // Validate findings array
   expect(body.validation_details.findings).to.be.an("array");
   expect(body.validation_details.findings.length).to.equal(0);

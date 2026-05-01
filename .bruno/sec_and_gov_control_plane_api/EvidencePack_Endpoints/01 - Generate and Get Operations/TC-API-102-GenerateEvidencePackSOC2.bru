@@ -42,11 +42,13 @@ script:pre-request {
       return v.toString(16);
     });
   }
+
   bru.setEnvVar("generated_uuid", uuidv4());
 }
 
 tests {
   const body = res.getBody();
+
   expect(res.getStatus()).to.equal(202);
   expect(body).to.have.property("pack_id");
   expect(body).to.have.property("status");
