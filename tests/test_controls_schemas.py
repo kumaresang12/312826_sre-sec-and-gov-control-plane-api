@@ -23,6 +23,7 @@ from schemas.controls import (
     ListControlsParams,
     Pagination,
     RequiredAuditEventEvidence,
+    RequiredEvidence,
     RequiredPolicyEvidence,
     RequiredEvidence
 )

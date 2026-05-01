@@ -19,6 +19,10 @@ from data.storage.s3 import S3StorageAdapter
 from service.policyManagerService import PolicyManagerService, PolicyManagerServiceError
 from utils.csv_converter import json_to_csv
 from service.databaseService import DatabaseService, DatabaseServiceError
+from service.evidencePackAuditService import (
+    emit_generated,
+    emit_generating,
+)
 from service.evidencePackValidationService import EvidencePack, evidencePackValidationService
 from config.otel_config import get_meter
 
@@ -274,6 +278,9 @@ async def _run_generation(
     policy_manager: PolicyManagerService | None = None,
     max_events_per_control: int | None = None,
     include_raw_events: bool = True,
+    actor_context: dict | None = None,
+    trace_id: str | None = None,
+    request_id: str | None = None,
 ) -> None:
     """
     Fire-and-forget background task coordinating evidence collection and validation.
@@ -294,6 +301,9 @@ async def _run_generation(
             policy_manager=policy_manager,
             max_events_per_control=max_events_per_control,
             include_raw_events=include_raw_events,
+            actor_context=actor_context,
+            trace_id=trace_id,
+            request_id=request_id,
         )
     except Exception as exc:
         _total_duration_ms = round((time.monotonic() - generation_start) * 1000, 2)
@@ -320,16 +330,19 @@ async def _generate_pack_content(
     pack_id: str,
     control_set: str,
     tenant_id: str,
-    x_trace_id: str,
-    x_request_id: str,
     time_start: datetime,
     time_end: datetime,
     db: DatabaseService,
     storage: S3StorageAdapter,
     generation_start: float,
+    x_trace_id: str = "",
+    x_request_id: str = "",
     policy_manager: PolicyManagerService | None = None,
     max_events_per_control: int | None = None,
     include_raw_events: bool = True,
+    actor_context: dict | None = None,
+    trace_id: str | None = None,
+    request_id: str | None = None,
 ) -> None:
     """
     Core generation logic:
@@ -601,6 +614,21 @@ async def _generate_pack_content(
         pack_id, generation_duration_ms, total_audit_events,
     )
 
+    # Emit "generated" audit event — fire-and-forget; failures are swallowed
+    try:
+        emit_generated(
+            pack_id=pack_id,
+            token_payload=actor_context,
+            tenant_id=tenant_id,
+            trace_id=trace_id,
+            request_id=request_id,
+        )
+    except Exception as audit_exc:
+        logger.warning(
+            "Failed to emit 'generated' audit event for pack %s: %s",
+            pack_id, audit_exc,
+        )
+
     # 5. Validate ------------------------------------------------------------
     pack_rows = await db.find(
         table="evidence_packs",
@@ -692,11 +720,20 @@ async def evidencePackGenerationService(
     policy_manager: PolicyManagerService | None = None,
     max_events_per_control: int | None = None,
     include_raw_events: bool = True,
+    actor_context: dict | None = None,
+    trace_id: str | None = None,
+    request_id: str | None = None,
+    audit_parameters: dict | None = None,
 ) -> dict[str, Any]:
     """
     Persist a new evidence pack (status='generating') and kick off background
     collection, S3 upload, and validation via asyncio.create_task.
     Returns an in_progress response immediately.
+
+    Audit:
+        Emits ``evidence.pack.generating`` (with the caller-supplied
+        parameters) before returning, and schedules the background task which
+        will emit ``evidence.pack.generated`` on success.
     """
     if not hasattr(storage, "zipUploadStreaming") or not hasattr(storage, "listFilesInZip"):
         raise TypeError(
@@ -720,6 +757,22 @@ async def evidencePackGenerationService(
         pack_id, tenant_id, control_set,
     )
 
+    # Emit "generating" audit event -------------------------------------
+    try:
+        emit_generating(
+            pack_id=pack_id,
+            parameters=audit_parameters,
+            token_payload=actor_context,
+            tenant_id=tenant_id,
+            trace_id=trace_id,
+            request_id=request_id,
+        )
+    except Exception as audit_exc:
+        logger.warning(
+            "Failed to emit 'generating' audit event for pack %s: %s",
+            pack_id, audit_exc,
+        )
+
     # Kick off background generation ------------------------------------
     asyncio.create_task(
         _run_generation(
@@ -737,6 +790,9 @@ async def evidencePackGenerationService(
             policy_manager=policy_manager,
             max_events_per_control=max_events_per_control,
             include_raw_events=include_raw_events,
+            actor_context=actor_context,
+            trace_id=trace_id,
+            request_id=request_id,
         )
     )
 
