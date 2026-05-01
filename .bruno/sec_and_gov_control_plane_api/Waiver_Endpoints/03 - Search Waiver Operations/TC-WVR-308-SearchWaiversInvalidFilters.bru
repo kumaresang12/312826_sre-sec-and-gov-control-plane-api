@@ -1,0 +1,49 @@
+meta {
+  name: TC-WVR-308-SearchWaiversInvalidFilters
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{waiver_endpoint_url}}:search
+  body: json
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+body:json {
+  {
+    "filters": {
+      "unknown_field": "somevalue"
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  expect(res.getStatus()).to.be.oneOf([400, 422]);
+  const body = res.getBody();
+  expect(body).to.have.property("error");
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

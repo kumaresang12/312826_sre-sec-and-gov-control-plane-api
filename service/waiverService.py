@@ -64,6 +64,66 @@ class WaiverInvalidExpirationError(WaiverServiceError):
         super().__init__(message, code="INVALID_EXPIRATION")
 
 
+class WaiverNotFoundError(WaiverServiceError):
+    """No waiver found for the given ID and tenant."""
+
+    def __init__(self, waiver_id: str):
+        self.waiver_id = waiver_id
+        super().__init__(
+            f"Waiver not found: waiver_id={waiver_id}",
+            code="WAIVER_NOT_FOUND",
+        )
+
+
+def _row_to_response(row: dict) -> dict:
+    """Convert a raw DB row dict into a WaiverResponse-compatible dict.
+
+    Reconstructs the nested ``scope`` object from the flat DB columns and
+    normalises all datetime/UUID values to strings for JSON serialisation.
+    """
+    scope: dict = {
+        "resource_type": row.get("scope_resource_type"),
+        "resource_id": row.get("scope_resource_id"),
+        "action": row.get("scope_action"),
+    }
+    if row.get("scope_classification"):
+        scope["classification"] = row["scope_classification"]
+    if row.get("scope_region"):
+        scope["region"] = row["scope_region"]
+
+    def _str(v: object) -> str | None:
+        return str(v) if v is not None else None
+
+    def _iso(v: object) -> str | None:
+        if v is None:
+            return None
+        if hasattr(v, "isoformat"):
+            return v.isoformat()
+        return str(v)
+
+    evidence_refs = row.get("evidence_refs") or []
+    if not isinstance(evidence_refs, list):
+        evidence_refs = list(evidence_refs)
+
+    return {
+        "waiver_id": _str(row.get("waiver_id")),
+        "tenant_id": row.get("tenant_id"),
+        "scope": scope,
+        "justification": row.get("justification"),
+        "status": row.get("status"),
+        "requested_by": _str(row.get("requested_by")),
+        "requested_at": _iso(row.get("requested_at")),
+        "expires_at": _iso(row.get("expires_at")),
+        "evidence_refs": evidence_refs,
+        "approval_chain": [],
+        "parent_waiver_id": _str(row.get("parent_waiver_id")),
+        "renewal_count": row.get("renewal_count", 0),
+        "metadata": row.get("metadata"),
+        "created_at": _iso(row.get("created_at")),
+        "updated_at": _iso(row.get("updated_at")),
+    }
+
+
 def _extract_tenant_id(token_payload: Dict[str, Any]) -> str:
     """Extract tenant_id from JWT issuer claim."""
     issuer = token_payload.get("iss", "")
