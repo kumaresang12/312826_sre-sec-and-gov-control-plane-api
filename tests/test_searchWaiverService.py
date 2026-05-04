@@ -72,7 +72,7 @@ class TestSearchWaiversEndpoint:
                     "filters": {},
                     "pagination": {"page": 1, "page_size": 25}
                 },
-                headers={"x-trace-id": "test-trace-id"},
+                headers={"x-trace-id": "test-trace-id", "x-request-id": "test-request-id"},
             )
         finally:
             app.dependency_overrides.pop(verify_token, None)
@@ -120,7 +120,7 @@ class TestSearchWaiversEndpoint:
                     "filters": {"status": ["requested", "approved"]},
                     "pagination": {"page": 1, "page_size": 10}
                 },
-                headers={"x-trace-id": "test-trace-id"},
+                headers={"x-trace-id": "test-trace-id", "x-request-id": "test-request-id"},
             )
         finally:
             app.dependency_overrides.pop(verify_token, None)
@@ -160,7 +160,7 @@ class TestSearchWaiversEndpoint:
                     "sort": {"field": "created_at", "order": "desc"},
                     "pagination": {"page": 1, "page_size": 25}
                 },
-                headers={"x-trace-id": "test-trace-id"},
+                headers={"x-trace-id": "test-trace-id", "x-request-id": "test-request-id"},
             )
         finally:
             app.dependency_overrides.pop(verify_token, None)
@@ -191,7 +191,7 @@ class TestSearchWaiversEndpoint:
                     "filters": {"resource_type": "tool"},
                     "pagination": {"page": 1, "page_size": 25}
                 },
-                headers={"x-trace-id": "test-trace-id"},
+                headers={"x-trace-id": "test-trace-id", "x-request-id": "test-request-id"},
             )
         finally:
             app.dependency_overrides.pop(verify_token, None)
@@ -235,7 +235,7 @@ class TestSearchWaiversEndpoint:
                     },
                     "pagination": {"page": 1, "page_size": 25}
                 },
-                headers={"x-trace-id": "test-trace-id"},
+                headers={"x-trace-id": "test-trace-id", "x-request-id": "test-request-id"},
             )
         finally:
             app.dependency_overrides.pop(verify_token, None)

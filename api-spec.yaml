@@ -2197,6 +2197,7 @@ paths:
                       action: "execute"
                       classification: "restricted"
                       region: "us-west-2"
+                    justification: "Required for Salesforce integration in production until connector policy is updated."
                     status: "approved"
                     requested_by: "user-uuid-abc"
                     requested_at: "2026-04-15T10:30:00Z"

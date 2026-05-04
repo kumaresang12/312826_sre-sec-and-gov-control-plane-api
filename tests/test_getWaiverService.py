@@ -7,6 +7,9 @@ from datetime import datetime, timezone
 from unittest.mock import AsyncMock
 from fastapi.testclient import TestClient
 from app.main import app, get_adapter, verify_token
+from service.getWaiverService import get_waiver_by_id
+from service.waiverService import WaiverServiceError
+from service.databaseService import DatabaseServiceError
 
 
 @pytest.fixture
@@ -69,7 +72,7 @@ class TestGetWaiverEndpoint:
             client = TestClient(app)
             response = client.get(
                 f"/v1/waivers/{waiver_id}",
-                headers={"x-trace-id": "test-trace-id"},
+                headers={"x-trace-id": "test-trace-id", "x-request-id": "test-request-id"},
             )
         finally:
             app.dependency_overrides.pop(verify_token, None)
@@ -96,10 +99,100 @@ class TestGetWaiverEndpoint:
             client = TestClient(app)
             response = client.get(
                 f"/v1/waivers/{waiver_id}",
-                headers={"x-trace-id": "test-trace-id"},
+                headers={"x-trace-id": "test-trace-id", "x-request-id": "test-request-id"},
             )
         finally:
             app.dependency_overrides.pop(verify_token, None)
             app.dependency_overrides.pop(get_adapter, None)
 
         assert response.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Direct service-level tests — cover branches not exercised via HTTP layer
+# ---------------------------------------------------------------------------
+
+
+class TestGetWaiverByIdServiceUnit:
+    """Unit tests for get_waiver_by_id service function (direct call, no HTTP layer)."""
+
+    @pytest.fixture
+    def token_payload(self):
+        return {
+            "iss": "http://localhost:8080/realms/tenant-123",
+            "sub": "user-uuid-abc",
+            "preferred_username": "admin-user",
+        }
+
+    @pytest.mark.asyncio
+    async def test_raises_invalid_input_when_waiver_id_is_none(self, token_payload):
+        """Line 54 — waiver_id is None should raise WaiverServiceError INVALID_INPUT."""
+        db = AsyncMock()
+        with pytest.raises(WaiverServiceError) as exc_info:
+            await get_waiver_by_id(db, token_payload, waiver_id=None)
+        assert exc_info.value.code == "INVALID_INPUT"
+
+    @pytest.mark.asyncio
+    async def test_raises_invalid_input_when_waiver_id_is_empty_string(self, token_payload):
+        """Line 54 — empty waiver_id should raise WaiverServiceError INVALID_INPUT."""
+        db = AsyncMock()
+        with pytest.raises(WaiverServiceError) as exc_info:
+            await get_waiver_by_id(db, token_payload, waiver_id="")
+        assert exc_info.value.code == "INVALID_INPUT"
+
+    @pytest.mark.asyncio
+    async def test_raises_invalid_waiver_id_when_not_uuid_format(self, token_payload):
+        """Lines 59-60 — non-UUID string should raise WaiverServiceError INVALID_WAIVER_ID."""
+        db = AsyncMock()
+        with pytest.raises(WaiverServiceError) as exc_info:
+            await get_waiver_by_id(db, token_payload, waiver_id="not-a-uuid")
+        assert exc_info.value.code == "INVALID_WAIVER_ID"
+
+    @pytest.mark.asyncio
+    async def test_raises_internal_error_on_database_service_error(self, token_payload):
+        """Lines 68-70 — DatabaseServiceError during db.find should raise WaiverServiceError INTERNAL_ERROR."""
+        db = AsyncMock()
+        db.find = AsyncMock(side_effect=DatabaseServiceError("DB connection failed"))
+        with pytest.raises(WaiverServiceError) as exc_info:
+            await get_waiver_by_id(db, token_payload, waiver_id="550e8400-e29b-41d4-a716-446655440000")
+        assert exc_info.value.code == "INTERNAL_ERROR"
+
+    @pytest.mark.asyncio
+    async def test_returns_response_with_audit_trail_when_requested(self, token_payload):
+        """Lines 82-92 — include_audit_trail=True should attach audit_trail to response."""
+        waiver_row = _mock_waiver_row()
+        audit_rows = [{"event": "created", "timestamp": "2026-04-30T12:00:00Z"}]
+
+        db = AsyncMock()
+        db.find = AsyncMock(side_effect=[
+            [waiver_row],   # first call: main waiver lookup
+            audit_rows,     # second call: audit trail lookup
+        ])
+
+        result = await get_waiver_by_id(
+            db, token_payload,
+            waiver_id="550e8400-e29b-41d4-a716-446655440000",
+            include_audit_trail=True,
+        )
+
+        assert "audit_trail" in result
+        assert result["audit_trail"] == audit_rows
+
+    @pytest.mark.asyncio
+    async def test_audit_trail_is_empty_list_on_database_service_error(self, token_payload):
+        """Lines 93-97 — DatabaseServiceError during audit trail fetch must not fail the request."""
+        waiver_row = _mock_waiver_row()
+
+        db = AsyncMock()
+        db.find = AsyncMock(side_effect=[
+            [waiver_row],                            # main waiver lookup succeeds
+            DatabaseServiceError("audit DB error"),  # audit trail lookup fails
+        ])
+
+        result = await get_waiver_by_id(
+            db, token_payload,
+            waiver_id="550e8400-e29b-41d4-a716-446655440000",
+            include_audit_trail=True,
+        )
+
+        assert result["audit_trail"] == []

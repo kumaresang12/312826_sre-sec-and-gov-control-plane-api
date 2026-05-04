@@ -1274,12 +1274,14 @@ async def search_waivers_endpoint(
     request: Request,
     response: Response,
     x_trace_id: str = Header(..., alias="x-trace-id"),
+    x_request_id: str = Header(..., alias="x-request-id"),
     token_payload: dict = Depends(verify_token),
     adapter=Depends(get_adapter),
 ):
     """Search waivers within caller's tenant. Returns paginated results."""
-    logger.info("POST /v1/waivers:search - x-trace-id: %s", x_trace_id)
+    logger.info("POST /v1/waivers:search - x-trace-id: %s, x-request-id: %s", x_trace_id, x_request_id)
     response.headers["x-trace-id"] = x_trace_id
+    response.headers["x-request-id"] = x_request_id
 
     filters_dict = request_body.filters.model_dump(exclude_none=True)
     if "status" in filters_dict and filters_dict["status"]:
@@ -1326,13 +1328,15 @@ async def get_waiver_endpoint(
     request: Request,
     response: Response,
     x_trace_id: str = Header(..., alias="x-trace-id"),
+    x_request_id: str = Header(..., alias="x-request-id"),
     include_audit_trail: bool = Query(default=False, description="Include the full immutable audit trail in the response"),
     token_payload: dict = Depends(verify_token),
     adapter=Depends(get_adapter),
 ):
     """Get waiver by ID. Enforces tenant isolation."""
-    logger.info("GET /v1/waivers/%s include_audit_trail=%s - x-trace-id: %s", waiver_id, include_audit_trail, x_trace_id)
+    logger.info("GET /v1/waivers/%s include_audit_trail=%s - x-trace-id: %s, x-request-id: %s", waiver_id, include_audit_trail, x_trace_id, x_request_id)
     response.headers["x-trace-id"] = x_trace_id
+    response.headers["x-request-id"] = x_request_id
 
     try:
         from service.getWaiverService import get_waiver_by_id
