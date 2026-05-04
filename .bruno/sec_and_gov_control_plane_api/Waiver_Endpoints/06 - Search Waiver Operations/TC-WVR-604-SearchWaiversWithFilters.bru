@@ -1,7 +1,7 @@
 meta {
-  name: TC-WVR-302-SearchWaiversBasic
+  name: TC-WVR-604-SearchWaiversWithFilters
   type: http
-  seq: 2
+  seq: 4
 }
 
 post {
@@ -20,10 +20,17 @@ auth:bearer {
 
 body:json {
   {
-    "filters": {},
+    "filters": {
+      "status": ["requested", "approved"],
+      "resource_type": "connector"
+    },
+    "sort": {
+      "field": "created_at",
+      "order": "desc"
+    },
     "pagination": {
       "page": 1,
-      "page_size": 25
+      "page_size": 10
     }
   }
 }
@@ -43,19 +50,12 @@ tests {
   const body = res.getBody();
   expect(res.getStatus()).to.equal(200);
   expect(body.waivers).to.be.an("array");
-  expect(body.pagination).to.be.an("object");
   expect(body.pagination.page).to.equal(1);
-  expect(body.pagination.page_size).to.equal(25);
-  expect(body.pagination.total_count).to.be.a("number");
-  expect(body.pagination.total_pages).to.be.a("number");
+  expect(body.pagination.page_size).to.equal(10);
   
   body.waivers.forEach((waiver) => {
-    expect(waiver.waiver_id).to.be.a("string");
-    expect(waiver.tenant_id).to.be.a("string");
-    expect(waiver.scope).to.be.an("object");
-    expect(waiver.status).to.be.a("string");
-    expect(waiver.requested_at).to.be.a("string");
-    expect(waiver.expires_at).to.be.a("string");
+    expect(["requested", "approved"]).to.include(waiver.status);
+    expect(waiver.scope.resource_type).to.equal("connector");
   });
 }
 

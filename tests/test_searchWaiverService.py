@@ -87,6 +87,20 @@ class TestSearchWaiversEndpoint:
         assert body["pagination"]["total_count"] >= 0
         assert body["pagination"]["total_pages"] >= 0
 
+        # Verify tenant scoping is applied
+        count_call_filters = mock_adapter.count.call_args[1]["filters"]
+        find_call_filters = mock_adapter.find.call_args[1]["filters"]
+        assert {"field": "tenant_id", "value": "tenant-123"} in count_call_filters
+        assert {"field": "tenant_id", "value": "tenant-123"} in find_call_filters
+
+        # Verify pagination parameters
+        assert mock_adapter.find.call_args[1]["limit"] == 25
+        assert mock_adapter.find.call_args[1]["offset"] == 0
+
+        # Verify default sort
+        assert mock_adapter.find.call_args[1]["order_by"] == "created_at"
+        assert mock_adapter.find.call_args[1]["order_dir"] == "desc"
+
     @pytest.mark.asyncio
     async def test_should_filter_by_status(self, mock_adapter, mock_token_payload):
         """Should filter waivers by status."""
@@ -173,3 +187,79 @@ class TestSearchWaiversEndpoint:
         body = response.json()
         assert body["waivers"] == []
         assert body["pagination"]["total_count"] == 0
+
+        # Verify resource_type filter is applied
+        find_call_filters = mock_adapter.find.call_args[1]["filters"]
+        resource_filter = next(
+            (f for f in find_call_filters if f.get("field") == "scope_resource_type"),
+            None
+        )
+        assert resource_filter is not None
+        assert resource_filter["value"] == "tool"
+
+    @pytest.mark.asyncio
+    async def test_should_filter_by_date_ranges(self, mock_adapter, mock_token_payload):
+        """Should filter waivers by date ranges using correct lt/gt operators."""
+        mock_adapter.find = AsyncMock(return_value=[_mock_waiver_row()])
+        mock_adapter.count = AsyncMock(return_value=1)
+
+        async def _override_adapter():
+            return mock_adapter
+
+        app.dependency_overrides[verify_token] = lambda: mock_token_payload
+        app.dependency_overrides[get_adapter] = _override_adapter
+        try:
+            client = TestClient(app)
+            response = client.post(
+                "/v1/waivers:search",
+                json={
+                    "filters": {
+                        "expires_after": "2026-05-01T00:00:00Z",
+                        "expires_before": "2026-12-31T23:59:59Z",
+                        "created_after": "2026-04-01T00:00:00Z",
+                        "created_before": "2026-04-30T23:59:59Z"
+                    },
+                    "pagination": {"page": 1, "page_size": 25}
+                },
+                headers={"x-trace-id": "test-trace-id"},
+            )
+        finally:
+            app.dependency_overrides.pop(verify_token, None)
+            app.dependency_overrides.pop(get_adapter, None)
+
+        assert response.status_code == 200
+
+        # Verify date filters use correct "operator" key and "lt"/"gt" values
+        find_call_filters = mock_adapter.find.call_args[1]["filters"]
+
+        expires_after_filter = next(
+            (f for f in find_call_filters 
+             if f.get("field") == "expires_at" and f.get("operator") == "gt"),
+            None
+        )
+        assert expires_after_filter is not None
+        assert expires_after_filter["value"] == "2026-05-01T00:00:00Z"
+
+        expires_before_filter = next(
+            (f for f in find_call_filters 
+             if f.get("field") == "expires_at" and f.get("operator") == "lt"),
+            None
+        )
+        assert expires_before_filter is not None
+        assert expires_before_filter["value"] == "2026-12-31T23:59:59Z"
+
+        created_after_filter = next(
+            (f for f in find_call_filters 
+             if f.get("field") == "created_at" and f.get("operator") == "gt"),
+            None
+        )
+        assert created_after_filter is not None
+        assert created_after_filter["value"] == "2026-04-01T00:00:00Z"
+
+        created_before_filter = next(
+            (f for f in find_call_filters 
+             if f.get("field") == "created_at" and f.get("operator") == "lt"),
+            None
+        )
+        assert created_before_filter is not None
+        assert created_before_filter["value"] == "2026-04-30T23:59:59Z"

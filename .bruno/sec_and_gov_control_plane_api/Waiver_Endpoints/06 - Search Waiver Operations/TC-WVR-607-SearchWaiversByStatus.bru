@@ -1,7 +1,7 @@
 meta {
-  name: TC-WVR-303-SearchWaiversDateRange
+  name: TC-WVR-607-SearchWaiversByStatus
   type: http
-  seq: 3
+  seq: 7
 }
 
 post {
@@ -21,10 +21,12 @@ auth:bearer {
 body:json {
   {
     "filters": {
-      "created_after": "2024-01-01T00:00:00Z",
-      "created_before": "2024-12-31T23:59:59Z"
+      "status": ["rejected"]
     },
-    "pagination": { "page": 1, "page_size": 50 }
+    "pagination": {
+      "page": 1,
+      "page_size": 20
+    }
   }
 }
 
@@ -43,14 +45,9 @@ tests {
   expect(res.getStatus()).to.equal(200);
   const body = res.getBody();
   expect(body.waivers).to.be.an("array");
-  const from = new Date("2024-01-01T00:00:00Z");
-  const to = new Date("2024-12-31T23:59:59Z");
   body.waivers.forEach((w) => {
-    if (w.created_at) {
-      const d = new Date(w.created_at);
-      expect(d >= from).to.equal(true);
-      expect(d <= to).to.equal(true);
-    }
+    expect(w).to.have.property("status");
+    expect(w.status).to.equal("rejected");
   });
 }
 

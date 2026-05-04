@@ -2043,6 +2043,16 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: include_audit_trail
+          in: query
+          required: false
+          description: |
+            When true, includes the full audit trail of status transitions and
+            approvals/rejections for the waiver. Defaults to false.
+          schema:
+            type: boolean
+            default: false
+          example: true
       responses:
         '200':
           description: Waiver retrieved successfully

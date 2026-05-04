@@ -59,7 +59,7 @@ async def search_waivers(
     db_filters: List[Dict[str, Any]] = [{"field": "tenant_id", "value": tenant_id}]
 
     if filters.get("status"):
-        db_filters.append({"field": "status", "value": filters["status"], "op": "in"})
+        db_filters.append({"field": "status", "value": filters["status"], "operator": "in"})
     if filters.get("resource_type"):
         db_filters.append({"field": "scope_resource_type", "value": filters["resource_type"]})
     if filters.get("resource_id"):
@@ -73,13 +73,13 @@ async def search_waivers(
     if filters.get("requested_by"):
         db_filters.append({"field": "requested_by", "value": filters["requested_by"]})
     if filters.get("expires_before"):
-        db_filters.append({"field": "expires_at", "value": filters["expires_before"], "op": "<"})
+        db_filters.append({"field": "expires_at", "value": filters["expires_before"].isoformat().replace('+00:00', 'Z'), "operator": "lt"})
     if filters.get("expires_after"):
-        db_filters.append({"field": "expires_at", "value": filters["expires_after"], "op": ">"})
+        db_filters.append({"field": "expires_at", "value": filters["expires_after"].isoformat().replace('+00:00', 'Z'), "operator": "gt"})
     if filters.get("created_after"):
-        db_filters.append({"field": "created_at", "value": filters["created_after"], "op": ">"})
+        db_filters.append({"field": "created_at", "value": filters["created_after"].isoformat().replace('+00:00', 'Z'), "operator": "gt"})
     if filters.get("created_before"):
-        db_filters.append({"field": "created_at", "value": filters["created_before"], "op": "<"})
+        db_filters.append({"field": "created_at", "value": filters["created_before"].isoformat().replace('+00:00', 'Z'), "operator": "lt"})
 
     # Pagination defaults
     page = pagination.get("page", 1) if pagination else 1

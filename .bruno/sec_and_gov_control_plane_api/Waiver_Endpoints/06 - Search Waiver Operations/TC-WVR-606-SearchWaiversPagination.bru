@@ -1,7 +1,7 @@
 meta {
-  name: TC-WVR-304-SearchWaiversWithFilters
+  name: TC-WVR-606-SearchWaiversPagination
   type: http
-  seq: 4
+  seq: 6
 }
 
 post {
@@ -20,17 +20,10 @@ auth:bearer {
 
 body:json {
   {
-    "filters": {
-      "status": ["requested", "approved"],
-      "resource_type": "connector"
-    },
-    "sort": {
-      "field": "created_at",
-      "order": "desc"
-    },
+    "filters": {},
     "pagination": {
-      "page": 1,
-      "page_size": 10
+      "page": 2,
+      "page_size": 5
     }
   }
 }
@@ -47,16 +40,13 @@ script:pre-request {
 }
 
 tests {
-  const body = res.getBody();
   expect(res.getStatus()).to.equal(200);
+  const body = res.getBody();
+  expect(body.pagination).to.have.property("page");
+  expect(body.pagination).to.have.property("page_size");
+  expect(body.pagination.page).to.equal(2);
+  expect(body.pagination.page_size).to.equal(5);
   expect(body.waivers).to.be.an("array");
-  expect(body.pagination.page).to.equal(1);
-  expect(body.pagination.page_size).to.equal(10);
-  
-  body.waivers.forEach((waiver) => {
-    expect(["requested", "approved"]).to.include(waiver.status);
-    expect(waiver.scope.resource_type).to.equal("connector");
-  });
 }
 
 settings {

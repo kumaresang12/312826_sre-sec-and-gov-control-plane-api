@@ -56,7 +56,6 @@ class TestGetWaiverEndpoint:
     @pytest.mark.asyncio
     async def test_should_return_waiver_when_found(self, mock_adapter, mock_token_payload):
         """Should return 200 and waiver details when waiver exists."""
-        from service.getWaiverService import get_waiver_by_id  # noqa: F401
 
         waiver_id = "550e8400-e29b-41d4-a716-446655440000"
         mock_adapter.find = AsyncMock(return_value=[_mock_waiver_row()])
