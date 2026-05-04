@@ -130,6 +130,16 @@ class TestSearchWaiversEndpoint:
         body = response.json()
         assert "waivers" in body
 
+        # Verify status filter uses correct operator key and IN operator
+        find_call_filters = mock_adapter.find.call_args[1]["filters"]
+        status_filter = next(
+            (f for f in find_call_filters if f.get("field") == "status"),
+            None
+        )
+        assert status_filter is not None
+        assert status_filter["operator"] == "in"
+        assert status_filter["value"] == ["requested", "approved"]
+
     @pytest.mark.asyncio
     async def test_should_sort_results(self, mock_adapter, mock_token_payload):
         """Should sort results by specified field and order."""
@@ -157,6 +167,10 @@ class TestSearchWaiversEndpoint:
             app.dependency_overrides.pop(get_adapter, None)
 
         assert response.status_code == 200
+
+        # Verify sort parameters are passed correctly
+        assert mock_adapter.find.call_args[1]["order_by"] == "created_at"
+        assert mock_adapter.find.call_args[1]["order_dir"] == "desc"
 
     @pytest.mark.asyncio
     async def test_should_return_empty_list_when_no_matches(self, mock_adapter, mock_token_payload):

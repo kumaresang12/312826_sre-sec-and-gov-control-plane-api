@@ -12,6 +12,7 @@ post {
 
 headers {
   x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_request_id}}
 }
 
 auth:bearer {
@@ -34,6 +35,7 @@ script:pre-request {
     });
   }
   bru.setEnvVar("generated_uuid", uuidv4());
+  bru.setEnvVar("generated_request_id", uuidv4());
 }
 
 tests {

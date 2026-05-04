@@ -2043,6 +2043,13 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
         - name: include_audit_trail
           in: query
           required: false
@@ -2103,22 +2110,71 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/SearchWaiversRequest'
-            example:
-              filters:
-                status: ["requested", "approved"]
-                resource_type: "connector"
-              sort:
-                field: "created_at"
-                order: "desc"
-              pagination:
-                page: 1
-                page_size: 25
+            examples:
+              activeConnectorWaivers:
+                summary: Find active waivers for connectors
+                value:
+                  filters:
+                    status:
+                      - "approved"
+                    resource_type: "connector"
+                  sort:
+                    field: "expires_at"
+                    order: "asc"
+                  pagination:
+                    page: 1
+                    page_size: 25
+              expiringWaivers:
+                summary: Find waivers expiring soon
+                value:
+                  filters:
+                    status:
+                      - "approved"
+                    expires_before: "2026-06-15T00:00:00Z"
+                  sort:
+                    field: "expires_at"
+                    order: "asc"
+                  pagination:
+                    page: 1
+                    page_size: 50
+              myPendingWaivers:
+                summary: Find my pending waiver requests
+                value:
+                  filters:
+                    status:
+                      - "requested"
+                    requested_by: "user-uuid-abc"
+                  sort:
+                    field: "created_at"
+                    order: "desc"
+                  pagination:
+                    page: 1
+                    page_size: 25
+              basicSearch:
+                summary: Basic search with status and resource type
+                value:
+                  filters:
+                    status: ["requested", "approved"]
+                    resource_type: "connector"
+                  sort:
+                    field: "created_at"
+                    order: "desc"
+                  pagination:
+                    page: 1
+                    page_size: 25
       responses:
         '200':
           description: Search results returned successfully
@@ -2131,6 +2187,31 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SearchWaiversResponse'
+              example:
+                waivers:
+                  - waiver_id: "550e8400-e29b-41d4-a716-446655440000"
+                    tenant_id: "tenant-123"
+                    scope:
+                      resource_type: "connector"
+                      resource_id: "sfdc-connector-v2"
+                      action: "execute"
+                      classification: "restricted"
+                      region: "us-west-2"
+                    status: "approved"
+                    requested_by: "user-uuid-abc"
+                    requested_at: "2026-04-15T10:30:00Z"
+                    expires_at: "2026-07-01T00:00:00Z"
+                    approval_chain:
+                      - approver_id: "sec-admin-uuid-xyz"
+                        approved_at: "2026-04-16T14:00:00Z"
+                    renewal_count: 0
+                    created_at: "2026-04-15T10:30:00Z"
+                    updated_at: "2026-04-16T14:00:00Z"
+                pagination:
+                  page: 1
+                  page_size: 25
+                  total_count: 42
+                  total_pages: 2
         '400':
           description: Invalid search request
           content:
