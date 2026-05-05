@@ -113,10 +113,20 @@ class ApprovalChainEntry(BaseModel):
     evidence_refs: Optional[List[str]] = None
 
 
+class WaiverAuditAction(str, Enum):
+    """Allowed lifecycle action values for a waiver audit trail entry."""
+    created = "created"
+    approved = "approved"
+    rejected = "rejected"
+    cancelled = "cancelled"
+    expired = "expired"
+    renewed = "renewed"
+
+
 class WaiverAuditTrailEntry(BaseModel):
     """Immutable audit record for a waiver lifecycle event."""
     audit_id: str
-    action: str
+    action: WaiverAuditAction
     actor_id: str
     actor_role: Optional[str] = None
     timestamp: datetime
@@ -246,6 +256,35 @@ class WaiverErrorResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Summary schema (search results — no justification, no audit_trail)
+# ---------------------------------------------------------------------------
+
+class WaiverSummary(BaseModel):
+    """Waiver representation returned from POST /v1/waivers:search.
+
+    Excludes ``justification`` (full text) and ``audit_trail`` per the API
+    contract. Use GET /v1/waivers/{waiver_id} for the complete record.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    waiver_id: str
+    tenant_id: str
+    scope: WaiverScope
+    status: WaiverStatus
+    requested_by: str
+    requested_at: datetime
+    expires_at: datetime
+    evidence_refs: Optional[List[str]] = None
+    approval_chain: List[ApprovalChainEntry] = Field(default_factory=list)
+    parent_waiver_id: Optional[str] = None
+    renewal_count: int = 0
+    metadata: Optional[Dict[str, Any]] = None
+    created_at: datetime
+    updated_at: datetime
+
+
+# ---------------------------------------------------------------------------
 # Search schemas
 # ---------------------------------------------------------------------------
 
@@ -274,10 +313,12 @@ class WaiverSearchFilters(BaseModel):
     classification: Optional[Classification] = None
     region: Optional[str] = Field(None, max_length=50)
     requested_by: Optional[str] = None
+    approved_by: Optional[str] = None
     expires_before: Optional[datetime] = None
     expires_after: Optional[datetime] = None
     created_after: Optional[datetime] = None
     created_before: Optional[datetime] = None
+    parent_waiver_id: Optional[str] = None
 
     @field_validator("expires_before", "expires_after", "created_after", "created_before", mode="before")
     @classmethod
@@ -325,6 +366,11 @@ class WaiverPagination(BaseModel):
 
 
 class SearchWaiversResponse(BaseModel):
-    """Response for waiver search."""
-    waivers: List[WaiverResponse]
+    """Response for waiver search.
+
+    Search results use ``WaiverSummary`` — ``justification`` and
+    ``audit_trail`` are intentionally excluded per the API contract.
+    Use GET /v1/waivers/{waiver_id} for complete details.
+    """
+    waivers: List[WaiverSummary]
     pagination: WaiverPagination

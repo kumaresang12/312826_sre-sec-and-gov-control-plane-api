@@ -124,6 +124,19 @@ def _row_to_response(row: dict) -> dict:
     }
 
 
+def _row_to_summary(row: dict) -> dict:
+    """Convert a raw DB row to a WaiverSummary-compatible dict.
+
+    Identical to _row_to_response but omits ``justification`` and
+    ``audit_trail``, enforcing the API contract that search results do not
+    expose full justification text.  Use get_waiver_by_id for the complete
+    record.
+    """
+    result = _row_to_response(row)
+    result.pop("justification", None)
+    return result
+
+
 def _extract_tenant_id(token_payload: Dict[str, Any]) -> str:
     """Extract tenant_id from JWT issuer claim."""
     issuer = token_payload.get("iss", "")

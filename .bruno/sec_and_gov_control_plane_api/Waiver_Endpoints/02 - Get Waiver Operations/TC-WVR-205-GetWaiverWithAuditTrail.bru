@@ -1,0 +1,72 @@
+meta {
+  name: TC-WVR-205-GetWaiverWithAuditTrail
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{waiver_endpoint_url}}/{{waiver_id}}?include_audit_trail=true
+  body: none
+  auth: bearer
+}
+
+params:query {
+  include_audit_trail: true
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_request_id}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+vars:pre-request {
+  waiver_id: 296613ed-26ac-4ed8-a7a4-a1cf214c6c37
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  bru.setEnvVar("generated_uuid", uuidv4());
+  bru.setEnvVar("generated_request_id", uuidv4());
+}
+
+tests {
+  const body = res.getBody();
+
+  expect(res.getStatus()).to.equal(200);
+
+  // Core waiver fields
+  expect(body).to.have.property("waiver_id");
+  expect(body).to.have.property("tenant_id");
+  expect(body).to.have.property("scope");
+  expect(body).to.have.property("status");
+
+  // Audit trail must be present and be an array when include_audit_trail=true
+  expect(body).to.have.property("audit_trail");
+  expect(body.audit_trail).to.be.an("array");
+
+  // Validate structure of each audit trail entry
+  body.audit_trail.forEach(function(entry) {
+    expect(entry).to.have.property("audit_id");
+    expect(entry).to.have.property("action");
+    expect(entry).to.have.property("actor_id");
+    expect(entry).to.have.property("actor_role");
+    expect(entry).to.have.property("timestamp");
+    expect(["created", "approved", "rejected", "cancelled", "expired", "renewed"])
+      .to.include(entry.action);
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

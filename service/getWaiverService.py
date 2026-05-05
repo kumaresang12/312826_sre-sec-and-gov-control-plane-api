@@ -23,6 +23,41 @@ from service.waiverService import (
 logger = logging.getLogger(__name__)
 
 
+def _row_to_audit_entry(row: dict) -> dict:
+    """Map a raw audit_events DB row to the WaiverAuditTrailEntry shape.
+
+    The audit_events table (populated by the audit-consumer-to-audit-events
+    Kafka consumer) stores the unified audit envelope. Column mapping:
+      event_id     → audit_id
+      action       → action
+      actor_id     → actor_id
+      actor_roles  → actor_role  (first role from the JSONB array)
+      timestamp    → timestamp
+      payload      → details
+    """
+    def _str(v: object) -> str | None:
+        return str(v) if v is not None else None
+
+    def _iso(v: object) -> str | None:
+        if v is None:
+            return None
+        if hasattr(v, "isoformat"):
+            return v.isoformat()
+        return str(v)
+
+    actor_roles = row.get("actor_roles") or []
+    actor_role = actor_roles[0] if isinstance(actor_roles, list) and actor_roles else None
+
+    return {
+        "audit_id": _str(row.get("event_id")),
+        "action": row.get("action"),
+        "actor_id": _str(row.get("actor_id")),
+        "actor_role": actor_role,
+        "timestamp": _iso(row.get("timestamp")),
+        "details": row.get("payload"),
+    }
+
+
 async def get_waiver_by_id(
     db: DatabaseService,
     token_payload: Dict[str, Any],
@@ -36,7 +71,8 @@ async def get_waiver_by_id(
         token_payload: Decoded JWT payload — used to derive tenant_id.
         waiver_id: UUID string of the waiver to retrieve (required).
         include_audit_trail: When True, attaches the full immutable audit trail
-            from evidence_audit_trail. Default: False.
+            from audit_events (populated via the secgov.audit.events Kafka pipeline).
+            Default: False.
 
     Returns:
         Dict matching the WaiverResponse schema, optionally with audit_trail.
@@ -77,20 +113,22 @@ async def get_waiver_by_id(
 
     response = _row_to_response(results[0])
 
-    # Optionally attach the immutable audit trail
+    # Optionally attach the immutable audit trail from the unified audit_events table.
+    # audit_events is populated by the audit-consumer-to-audit-events Kafka consumer
+    # which reads from the secgov.audit.events topic that waiverAuditService publishes to.
     if include_audit_trail:
         try:
             audit_filters = [
-                {"field": "entity_type", "value": "waiver"},
-                {"field": "entity_id", "value": waiver_uuid},
+                {"field": "resource_type", "value": "waiver"},
+                {"field": "resource_id", "value": str(waiver_uuid)},
             ]
             audit_rows = await db.find(
-                table="evidence_audit_trail",
+                table="audit_events",
                 filters=audit_filters,
                 order_by="timestamp",
                 order_dir="ASC",
             )
-            response["audit_trail"] = audit_rows
+            response["audit_trail"] = [_row_to_audit_entry(r) for r in audit_rows]
         except DatabaseServiceError as exc:
             # Audit trail retrieval failure must not fail the main request
             logger.warning("Failed to fetch audit trail for waiver %s: %s", waiver_id, exc)

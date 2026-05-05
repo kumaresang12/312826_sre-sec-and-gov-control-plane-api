@@ -161,7 +161,17 @@ class TestGetWaiverByIdServiceUnit:
     async def test_returns_response_with_audit_trail_when_requested(self, token_payload):
         """Lines 82-92 — include_audit_trail=True should attach audit_trail to response."""
         waiver_row = _mock_waiver_row()
-        audit_rows = [{"event": "created", "timestamp": "2026-04-30T12:00:00Z"}]
+        # Use DB column names so _row_to_audit_entry can map them correctly
+        audit_rows = [
+            {
+                "event_id": "audit-event-001",
+                "action": "waiver.requested",
+                "actor_id": "user-uuid-abc",
+                "actor_roles": ["waiver-admin"],
+                "timestamp": datetime(2026, 4, 30, 12, 0, 0, tzinfo=timezone.utc),
+                "payload": {"status": "requested"},
+            }
+        ]
 
         db = AsyncMock()
         db.find = AsyncMock(side_effect=[
@@ -176,7 +186,14 @@ class TestGetWaiverByIdServiceUnit:
         )
 
         assert "audit_trail" in result
-        assert result["audit_trail"] == audit_rows
+        assert len(result["audit_trail"]) == 1
+        entry = result["audit_trail"][0]
+        # Verify _row_to_audit_entry mapping: DB column names → WaiverAuditTrailEntry fields
+        assert entry["audit_id"] == "audit-event-001"
+        assert entry["action"] == "waiver.requested"
+        assert entry["actor_id"] == "user-uuid-abc"
+        assert entry["actor_role"] == "waiver-admin"
+        assert entry["details"] == {"status": "requested"}
 
     @pytest.mark.asyncio
     async def test_audit_trail_is_empty_list_on_database_service_error(self, token_payload):

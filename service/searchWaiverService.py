@@ -14,7 +14,7 @@ from service.databaseService import DatabaseService, DatabaseServiceError
 from service.waiverService import (
     WaiverServiceError,
     _extract_tenant_id,
-    _row_to_response,
+    _row_to_summary,
     WAIVERS_TABLE,
 )
 
@@ -37,8 +37,9 @@ async def search_waivers(
         db: Connected DatabaseService instance.
         token_payload: Decoded JWT payload — used to derive tenant_id.
         filters: Dict of filter criteria (status, resource_type, resource_id,
-            action, classification, region, requested_by, expires_before,
-            expires_after, created_after, created_before).
+            action, classification, region, requested_by, approved_by,
+            expires_before, expires_after, created_after, created_before,
+            parent_waiver_id).
         sort: Optional dict with keys ``field`` and ``order`` (asc/desc).
             Defaults to created_at desc.
         pagination: Optional dict with keys ``page`` and ``page_size``.
@@ -72,6 +73,8 @@ async def search_waivers(
         db_filters.append({"field": "scope_region", "value": filters["region"]})
     if filters.get("requested_by"):
         db_filters.append({"field": "requested_by", "value": filters["requested_by"]})
+    if filters.get("approved_by"):
+        db_filters.append({"field": "approved_by", "value": filters["approved_by"]})
     if filters.get("expires_before"):
         db_filters.append({"field": "expires_at", "value": filters["expires_before"].isoformat().replace('+00:00', 'Z'), "operator": "lt"})
     if filters.get("expires_after"):
@@ -80,6 +83,8 @@ async def search_waivers(
         db_filters.append({"field": "created_at", "value": filters["created_after"].isoformat().replace('+00:00', 'Z'), "operator": "gt"})
     if filters.get("created_before"):
         db_filters.append({"field": "created_at", "value": filters["created_before"].isoformat().replace('+00:00', 'Z'), "operator": "lt"})
+    if filters.get("parent_waiver_id"):
+        db_filters.append({"field": "parent_waiver_id", "value": filters["parent_waiver_id"]})
 
     # Pagination defaults
     page = pagination.get("page", 1) if pagination else 1
@@ -113,7 +118,7 @@ async def search_waivers(
     total_pages = (total_count + page_size - 1) // page_size if total_count > 0 else 0
 
     return {
-        "waivers": [_row_to_response(row) for row in results],
+        "waivers": [_row_to_summary(row) for row in results],
         "pagination": {
             "page": page,
             "page_size": page_size,

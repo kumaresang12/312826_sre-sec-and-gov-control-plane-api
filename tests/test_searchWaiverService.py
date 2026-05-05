@@ -277,3 +277,116 @@ class TestSearchWaiversEndpoint:
         )
         assert created_before_filter is not None
         assert created_before_filter["value"] == "2026-04-30T23:59:59Z"
+
+    @pytest.mark.asyncio
+    async def test_search_results_exclude_justification_and_audit_trail(self, mock_adapter, mock_token_payload):
+        """Search results must not include justification or audit_trail (per API contract)."""
+        mock_adapter.find = AsyncMock(return_value=[_mock_waiver_row()])
+        mock_adapter.count = AsyncMock(return_value=1)
+
+        async def _override_adapter():
+            return mock_adapter
+
+        app.dependency_overrides[verify_token] = lambda: mock_token_payload
+        app.dependency_overrides[get_adapter] = _override_adapter
+        try:
+            client = TestClient(app)
+            response = client.post(
+                "/v1/waivers:search",
+                json={"filters": {}, "pagination": {"page": 1, "page_size": 25}},
+                headers={"x-trace-id": "test-trace-id", "x-request-id": "test-request-id"},
+            )
+        finally:
+            app.dependency_overrides.pop(verify_token, None)
+            app.dependency_overrides.pop(get_adapter, None)
+
+        assert response.status_code == 200
+        body = response.json()
+        assert len(body["waivers"]) == 1
+        waiver = body["waivers"][0]
+        # Spec: "Search results do not include audit_trail or full justification text."
+        assert "justification" not in waiver, "justification must be absent from search results"
+        assert "audit_trail" not in waiver, "audit_trail must be absent from search results"
+
+    @pytest.mark.asyncio
+    async def test_should_filter_by_approved_by(self, mock_adapter, mock_token_payload):
+        """Should filter waivers by approver UUID (maps to approved_by DB column)."""
+        approver_uuid = "sec-admin-uuid-001"
+        row = _mock_waiver_row()
+        mock_adapter.find = AsyncMock(return_value=[row])
+        mock_adapter.count = AsyncMock(return_value=1)
+
+        async def _override_adapter():
+            return mock_adapter
+
+        app.dependency_overrides[verify_token] = lambda: mock_token_payload
+        app.dependency_overrides[get_adapter] = _override_adapter
+        try:
+            client = TestClient(app)
+            response = client.post(
+                "/v1/waivers:search",
+                json={
+                    "filters": {"approved_by": approver_uuid},
+                    "pagination": {"page": 1, "page_size": 25},
+                },
+                headers={"x-trace-id": "test-trace-id", "x-request-id": "test-request-id"},
+            )
+        finally:
+            app.dependency_overrides.pop(verify_token, None)
+            app.dependency_overrides.pop(get_adapter, None)
+
+        assert response.status_code == 200
+        body = response.json()
+        assert "waivers" in body
+
+        # Verify approved_by filter is passed to the DB layer
+        find_call_filters = mock_adapter.find.call_args[1]["filters"]
+        approved_by_filter = next(
+            (f for f in find_call_filters if f.get("field") == "approved_by"),
+            None,
+        )
+        assert approved_by_filter is not None
+        assert approved_by_filter["value"] == approver_uuid
+
+    @pytest.mark.asyncio
+    async def test_should_filter_by_parent_waiver_id(self, mock_adapter, mock_token_payload):
+        """Should filter waivers by parent_waiver_id to find renewals of a specific waiver."""
+        parent_id = "parent-waiver-uuid-001"
+        row = {**_mock_waiver_row(), "parent_waiver_id": parent_id}
+        mock_adapter.find = AsyncMock(return_value=[row])
+        mock_adapter.count = AsyncMock(return_value=1)
+
+        async def _override_adapter():
+            return mock_adapter
+
+        app.dependency_overrides[verify_token] = lambda: mock_token_payload
+        app.dependency_overrides[get_adapter] = _override_adapter
+        try:
+            client = TestClient(app)
+            response = client.post(
+                "/v1/waivers:search",
+                json={
+                    "filters": {"parent_waiver_id": parent_id},
+                    "pagination": {"page": 1, "page_size": 25},
+                },
+                headers={"x-trace-id": "test-trace-id", "x-request-id": "test-request-id"},
+            )
+        finally:
+            app.dependency_overrides.pop(verify_token, None)
+            app.dependency_overrides.pop(get_adapter, None)
+
+        assert response.status_code == 200
+        body = response.json()
+        assert "waivers" in body
+
+        # Verify parent_waiver_id filter is passed to the DB layer
+        find_call_filters = mock_adapter.find.call_args[1]["filters"]
+        parent_filter = next(
+            (f for f in find_call_filters if f.get("field") == "parent_waiver_id"),
+            None,
+        )
+        assert parent_filter is not None
+        assert parent_filter["value"] == parent_id
+
+        # Verify the returned waiver carries the parent_waiver_id
+        assert body["waivers"][0]["parent_waiver_id"] == parent_id

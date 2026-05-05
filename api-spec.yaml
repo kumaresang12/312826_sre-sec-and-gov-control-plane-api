@@ -2197,7 +2197,6 @@ paths:
                       action: "execute"
                       classification: "restricted"
                       region: "us-west-2"
-                    justification: "Required for Salesforce integration in production until connector policy is updated."
                     status: "approved"
                     requested_by: "user-uuid-abc"
                     requested_at: "2026-04-15T10:30:00Z"
@@ -3814,6 +3813,41 @@ components:
           example:
             requested_by_team: "platform-engineering"
 
+    WaiverAuditTrailEntry:
+      type: object
+      properties:
+        audit_id:
+          type: string
+          format: uuid
+          description: Unique audit entry identifier
+        action:
+          type: string
+          description: Action performed
+          enum:
+            - created
+            - approved
+            - rejected
+            - cancelled
+            - expired
+            - renewed
+          example: "approved"
+        actor_id:
+          type: string
+          format: uuid
+          description: ID of the actor who performed the action
+        actor_role:
+          type: string
+          description: Role of the actor at time of action
+          example: "security-admin"
+        timestamp:
+          type: string
+          format: date-time
+          description: When the action occurred
+        details:
+          type: object
+          description: Action-specific details
+          additionalProperties: true
+
     WaiverResponse:
       type: object
       required:
@@ -3888,21 +3922,7 @@ components:
           type: array
           nullable: true
           items:
-            type: object
-            properties:
-              audit_id:
-                type: string
-              action:
-                type: string
-              actor_id:
-                type: string
-              actor_role:
-                type: string
-              timestamp:
-                type: string
-                format: date-time
-              details:
-                type: object
+            $ref: '#/components/schemas/WaiverAuditTrailEntry'
           description: Immutable audit trail entries
         created_at:
           type: string
@@ -3942,6 +3962,12 @@ components:
               maxLength: 50
             requested_by:
               type: string
+              format: uuid
+              description: Filter by requester UUID
+            approved_by:
+              type: string
+              format: uuid
+              description: Filter by approver UUID
             expires_before:
               type: string
               format: date-time
@@ -3954,6 +3980,10 @@ components:
             created_before:
               type: string
               format: date-time
+            parent_waiver_id:
+              type: string
+              format: uuid
+              description: Find renewals of a specific waiver
         sort:
           type: object
           additionalProperties: false
@@ -3980,8 +4010,84 @@ components:
               maximum: 100
               default: 25
 
+    WaiverSummary:
+      type: object
+      description: |
+        Waiver representation returned from POST /v1/waivers:search.
+        Excludes `justification` (full text) and `audit_trail`.
+        Use GET /v1/waivers/{waiver_id} for complete details.
+      required:
+        - waiver_id
+        - tenant_id
+        - scope
+        - status
+        - requested_by
+        - requested_at
+        - expires_at
+        - created_at
+        - updated_at
+      properties:
+        waiver_id:
+          type: string
+          format: uuid
+          description: Unique waiver identifier
+        tenant_id:
+          type: string
+          description: Tenant owning this waiver
+        scope:
+          $ref: '#/components/schemas/WaiverScope'
+        status:
+          $ref: '#/components/schemas/WaiverStatus'
+        requested_by:
+          type: string
+          format: uuid
+          description: UUID of the user who requested the waiver
+        requested_at:
+          type: string
+          format: date-time
+          description: When the waiver was requested
+        expires_at:
+          type: string
+          format: date-time
+          description: When the waiver expires
+        evidence_refs:
+          type: array
+          items:
+            type: string
+          description: External evidence references
+        approval_chain:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApprovalChainEntry'
+          description: Ordered list of approvals
+        parent_waiver_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: ID of the parent waiver (for renewals)
+        renewal_count:
+          type: integer
+          minimum: 0
+          description: Number of times this waiver has been renewed
+        metadata:
+          type: object
+          additionalProperties: true
+          nullable: true
+          description: Free-form metadata
+        created_at:
+          type: string
+          format: date-time
+          description: Record creation timestamp
+        updated_at:
+          type: string
+          format: date-time
+          description: Record last update timestamp
+
     SearchWaiversResponse:
       type: object
+      description: |
+        Search results do not include `audit_trail` or full `justification` text.
+        Use GET /v1/waivers/{waiver_id} for complete details.
       required:
         - waivers
         - pagination
@@ -3989,7 +4095,7 @@ components:
         waivers:
           type: array
           items:
-            $ref: '#/components/schemas/WaiverResponse'
+            $ref: '#/components/schemas/WaiverSummary'
         pagination:
           $ref: '#/components/schemas/Pagination'
 
