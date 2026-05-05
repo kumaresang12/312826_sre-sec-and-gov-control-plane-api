@@ -21,3 +21,13 @@ class PolicyManagerAdapter(ABC):
         bundle_name: str | None = None,
     ) -> str:
         """Return the deployed bundle revision for the selected bundle."""
+
+    @abstractmethod
+    def sync_policy_waiver(
+        self,
+        tenant: str,
+        waiver_type: str,
+        resource_id: str,
+        waiver_entry: dict,
+    ) -> dict:
+        """Sync a waiver entry to the policy engine and return the written waiver entry."""

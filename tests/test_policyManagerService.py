@@ -128,3 +128,80 @@ class TestGetPolicyBundleRevision:
         result = svc.get_policy_bundle_revision("tenant-1", None)
 
         assert result == ""
+
+
+class TestSyncPolicyWaiver:
+    """Tests for PolicyManagerService.sync_policy_waiver."""
+
+    def test_sync_policy_waiver_happy_path_returns_adapter_result(self):
+        adapter = MagicMock()
+        adapter.sync_policy_waiver.return_value = {
+            "asset-123": [{"waiver_id": "waiver-1"}]
+        }
+        svc = _service(adapter)
+        waiver_entry = {
+            "waiver_id": "waiver-1",
+            "expires_at": "2026-05-01T00:00:00Z",
+            "approved_by": "approver@example.com",
+        }
+
+        result = svc.sync_policy_waiver(
+            "tenant-1",
+            "asset",
+            "asset-123",
+            waiver_entry,
+        )
+
+        assert result == {"asset-123": [{"waiver_id": "waiver-1"}]}
+        adapter.sync_policy_waiver.assert_called_once_with(
+            tenant="tenant-1",
+            waiver_type="asset",
+            resource_id="asset-123",
+            waiver_entry=waiver_entry,
+        )
+
+    def test_sync_policy_waiver_when_adapter_raises_wraps_policy_manager_service_error(self):
+        adapter = MagicMock()
+        original = ValueError("waiver_entry missing required fields: approved_by")
+        adapter.sync_policy_waiver.side_effect = original
+        svc = _service(adapter)
+
+        with pytest.raises(PolicyManagerServiceError, match="Failed to sync waiver to OPA") as exc_info:
+            svc.sync_policy_waiver(
+                "tenant-1",
+                "asset",
+                "asset-123",
+                {"waiver_id": "waiver-1"},
+            )
+
+        assert exc_info.value.__cause__ is original
+
+    def test_sync_policy_waiver_when_adapter_raises_runtime_error_wraps_policy_manager_service_error(self):
+        adapter = MagicMock()
+        original = RuntimeError("OPA waiver sync failed after 3 attempts")
+        adapter.sync_policy_waiver.side_effect = original
+        svc = _service(adapter)
+
+        with pytest.raises(PolicyManagerServiceError, match="Failed to sync waiver to OPA") as exc_info:
+            svc.sync_policy_waiver(
+                "tenant-1",
+                "asset",
+                "asset-123",
+                {"waiver_id": "waiver-1"},
+            )
+
+        assert exc_info.value.__cause__ is original
+
+    def test_sync_policy_waiver_unexpected_exception_propagates(self):
+        adapter = MagicMock()
+        original = AttributeError("broken adapter")
+        adapter.sync_policy_waiver.side_effect = original
+        svc = _service(adapter)
+
+        with pytest.raises(AttributeError, match="broken adapter"):
+            svc.sync_policy_waiver(
+                "tenant-1",
+                "asset",
+                "asset-123",
+                {"waiver_id": "waiver-1"},
+            )
