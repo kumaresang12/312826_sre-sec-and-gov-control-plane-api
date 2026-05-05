@@ -1,0 +1,79 @@
+meta {
+  name: TC-WVR-613-SearchWaiversByParentId
+  type: http
+  seq: 13
+}
+
+post {
+  url: {{waiver_endpoint_url}}:search
+  body: json
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_request_id}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+body:json {
+  {
+    "filters": {
+      "parent_waiver_id": "{{parent_waiver_id}}"
+    },
+    "sort": {
+      "field": "created_at",
+      "order": "desc"
+    },
+    "pagination": {
+      "page": 1,
+      "page_size": 25
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  bru.setEnvVar("generated_uuid", uuidv4());
+  bru.setEnvVar("generated_request_id", uuidv4());
+
+  // Use the waiver_id created in a prior TC as the parent, or fall back to a known ID
+  const parentId = bru.getEnvVar("created_waiver_id") || bru.getEnvVar("parent_waiver_id") || "00000000-0000-0000-0000-000000000002";
+  bru.setEnvVar("parent_waiver_id", parentId);
+}
+
+tests {
+  expect(res.getStatus()).to.equal(200);
+  const body = res.getBody();
+  expect(body.waivers).to.be.an("array");
+  expect(body.pagination).to.be.an("object");
+  expect(body.pagination.page).to.equal(1);
+  expect(body.pagination.page_size).to.equal(25);
+
+  // All returned waivers must have the matching parent_waiver_id (i.e. they are renewals)
+  const parentId = bru.getEnvVar("parent_waiver_id");
+  body.waivers.forEach((waiver) => {
+    expect(waiver).to.have.property("parent_waiver_id");
+    expect(waiver.parent_waiver_id).to.equal(parentId);
+  });
+
+  // Verify justification and audit_trail are absent from search results
+  body.waivers.forEach((waiver) => {
+    expect(waiver).to.not.have.property("justification");
+    expect(waiver).to.not.have.property("audit_trail");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

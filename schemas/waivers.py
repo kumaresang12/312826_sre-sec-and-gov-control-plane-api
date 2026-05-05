@@ -113,10 +113,20 @@ class ApprovalChainEntry(BaseModel):
     evidence_refs: Optional[List[str]] = None
 
 
+class WaiverAuditAction(str, Enum):
+    """Allowed lifecycle action values for a waiver audit trail entry."""
+    created = "created"
+    approved = "approved"
+    rejected = "rejected"
+    cancelled = "cancelled"
+    expired = "expired"
+    renewed = "renewed"
+
+
 class WaiverAuditTrailEntry(BaseModel):
     """Immutable audit record for a waiver lifecycle event."""
     audit_id: str
-    action: str
+    action: WaiverAuditAction
     actor_id: str
     actor_role: Optional[str] = None
     timestamp: datetime
@@ -243,3 +253,124 @@ class WaiverErrorDetail(BaseModel):
 class WaiverErrorResponse(BaseModel):
     """Standard error envelope for waiver endpoints."""
     error: WaiverErrorDetail
+
+
+# ---------------------------------------------------------------------------
+# Summary schema (search results — no justification, no audit_trail)
+# ---------------------------------------------------------------------------
+
+class WaiverSummary(BaseModel):
+    """Waiver representation returned from POST /v1/waivers:search.
+
+    Excludes ``justification`` (full text) and ``audit_trail`` per the API
+    contract. Use GET /v1/waivers/{waiver_id} for the complete record.
+    """
+
+    model_config = ConfigDict(from_attributes=True)
+
+    waiver_id: str
+    tenant_id: str
+    scope: WaiverScope
+    status: WaiverStatus
+    requested_by: str
+    requested_at: datetime
+    expires_at: datetime
+    evidence_refs: Optional[List[str]] = None
+    approval_chain: List[ApprovalChainEntry] = Field(default_factory=list)
+    parent_waiver_id: Optional[str] = None
+    renewal_count: int = 0
+    metadata: Optional[Dict[str, Any]] = None
+    created_at: datetime
+    updated_at: datetime
+
+
+# ---------------------------------------------------------------------------
+# Search schemas
+# ---------------------------------------------------------------------------
+
+class WaiverSortField(str, Enum):
+    """Allowed sort fields for waiver search."""
+    created_at = "created_at"
+    requested_at = "requested_at"
+    expires_at = "expires_at"
+    updated_at = "updated_at"
+
+
+class WaiverSortOrder(str, Enum):
+    """Sort order direction."""
+    asc = "asc"
+    desc = "desc"
+
+
+class WaiverSearchFilters(BaseModel):
+    """Filters for waiver search."""
+    model_config = ConfigDict(extra="forbid")
+    
+    status: Optional[List[WaiverStatus]] = None
+    resource_type: Optional[ResourceType] = None
+    resource_id: Optional[str] = Field(None, max_length=255)
+    action: Optional[str] = Field(None, max_length=100)
+    classification: Optional[Classification] = None
+    region: Optional[str] = Field(None, max_length=50)
+    requested_by: Optional[str] = None
+    approved_by: Optional[str] = None
+    expires_before: Optional[datetime] = None
+    expires_after: Optional[datetime] = None
+    created_after: Optional[datetime] = None
+    created_before: Optional[datetime] = None
+    parent_waiver_id: Optional[str] = None
+
+    @field_validator("expires_before", "expires_after", "created_after", "created_before", mode="before")
+    @classmethod
+    def _coerce_z_suffix(cls, v: object) -> object:
+        """Accept ISO-8601 strings with a literal 'Z' suffix."""
+        if isinstance(v, str):
+            text = v.strip()
+            if text.endswith("Z"):
+                text = text[:-1] + "+00:00"
+            return datetime.fromisoformat(text)
+        return v
+
+
+class WaiverSortConfig(BaseModel):
+    """Sort configuration for waiver search."""
+    model_config = ConfigDict(extra="forbid")
+    
+    field: WaiverSortField = WaiverSortField.created_at
+    order: WaiverSortOrder = WaiverSortOrder.desc
+
+
+class WaiverPaginationConfig(BaseModel):
+    """Pagination configuration for waiver search."""
+    model_config = ConfigDict(extra="forbid")
+    
+    page: int = Field(default=1, ge=1)
+    page_size: int = Field(default=25, ge=1, le=100)
+
+
+class SearchWaiversRequest(BaseModel):
+    """Request body for POST /v1/waivers:search endpoint."""
+    model_config = ConfigDict(extra="forbid")
+    
+    filters: WaiverSearchFilters = Field(default_factory=WaiverSearchFilters)
+    sort: Optional[WaiverSortConfig] = None
+    pagination: WaiverPaginationConfig = Field(default_factory=WaiverPaginationConfig)
+
+
+class WaiverPagination(BaseModel):
+    """Pagination metadata in response."""
+    page: int
+    page_size: int
+    total_count: int
+    total_pages: int
+
+
+class SearchWaiversResponse(BaseModel):
+    """Response for waiver search.
+
+    Search results use ``WaiverSummary`` — ``justification`` and
+    ``audit_trail`` are intentionally excluded per the API contract.
+    Use GET /v1/waivers/{waiver_id} for complete details.
+    """
+    waivers: List[WaiverSummary]
+    pagination: WaiverPagination

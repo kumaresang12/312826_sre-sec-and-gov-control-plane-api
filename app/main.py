@@ -1,6 +1,6 @@
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Depends, HTTPException, Request, Header, Response, Path, Body
+from fastapi import FastAPI, Depends, HTTPException, Request, Header, Response, Path, Body, Query
 from fastapi.responses import JSONResponse, HTMLResponse, FileResponse
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
@@ -50,7 +50,7 @@ from service.evidencePackValidateService import (
 )
 from middleware.requestLogging import RequestLoggingMiddleware
 from middleware.auditLogging import AuditLoggingMiddleware
-from schemas.waivers import CreateWaiverRequest as CreateWaiverRequestSchema, WaiverResponse as WaiverResponseSchema
+from schemas.waivers import CreateWaiverRequest as CreateWaiverRequestSchema, WaiverResponse as WaiverResponseSchema, SearchWaiversRequest, SearchWaiversResponse
 from service.waiverService import (
     create_waiver,
     WaiverServiceError,
@@ -1264,6 +1264,104 @@ async def create_waiver_endpoint(
         raise HTTPException(status_code=500, detail=exc.message)
     except Exception as exc:
         logger.error("Unexpected error creating waiver: %s", exc)
+        raise HTTPException(status_code=500, detail="An unexpected server error occurred")
+
+
+# Note: search must be registered before get to prevent ":search" matching {waiver_id}
+@app.post("/v1/waivers:search", response_model=SearchWaiversResponse)
+async def search_waivers_endpoint(
+    request_body: SearchWaiversRequest,
+    request: Request,
+    response: Response,
+    x_trace_id: str = Header(..., alias="x-trace-id"),
+    x_request_id: str = Header(..., alias="x-request-id"),
+    token_payload: dict = Depends(verify_token),
+    adapter=Depends(get_adapter),
+):
+    """Search waivers within caller's tenant. Returns paginated results."""
+    logger.info("POST /v1/waivers:search - x-trace-id: %s, x-request-id: %s", x_trace_id, x_request_id)
+    response.headers["x-trace-id"] = x_trace_id
+    response.headers["x-request-id"] = x_request_id
+
+    filters_dict = request_body.filters.model_dump(exclude_none=True)
+    if "status" in filters_dict and filters_dict["status"]:
+        filters_dict["status"] = [str(s.value) if hasattr(s, "value") else str(s) for s in filters_dict["status"]]
+    if "resource_type" in filters_dict and filters_dict["resource_type"]:
+        filters_dict["resource_type"] = str(filters_dict["resource_type"].value) if hasattr(filters_dict["resource_type"], "value") else str(filters_dict["resource_type"])
+    if "classification" in filters_dict and filters_dict["classification"]:
+        filters_dict["classification"] = str(filters_dict["classification"].value) if hasattr(filters_dict["classification"], "value") else str(filters_dict["classification"])
+
+    sort_dict = None
+    if request_body.sort:
+        sort_dict = {
+            "field": str(request_body.sort.field.value) if hasattr(request_body.sort.field, "value") else str(request_body.sort.field),
+            "order": str(request_body.sort.order.value) if hasattr(request_body.sort.order, "value") else str(request_body.sort.order),
+        }
+
+    pagination_dict = request_body.pagination.model_dump()
+
+    try:
+        from service.searchWaiverService import search_waivers
+        result = await search_waivers(
+            db=adapter,
+            token_payload=token_payload,
+            filters=filters_dict,
+            sort=sort_dict,
+            pagination=pagination_dict,
+        )
+        return result
+    except WaiverServiceError as exc:
+        if getattr(exc, "code", None) == "UNAUTHORIZED":
+            logger.warning("Unauthorized waiver search: %s", exc.message)
+            raise HTTPException(status_code=401, detail=exc.message)
+        logger.error("WaiverServiceError searching waivers: %s", exc)
+        raise HTTPException(status_code=500, detail=exc.message)
+    except Exception as exc:
+        logger.error("Unexpected error searching waivers: %s", exc)
+        raise HTTPException(status_code=500, detail="An unexpected server error occurred")
+
+
+# Note: always place this endpoint last among waiver endpoints
+@app.get("/v1/waivers/{waiver_id}", response_model=WaiverResponseSchema)
+async def get_waiver_endpoint(
+    waiver_id: str,
+    request: Request,
+    response: Response,
+    x_trace_id: str = Header(..., alias="x-trace-id"),
+    x_request_id: str = Header(..., alias="x-request-id"),
+    include_audit_trail: bool = Query(default=False, description="Include the full immutable audit trail in the response"),
+    token_payload: dict = Depends(verify_token),
+    adapter=Depends(get_adapter),
+):
+    """Get waiver by ID. Enforces tenant isolation."""
+    logger.info("GET /v1/waivers/%s include_audit_trail=%s - x-trace-id: %s, x-request-id: %s", waiver_id, include_audit_trail, x_trace_id, x_request_id)
+    response.headers["x-trace-id"] = x_trace_id
+    response.headers["x-request-id"] = x_request_id
+
+    try:
+        from service.getWaiverService import get_waiver_by_id
+        from service.waiverService import WaiverNotFoundError
+        result = await get_waiver_by_id(
+            db=adapter,
+            token_payload=token_payload,
+            waiver_id=waiver_id,
+            include_audit_trail=include_audit_trail,
+        )
+        return result
+    except WaiverNotFoundError as exc:
+        logger.info("Waiver not found: %s", waiver_id)
+        raise HTTPException(status_code=404, detail=exc.message)
+    except WaiverServiceError as exc:
+        if getattr(exc, "code", None) in ("INVALID_WAIVER_ID", "INVALID_INPUT"):
+            logger.warning("Invalid waiver_id requested: %s - %s", waiver_id, exc.message)
+            raise HTTPException(status_code=400, detail=exc.message)
+        if getattr(exc, "code", None) == "UNAUTHORIZED":
+            logger.warning("Unauthorized waiver access: %s", exc.message)
+            raise HTTPException(status_code=401, detail=exc.message)
+        logger.error("WaiverServiceError fetching waiver %s: %s", waiver_id, exc)
+        raise HTTPException(status_code=500, detail=exc.message)
+    except Exception as exc:
+        logger.error("Unexpected error fetching waiver %s: %s", waiver_id, exc)
         raise HTTPException(status_code=500, detail="An unexpected server error occurred")
 
 
