@@ -14,6 +14,7 @@ Covers:
   - Rejection with notes
   - Rejection of already-rejected waiver (409)
 """
+import asyncio
 import sys
 import pytest
 
@@ -99,7 +100,8 @@ class TestApproveWaiver:
         token = _make_token()
 
         with patch("service.waiverService.emit_waiver_approved") as mock_emit, \
-             patch("service.waiverService.PolicyManagerService") as mock_pms:
+             patch("service.waiverService.PolicyManagerService") as mock_pms, \
+             patch.object(asyncio, "to_thread", new_callable=AsyncMock) as mock_thread:
             mock_pms_instance = MagicMock()
             mock_pms.return_value = mock_pms_instance
             result = await approve_waiver(
@@ -117,8 +119,11 @@ class TestApproveWaiver:
         assert result["approval_chain"][0]["notes"] == "Approved after review"
         assert len(result["approval_chain"][0]["evidence_refs"]) == 1
         mock_db.update.assert_called_once()
+        # Verify approval_notes is stored in DB
+        update_kwargs = mock_db.update.call_args[1]
+        assert update_kwargs["updates"]["approval_notes"] == "Approved after review"
         mock_emit.assert_called_once()
-        mock_pms_instance.sync_policy_waiver.assert_called_once()
+        mock_thread.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_should_block_self_approval(self):
@@ -200,17 +205,17 @@ class TestApproveWaiver:
     @pytest.mark.asyncio
     async def test_should_succeed_even_if_opa_sync_fails(self):
         from service.waiverService import approve_waiver
+        from service.policyManagerService import PolicyManagerServiceError
         mock_db = AsyncMock()
         mock_db.find = AsyncMock(return_value=[_waiver_row()])
         mock_db.update = AsyncMock(return_value=1)
         token = _make_token()
 
         with patch("service.waiverService.emit_waiver_approved"), \
-             patch("service.waiverService.PolicyManagerService") as mock_pms:
-            mock_pms_instance = MagicMock()
-            mock_pms.return_value = mock_pms_instance
-            from service.policyManagerService import PolicyManagerServiceError
-            mock_pms_instance.sync_policy_waiver.side_effect = PolicyManagerServiceError("OPA down")
+             patch("service.waiverService.PolicyManagerService") as mock_pms, \
+             patch.object(asyncio, "to_thread", new_callable=AsyncMock) as mock_thread:
+            mock_pms.return_value = MagicMock()
+            mock_thread.side_effect = PolicyManagerServiceError("OPA down")
 
             result = await approve_waiver(
                 db=mock_db,
@@ -229,7 +234,8 @@ class TestApproveWaiver:
         token = _make_token()
 
         with patch("service.waiverService.emit_waiver_approved", side_effect=Exception("kafka down")), \
-             patch("service.waiverService.PolicyManagerService") as mock_pms:
+             patch("service.waiverService.PolicyManagerService") as mock_pms, \
+             patch.object(asyncio, "to_thread", new_callable=AsyncMock):
             mock_pms.return_value = MagicMock()
             result = await approve_waiver(
                 db=mock_db,
@@ -292,7 +298,8 @@ class TestApproveWaiver:
         token = _make_token()
 
         with patch("service.waiverService.emit_waiver_approved"), \
-             patch("service.waiverService.PolicyManagerService") as mock_pms:
+             patch("service.waiverService.PolicyManagerService") as mock_pms, \
+             patch.object(asyncio, "to_thread", new_callable=AsyncMock):
             mock_pms.return_value = MagicMock()
             result = await approve_waiver(
                 db=mock_db,

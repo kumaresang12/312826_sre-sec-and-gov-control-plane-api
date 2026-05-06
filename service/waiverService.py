@@ -7,6 +7,7 @@ added in subsequent stories.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from datetime import datetime, timezone
@@ -352,9 +353,9 @@ async def _fetch_waiver_for_transition(
         WaiverNotFoundError: If no waiver matches the ID + tenant.
         WaiverInvalidStatusError: If the waiver is not in the expected status.
     """
-    # Validate UUID format
+    # Validate and parse UUID format
     try:
-        uuid.UUID(waiver_id)
+        waiver_uuid = uuid.UUID(waiver_id)
     except ValueError:
         raise WaiverServiceError(
             f"Invalid waiver_id format: {waiver_id}",
@@ -362,7 +363,7 @@ async def _fetch_waiver_for_transition(
         )
 
     filters = [
-        {"field": "waiver_id", "value": waiver_id},
+        {"field": "waiver_id", "value": waiver_uuid},
         {"field": "tenant_id", "value": tenant_id},
     ]
 
@@ -426,17 +427,19 @@ async def approve_waiver(
 
     # 4. Update DB
     now = datetime.now(timezone.utc)
+    waiver_uuid = uuid.UUID(waiver_id)
     updates = {
         "status": "approved",
         "approved_by": user_id,
         "approved_at": now,
+        "approval_notes": notes,
         "updated_at": now,
     }
 
     try:
         await db.update(
             table=WAIVERS_TABLE,
-            primary_key={"waiver_id": waiver_id},
+            primary_key={"waiver_id": waiver_uuid, "tenant_id": tenant_id},
             updates=updates,
         )
     except DatabaseServiceError as exc:
@@ -453,7 +456,8 @@ async def approve_waiver(
     try:
         opa_entry = build_opa_waiver_entry(row)
         policy_svc = PolicyManagerService()
-        policy_svc.sync_policy_waiver(
+        await asyncio.to_thread(
+            policy_svc.sync_policy_waiver,
             tenant=tenant_id,
             waiver_type=row.get("scope_resource_type", "unknown"),
             resource_id=row.get("scope_resource_id", "unknown"),
@@ -540,6 +544,7 @@ async def reject_waiver(
 
     # 3. Update DB
     now = datetime.now(timezone.utc)
+    waiver_uuid = uuid.UUID(waiver_id)
     updates = {
         "status": "rejected",
         "rejected_by": user_id,
@@ -551,7 +556,7 @@ async def reject_waiver(
     try:
         await db.update(
             table=WAIVERS_TABLE,
-            primary_key={"waiver_id": waiver_id},
+            primary_key={"waiver_id": waiver_uuid, "tenant_id": tenant_id},
             updates=updates,
         )
     except DatabaseServiceError as exc:
