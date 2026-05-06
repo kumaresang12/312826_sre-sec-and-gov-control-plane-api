@@ -117,3 +117,75 @@ class TestSafePublish:
         with patch("service.waiverAuditService._audit_logging._publish_audit_event") as mock_pub:
             _safe_publish({"event_type": "test"}, context="test")
             mock_pub.assert_called_once_with({"event_type": "test"})
+
+
+class TestEmitWaiverApproved:
+
+    def test_should_publish_approved_event(self):
+        from service.waiverAuditService import emit_waiver_approved
+        with patch("service.waiverAuditService._safe_publish") as mock_pub:
+            event = emit_waiver_approved(
+                waiver_id="waiver-uuid-1",
+                scope={"resource_type": "connector", "resource_id": "sfdc", "action": "execute"},
+                approved_by="sec-admin-user",
+                evidence_refs=["https://jira.example.com/RISK-1234"],
+                notes="Approved after review",
+                tenant_id="t-123",
+                trace_id="trace-2",
+                request_id="req-2",
+            )
+            mock_pub.assert_called_once()
+            assert event["event_type"] == "waiver.approved"
+            assert event["action"] == "approved"
+            assert event["payload"]["approved_by"] == "sec-admin-user"
+            assert event["payload"]["evidence_refs"] == ["https://jira.example.com/RISK-1234"]
+            assert event["payload"]["notes"] == "Approved after review"
+            assert event["payload"]["status"] == "approved"
+
+    def test_should_not_raise_on_publish_failure(self):
+        from service.waiverAuditService import emit_waiver_approved
+        with patch("service.waiverAuditService._safe_publish", side_effect=Exception("boom")):
+            event = emit_waiver_approved(
+                waiver_id="waiver-uuid-1",
+                scope={"resource_type": "tool", "resource_id": "t1", "action": "deploy"},
+                approved_by="admin",
+                evidence_refs=["https://example.com/evidence"],
+                tenant_id="t-123",
+            )
+            assert event["event_type"] == "waiver.approved"
+
+
+class TestEmitWaiverRejected:
+
+    def test_should_publish_rejected_event(self):
+        from service.waiverAuditService import emit_waiver_rejected
+        with patch("service.waiverAuditService._safe_publish") as mock_pub:
+            event = emit_waiver_rejected(
+                waiver_id="waiver-uuid-2",
+                scope={"resource_type": "tool", "resource_id": "t1", "action": "deploy"},
+                rejected_by="sec-admin-user",
+                reason="Risk too high",
+                notes="Resubmit after patching",
+                tenant_id="t-456",
+                trace_id="trace-3",
+                request_id="req-3",
+            )
+            mock_pub.assert_called_once()
+            assert event["event_type"] == "waiver.rejected"
+            assert event["action"] == "rejected"
+            assert event["payload"]["rejected_by"] == "sec-admin-user"
+            assert event["payload"]["reason"] == "Risk too high"
+            assert event["payload"]["notes"] == "Resubmit after patching"
+            assert event["payload"]["status"] == "rejected"
+
+    def test_should_not_raise_on_publish_failure(self):
+        from service.waiverAuditService import emit_waiver_rejected
+        with patch("service.waiverAuditService._safe_publish", side_effect=Exception("boom")):
+            event = emit_waiver_rejected(
+                waiver_id="waiver-uuid-2",
+                scope={"resource_type": "tool", "resource_id": "t1", "action": "deploy"},
+                rejected_by="admin",
+                reason="Unacceptable risk exposure identified",
+                tenant_id="t-456",
+            )
+            assert event["event_type"] == "waiver.rejected"

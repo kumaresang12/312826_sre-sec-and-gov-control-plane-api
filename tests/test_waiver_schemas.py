@@ -222,3 +222,81 @@ class TestWaiverErrorResponse:
             )
         )
         assert err.error.code == "INVALID_SCOPE"
+
+
+class TestApproveWaiverRequest:
+
+    def test_should_accept_valid_approve_request(self):
+        from schemas.waivers import ApproveWaiverRequest
+        req = ApproveWaiverRequest(
+            evidence_refs=["https://jira.example.com/RISK-1234"],
+            notes="Reviewed and accepted",
+        )
+        assert len(req.evidence_refs) == 1
+        assert req.notes == "Reviewed and accepted"
+
+    def test_should_accept_without_notes(self):
+        from schemas.waivers import ApproveWaiverRequest
+        req = ApproveWaiverRequest(
+            evidence_refs=["https://jira.example.com/RISK-1234"],
+        )
+        assert req.notes is None
+
+    def test_should_reject_empty_evidence_refs(self):
+        from schemas.waivers import ApproveWaiverRequest
+        with pytest.raises(ValidationError):
+            ApproveWaiverRequest(evidence_refs=[])
+
+    def test_should_reject_missing_evidence_refs(self):
+        from schemas.waivers import ApproveWaiverRequest
+        with pytest.raises(ValidationError):
+            ApproveWaiverRequest()
+
+    def test_should_reject_blank_evidence_ref(self):
+        from schemas.waivers import ApproveWaiverRequest
+        with pytest.raises(ValidationError, match="blank"):
+            ApproveWaiverRequest(evidence_refs=["   "])
+
+    def test_should_reject_evidence_ref_too_long(self):
+        from schemas.waivers import ApproveWaiverRequest
+        with pytest.raises(ValidationError, match="2048"):
+            ApproveWaiverRequest(evidence_refs=["x" * 2049])
+
+    def test_should_reject_extra_fields(self):
+        from schemas.waivers import ApproveWaiverRequest
+        with pytest.raises(ValidationError):
+            ApproveWaiverRequest(evidence_refs=["https://x.com"], unknown_field="bad")
+
+
+class TestRejectWaiverRequest:
+
+    def test_should_accept_valid_reject_request(self):
+        from schemas.waivers import RejectWaiverRequest
+        req = RejectWaiverRequest(
+            reason="Risk assessment indicates unacceptable exposure for this connector.",
+            notes="Please resubmit after patch",
+        )
+        assert "unacceptable" in req.reason
+        assert req.notes == "Please resubmit after patch"
+
+    def test_should_accept_without_notes(self):
+        from schemas.waivers import RejectWaiverRequest
+        req = RejectWaiverRequest(
+            reason="Insufficient justification provided in the waiver request.",
+        )
+        assert req.notes is None
+
+    def test_should_reject_short_reason(self):
+        from schemas.waivers import RejectWaiverRequest
+        with pytest.raises(ValidationError):
+            RejectWaiverRequest(reason="Too short")
+
+    def test_should_reject_missing_reason(self):
+        from schemas.waivers import RejectWaiverRequest
+        with pytest.raises(ValidationError):
+            RejectWaiverRequest()
+
+    def test_should_reject_extra_fields(self):
+        from schemas.waivers import RejectWaiverRequest
+        with pytest.raises(ValidationError):
+            RejectWaiverRequest(reason="Valid reason for rejecting waiver", unknown_field="bad")

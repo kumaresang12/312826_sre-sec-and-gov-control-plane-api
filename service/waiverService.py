@@ -13,8 +13,10 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
 from service.databaseService import DatabaseService, DatabaseServiceError
-from service.waiverAuditService import emit_waiver_requested
+from service.waiverAuditService import emit_waiver_requested, emit_waiver_approved, emit_waiver_rejected
 from service.authorizationService import extract_realm_from_issuer
+from service.policyManagerService import PolicyManagerService, PolicyManagerServiceError
+from utils.waiverOpaMapper import build_opa_waiver_entry
 from app.config import get_config
 
 logger = logging.getLogger(__name__)
@@ -72,6 +74,26 @@ class WaiverNotFoundError(WaiverServiceError):
         super().__init__(
             f"Waiver not found: waiver_id={waiver_id}",
             code="WAIVER_NOT_FOUND",
+        )
+
+
+class WaiverSelfApprovalError(WaiverServiceError):
+    """Requester cannot approve their own waiver."""
+
+    def __init__(self):
+        super().__init__(
+            "Self-approval is not permitted: approver cannot be the waiver requester",
+            code="SELF_APPROVAL",
+        )
+
+
+class WaiverInvalidStatusError(WaiverServiceError):
+    """Waiver is not in a valid status for the requested transition."""
+
+    def __init__(self, waiver_id: str, current_status: str, expected_status: str):
+        super().__init__(
+            f"Waiver {waiver_id} is in status '{current_status}', expected '{expected_status}'",
+            code="INVALID_STATUS",
         )
 
 
@@ -311,3 +333,262 @@ async def create_waiver(
         "created_at": now_iso,
         "updated_at": now_iso,
     }
+
+
+# ---------------------------------------------------------------------------
+# Shared helpers for approve / reject
+# ---------------------------------------------------------------------------
+
+async def _fetch_waiver_for_transition(
+    db: DatabaseService,
+    tenant_id: str,
+    waiver_id: str,
+    expected_status: str = "requested",
+) -> dict:
+    """Fetch a waiver row and validate it belongs to the tenant and is in the expected status.
+
+    Raises:
+        WaiverServiceError: If waiver_id is not a valid UUID.
+        WaiverNotFoundError: If no waiver matches the ID + tenant.
+        WaiverInvalidStatusError: If the waiver is not in the expected status.
+    """
+    # Validate UUID format
+    try:
+        uuid.UUID(waiver_id)
+    except ValueError:
+        raise WaiverServiceError(
+            f"Invalid waiver_id format: {waiver_id}",
+            code="INVALID_WAIVER_ID",
+        )
+
+    filters = [
+        {"field": "waiver_id", "value": waiver_id},
+        {"field": "tenant_id", "value": tenant_id},
+    ]
+
+    try:
+        rows = await db.find(table=WAIVERS_TABLE, filters=filters, limit=1)
+    except DatabaseServiceError as exc:
+        logger.error("Failed to fetch waiver %s: %s", waiver_id, exc)
+        raise WaiverServiceError("Failed to fetch waiver", code="INTERNAL_ERROR") from exc
+
+    if not rows:
+        raise WaiverNotFoundError(waiver_id)
+
+    row = rows[0]
+    current_status = row.get("status")
+    if current_status != expected_status:
+        raise WaiverInvalidStatusError(waiver_id, current_status, expected_status)
+
+    return row
+
+
+# ---------------------------------------------------------------------------
+# Approve waiver
+# ---------------------------------------------------------------------------
+
+async def approve_waiver(
+    db: DatabaseService,
+    token_payload: Dict[str, Any],
+    waiver_id: str,
+    evidence_refs: List[str],
+    notes: Optional[str] = None,
+    trace_id: Optional[str] = None,
+    request_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Approve a waiver request.
+
+    Steps:
+        1. Extract identity from JWT
+        2. Fetch waiver and validate status is 'requested'
+        3. Block self-approval (requester != approver)
+        4. Update DB: status → approved, set approved_by/approved_at
+        5. Sync approved waiver to OPA
+        6. Emit waiver.approved audit event
+        7. Return updated waiver response
+
+    Raises:
+        WaiverSelfApprovalError: Approver is the requester.
+        WaiverNotFoundError: Waiver not found for tenant.
+        WaiverInvalidStatusError: Waiver not in 'requested' status.
+        WaiverServiceError: DB or other internal error.
+    """
+    # 1. Extract identity
+    tenant_id = _extract_tenant_id(token_payload)
+    user_id = _extract_user_id(token_payload)
+
+    # 2. Fetch and validate
+    row = await _fetch_waiver_for_transition(db, tenant_id, waiver_id)
+
+    # 3. Self-approval check
+    if str(row.get("requested_by")) == str(user_id):
+        raise WaiverSelfApprovalError()
+
+    # 4. Update DB
+    now = datetime.now(timezone.utc)
+    updates = {
+        "status": "approved",
+        "approved_by": user_id,
+        "approved_at": now,
+        "updated_at": now,
+    }
+
+    try:
+        await db.update(
+            table=WAIVERS_TABLE,
+            primary_key={"waiver_id": waiver_id},
+            updates=updates,
+        )
+    except DatabaseServiceError as exc:
+        logger.error("Failed to approve waiver %s: %s", waiver_id, exc)
+        raise WaiverServiceError(
+            "Failed to approve waiver",
+            code="INTERNAL_ERROR",
+        ) from exc
+
+    # Merge updates into row for response building
+    row.update(updates)
+
+    # 5. Sync to OPA (best-effort — approval is already persisted)
+    try:
+        opa_entry = build_opa_waiver_entry(row)
+        policy_svc = PolicyManagerService()
+        policy_svc.sync_policy_waiver(
+            tenant=tenant_id,
+            waiver_type=row.get("scope_resource_type", "unknown"),
+            resource_id=row.get("scope_resource_id", "unknown"),
+            waiver_entry=opa_entry,
+        )
+        logger.info("Waiver %s synced to OPA for tenant %s", waiver_id, tenant_id)
+    except (PolicyManagerServiceError, ValueError) as exc:
+        logger.warning("OPA sync failed for waiver %s (approval persisted): %s", waiver_id, exc)
+
+    # 6. Emit audit event
+    scope = {
+        "resource_type": row.get("scope_resource_type"),
+        "resource_id": row.get("scope_resource_id"),
+        "action": row.get("scope_action"),
+    }
+    if row.get("scope_classification"):
+        scope["classification"] = row["scope_classification"]
+    if row.get("scope_region"):
+        scope["region"] = row["scope_region"]
+
+    try:
+        emit_waiver_approved(
+            waiver_id=waiver_id,
+            scope=scope,
+            approved_by=user_id,
+            evidence_refs=evidence_refs,
+            notes=notes,
+            token_payload=token_payload,
+            tenant_id=tenant_id,
+            trace_id=trace_id,
+            request_id=request_id,
+        )
+    except Exception as exc:
+        logger.warning("Failed to emit waiver.approved audit event: %s", exc)
+
+    # 7. Build response
+    response = _row_to_response(row)
+    response["approval_chain"] = [
+        {
+            "approver_id": user_id,
+            "approved_at": now.isoformat(),
+            "notes": notes,
+            "evidence_refs": evidence_refs,
+        }
+    ]
+    return response
+
+
+# ---------------------------------------------------------------------------
+# Reject waiver
+# ---------------------------------------------------------------------------
+
+async def reject_waiver(
+    db: DatabaseService,
+    token_payload: Dict[str, Any],
+    waiver_id: str,
+    reason: str,
+    notes: Optional[str] = None,
+    trace_id: Optional[str] = None,
+    request_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Reject a waiver request.
+
+    Steps:
+        1. Extract identity from JWT
+        2. Fetch waiver and validate status is 'requested'
+        3. Update DB: status → rejected, set rejected_by/rejected_at/rejection_reason
+        4. Emit waiver.rejected audit event
+        5. Return updated waiver response
+
+    Note: Rejected waivers are NOT synced to OPA.
+
+    Raises:
+        WaiverNotFoundError: Waiver not found for tenant.
+        WaiverInvalidStatusError: Waiver not in 'requested' status.
+        WaiverServiceError: DB or other internal error.
+    """
+    # 1. Extract identity
+    tenant_id = _extract_tenant_id(token_payload)
+    user_id = _extract_user_id(token_payload)
+
+    # 2. Fetch and validate
+    row = await _fetch_waiver_for_transition(db, tenant_id, waiver_id)
+
+    # 3. Update DB
+    now = datetime.now(timezone.utc)
+    updates = {
+        "status": "rejected",
+        "rejected_by": user_id,
+        "rejected_at": now,
+        "rejection_reason": reason,
+        "updated_at": now,
+    }
+
+    try:
+        await db.update(
+            table=WAIVERS_TABLE,
+            primary_key={"waiver_id": waiver_id},
+            updates=updates,
+        )
+    except DatabaseServiceError as exc:
+        logger.error("Failed to reject waiver %s: %s", waiver_id, exc)
+        raise WaiverServiceError(
+            "Failed to reject waiver",
+            code="INTERNAL_ERROR",
+        ) from exc
+
+    # Merge updates into row for response building
+    row.update(updates)
+
+    # 4. Emit audit event
+    scope = {
+        "resource_type": row.get("scope_resource_type"),
+        "resource_id": row.get("scope_resource_id"),
+        "action": row.get("scope_action"),
+    }
+    if row.get("scope_classification"):
+        scope["classification"] = row["scope_classification"]
+    if row.get("scope_region"):
+        scope["region"] = row["scope_region"]
+
+    try:
+        emit_waiver_rejected(
+            waiver_id=waiver_id,
+            scope=scope,
+            rejected_by=user_id,
+            reason=reason,
+            notes=notes,
+            token_payload=token_payload,
+            tenant_id=tenant_id,
+            trace_id=trace_id,
+            request_id=request_id,
+        )
+    except Exception as exc:
+        logger.warning("Failed to emit waiver.rejected audit event: %s", exc)
+
+    # 5. Build response
+    return _row_to_response(row)

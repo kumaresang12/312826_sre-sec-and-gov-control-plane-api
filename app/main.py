@@ -50,14 +50,19 @@ from service.evidencePackValidateService import (
 )
 from middleware.requestLogging import RequestLoggingMiddleware
 from middleware.auditLogging import AuditLoggingMiddleware
-from schemas.waivers import CreateWaiverRequest as CreateWaiverRequestSchema, WaiverResponse as WaiverResponseSchema, SearchWaiversRequest, SearchWaiversResponse
+from schemas.waivers import CreateWaiverRequest as CreateWaiverRequestSchema, WaiverResponse as WaiverResponseSchema, SearchWaiversRequest, SearchWaiversResponse, ApproveWaiverRequest, RejectWaiverRequest
 from service.waiverService import (
     create_waiver,
+    approve_waiver,
+    reject_waiver,
     WaiverServiceError,
     WaiverDuplicateError,
     WaiverForbiddenError,
     WaiverInvalidScopeError,
     WaiverInvalidExpirationError,
+    WaiverNotFoundError,
+    WaiverSelfApprovalError,
+    WaiverInvalidStatusError,
 )
 
 logger = logging.getLogger(__name__)
@@ -1318,6 +1323,114 @@ async def search_waivers_endpoint(
         raise HTTPException(status_code=500, detail=exc.message)
     except Exception as exc:
         logger.error("Unexpected error searching waivers: %s", exc)
+        raise HTTPException(status_code=500, detail="An unexpected server error occurred")
+
+
+@app.post("/v1/waivers/{waiver_id}:approve", response_model=WaiverResponseSchema)
+async def approve_waiver_endpoint(
+    waiver_id: str,
+    request_body: ApproveWaiverRequest,
+    request: Request,
+    response: Response,
+    x_trace_id: str = Header(..., alias="x-trace-id"),
+    x_request_id: str = Header(..., alias="x-request-id"),
+    token_payload: dict = Depends(verify_token),
+    adapter=Depends(get_adapter),
+):
+    """Approve a waiver request.
+
+    Transitions the waiver from ``requested`` to ``approved``.
+    Records the approver, evidence, and timestamp. Syncs the approved
+    waiver to OPA. Emits a ``waiver.approved`` audit event.
+
+    Required Roles: security-admin, platform-admin
+    """
+    logger.info("POST /v1/waivers/%s:approve - x-trace-id: %s", waiver_id, x_trace_id)
+    response.headers["x-trace-id"] = x_trace_id
+    response.headers["x-request-id"] = x_request_id
+
+    # Authorize via OPA Decision API
+    # await authorize_request(request, f"/waivers/{waiver_id}:approve", "POST", {"x-trace-id": x_trace_id, "x-request-id": x_request_id})
+
+    try:
+        result = await approve_waiver(
+            db=adapter,
+            token_payload=token_payload,
+            waiver_id=waiver_id,
+            evidence_refs=request_body.evidence_refs,
+            notes=request_body.notes,
+            trace_id=x_trace_id,
+            request_id=x_request_id,
+        )
+        return result
+    except WaiverSelfApprovalError as exc:
+        raise HTTPException(status_code=403, detail=exc.message)
+    except WaiverNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=exc.message)
+    except WaiverInvalidStatusError as exc:
+        raise HTTPException(status_code=409, detail=exc.message)
+    except WaiverServiceError as exc:
+        logger.error("WaiverServiceError approving waiver %s: %s", waiver_id, exc)
+        if getattr(exc, "code", None) == "UNAUTHORIZED":
+            raise HTTPException(status_code=401, detail=exc.message)
+        if getattr(exc, "code", None) == "INVALID_WAIVER_ID":
+            raise HTTPException(status_code=400, detail=exc.message)
+        raise HTTPException(status_code=500, detail=exc.message)
+    except Exception as exc:
+        logger.error("Unexpected error approving waiver %s: %s", waiver_id, exc)
+        raise HTTPException(status_code=500, detail="An unexpected server error occurred")
+
+
+@app.post("/v1/waivers/{waiver_id}:reject", response_model=WaiverResponseSchema)
+async def reject_waiver_endpoint(
+    waiver_id: str,
+    request_body: RejectWaiverRequest,
+    request: Request,
+    response: Response,
+    x_trace_id: str = Header(..., alias="x-trace-id"),
+    x_request_id: str = Header(..., alias="x-request-id"),
+    token_payload: dict = Depends(verify_token),
+    adapter=Depends(get_adapter),
+):
+    """Reject a waiver request.
+
+    Transitions the waiver from ``requested`` to ``rejected``.
+    Records the rejection reason, reviewer, and timestamp.
+    Emits a ``waiver.rejected`` audit event.
+
+    Required Roles: security-admin, platform-admin
+    """
+    logger.info("POST /v1/waivers/%s:reject - x-trace-id: %s", waiver_id, x_trace_id)
+    response.headers["x-trace-id"] = x_trace_id
+    response.headers["x-request-id"] = x_request_id
+
+    # Authorize via OPA Decision API
+    # await authorize_request(request, f"/waivers/{waiver_id}:reject", "POST", {"x-trace-id": x_trace_id, "x-request-id": x_request_id})
+
+    try:
+        result = await reject_waiver(
+            db=adapter,
+            token_payload=token_payload,
+            waiver_id=waiver_id,
+            reason=request_body.reason,
+            notes=request_body.notes,
+            trace_id=x_trace_id,
+            request_id=x_request_id,
+        )
+        return result
+    except WaiverNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=exc.message)
+    except WaiverInvalidStatusError as exc:
+        raise HTTPException(status_code=409, detail=exc.message)
+    except WaiverServiceError as exc:
+        logger.error("WaiverServiceError rejecting waiver %s: %s", waiver_id, exc)
+        if getattr(exc, "code", None) == "UNAUTHORIZED":
+            raise HTTPException(status_code=401, detail=exc.message)
+        if getattr(exc, "code", None) == "INVALID_WAIVER_ID":
+            raise HTTPException(status_code=400, detail=exc.message)
+        raise HTTPException(status_code=500, detail=exc.message)
+    except Exception as exc:
+        logger.error("Unexpected error rejecting waiver %s: %s", waiver_id, exc)
         raise HTTPException(status_code=500, detail="An unexpected server error occurred")
 
 
