@@ -83,7 +83,7 @@ jobs:
   # ============================================
   build-and-deploy:
     name: Build & Deploy
-    uses: Accenture-NEU/312826_ci-cd/.github/workflows/py-k8s-build-deploy.yml@dev
+    uses: Accenture-NEU/312826_ci-cd/.github/workflows/py-k8s-build-deploy.yml@feat/RIAI-3797-sofiaDisableNamespaceCreation
     with:
 
       # Working directory where the application source code is located
