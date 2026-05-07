@@ -15,6 +15,8 @@
 
 name: Build and Deploy
 
+run-name: "Build and Deploy - API [${{ inputs.environment }}/${{ (inputs.deploy && 'deploy') || (inputs['dry-run'] && 'dry-run') || 'build' }}]"
+
 on:
   # push:
   #   branches:
@@ -43,6 +45,7 @@ on:
         options:
           - devops11
           - devops15
+          - devops19
           - dev01
           - demo01
           - demo02
@@ -150,8 +153,14 @@ jobs:
       # Controlled via workflow_dispatch input
       deploy: ${{ inputs.deploy }}
 
+      # Namespace creation is disabled — the security-api namespace must be
+      # provisioned via OpenTofu scripts in 312826_Infrastructure before this
+      # pipeline runs. The pipeline will fail if the namespace does not exist.
+      create-namespace: false
+
       # Kubernetes namespace where the application will be deployed
-      # The namespace could already exist in the cluster, if not include a manifest to create it in the k8s-manifests-path
+      # The namespace is managed externally via OpenTofu scripts from 312826_Infrastructure.
+      # It must exist before the pipeline runs; if missing, the pipeline will fail.
       k8s-namespace: 'security-api'
 
       # Path to Kubernetes manifests (relative to repository root)
