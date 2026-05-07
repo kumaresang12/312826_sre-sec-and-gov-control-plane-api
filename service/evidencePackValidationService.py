@@ -1266,7 +1266,7 @@ async def evidencePackValidationService(
     pack_incomplete = False
     pack_has_warning = False
 
-    if len(_pack_validation_findings) > 1:
+    if len(_pack_validation_findings) > 0:
         pack_failed = True
 
     for expected in normalized_controls:
