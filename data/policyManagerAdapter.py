@@ -31,3 +31,17 @@ class PolicyManagerAdapter(ABC):
         waiver_entry: dict,
     ) -> dict:
         """Sync a waiver entry to the policy engine and return the written waiver entry."""
+
+    @abstractmethod
+    def delete_policy_waiver(
+        self,
+        tenant: str,
+        waiver_type: str,
+        resource_id: str,
+        waiver_id: str,
+    ) -> None:
+        """Remove a single waiver entry (by waiver_id) from the policy engine.
+
+        Must be a no-op when the waiver is not present (idempotent).
+        Raises PolicyRetrievalError on network or policy engine failures.
+        """

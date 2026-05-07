@@ -112,3 +112,42 @@ class PolicyManagerService:
             raise PolicyManagerServiceError(
                 f"Failed to sync waiver to OPA: {exc}"
             ) from exc
+
+    def delete_policy_waiver(
+        self,
+        tenant: str,
+        waiver_type: str,
+        resource_id: str,
+        waiver_id: str,
+    ) -> None:
+        """Remove a single waiver entry (by waiver_id) from OPA.
+
+        Idempotent — no error is raised when the waiver is not present.
+
+        Args:
+            tenant:      Tenant identifier.
+            waiver_type: Waiver type (e.g. "connector", "tool").
+            resource_id: Resource whose waiver array is being updated.
+            waiver_id:   ID of the waiver entry to remove.
+
+        Raises:
+            PolicyManagerServiceError: On OPA network or HTTP failures.
+        """
+        try:
+            return self._adapter.delete_policy_waiver(
+                tenant=tenant,
+                waiver_type=waiver_type,
+                resource_id=resource_id,
+                waiver_id=waiver_id,
+            )
+        except (ValueError, PolicyRetrievalError, requests.RequestException) as exc:
+            logger.error(
+                "OPA waiver delete failed for tenant '%s' resource '%s' waiver '%s': %s",
+                tenant,
+                resource_id,
+                waiver_id,
+                exc,
+            )
+            raise PolicyManagerServiceError(
+                f"Failed to delete waiver from OPA: {exc}"
+            ) from exc

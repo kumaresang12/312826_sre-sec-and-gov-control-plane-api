@@ -168,3 +168,35 @@ def emit_waiver_requested(
     except Exception as exc:
         logger.warning("Unexpected error in emit_waiver_requested: %s", exc)
     return event
+
+
+def emit_waiver_expired(
+    *,
+    waiver_id: str,
+    expires_at: Optional[str],
+    tenant_id: Optional[str] = None,
+    trace_id: Optional[str] = None,
+    request_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Emit ``waiver.expired`` when a waiver is cleaned up after its expiry date.
+
+    This event is fired by the expiry cron job — there is no live HTTP request
+    context, so ``token_payload`` is intentionally omitted.  The actor fields
+    will resolve to ``None`` / ``[]``, which is expected for system-initiated
+    lifecycle events.
+    """
+    event = build_event(
+        event_type=EVENT_WAIVER_EXPIRED,
+        action="expired",
+        waiver_id=waiver_id,
+        token_payload=None,
+        tenant_id=tenant_id,
+        payload={"expires_at": expires_at},
+        trace_id=trace_id,
+        request_id=request_id,
+    )
+    try:
+        _safe_publish(event, context="waiver.expired")
+    except Exception as exc:
+        logger.warning("Unexpected error in emit_waiver_expired: %s", exc)
+    return event

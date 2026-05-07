@@ -64,6 +64,9 @@ CONFIG = {
             "sessionToken": os.getenv("AWS_SESSION_TOKEN")
         }
     },
+    "jobs": {
+        "waiverExpiryCronSchedule": os.getenv("WAIVER_EXPIRY_CRON_SCHEDULE", "0 0 * * *"),
+    },
     "kafka": {
         "bootstrapServers": os.getenv("KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:9092"),
         "serialization": os.getenv("KAFKA_SERIALIZATION", "json"),  # "json" or "avro"
