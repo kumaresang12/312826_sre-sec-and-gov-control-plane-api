@@ -107,6 +107,8 @@ class EvidencePackValidateService:
                 storage=storage,
                 db=self._db,
                 strict_mode=strict_mode,
+                x_trace_id=trace_id,
+                x_request_id=request_id,
             )
         except Exception:
             await self._restore_pack_status(pack_model.pack_id, previous_status)

@@ -62,6 +62,13 @@ token_validation_counter = meter.create_counter(
     unit="1",
 )
 
+# Evidence pack business metrics
+evidence_packs_exported_counter = meter.create_counter(
+    "evidence.packs.exported.total",
+    description="Number of evidence packs exported/downloaded.",
+    unit="1",
+)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -798,7 +805,7 @@ async def list_controls_endpoint(
     response: Response,
     x_trace_id: str = Header(..., alias="x-trace-id"),
     x_request_id: str = Header(..., alias="x-request-id"),
-    _token: dict = Depends(verify_token),
+    token_payload: dict = Depends(verify_token),
     adapter=Depends(get_adapter)
 ):
     """Return a paginated list of compliance controls.
@@ -806,7 +813,14 @@ async def list_controls_endpoint(
     Supports optional filtering by ``control_set``, ``owner``, ``frequency``,
     and ``enabled`` (active/inactive). Requires a valid Keycloak Bearer token.
     """
-    logger.debug(f"GET /v1/controls - Params: {params}, x-trace-id: {x_trace_id}, x-request-id: {x_request_id}")
+    tenant_id = extract_realm_from_issuer(token_payload.get("iss", ""))
+    logger.debug(f"GET /v1/controls - Params: {params}, x-trace-id: {x_trace_id}, x-request-id: {x_request_id}, tenant_id: {tenant_id}",
+        extra={
+            "tenant_id": tenant_id,
+            "x-trace-id": x_trace_id,
+            "x-request-id": x_request_id,
+        }
+    )
     response.headers["x-trace-id"] = x_trace_id
     response.headers["x-request-id"] = x_request_id
     await authorize_request(request, "/controls", "GET", {"x-trace-id": x_trace_id, "x-request-id": x_request_id})
@@ -815,7 +829,13 @@ async def list_controls_endpoint(
         logger.debug(f"Controls list result: count={len(result.controls)} page={result.pagination.page} total={result.pagination.total_count}")
         return result
     except DatabaseServiceError as exc:
-        logger.error(f"DatabaseServiceError in list_controls_endpoint: {exc}")
+        logger.error("DatabaseServiceError in list_controls_endpoint: %s", exc,
+            extra={
+                "tenant_id": tenant_id,
+                "x-trace-id": x_trace_id,
+                "x-request-id": x_request_id,
+            },
+        )
         raise HTTPException(status_code=500, detail=str(exc))
 
 
@@ -827,7 +847,7 @@ async def get_control_endpoint(
     x_trace_id: str = Header(..., alias="x-trace-id"),
     x_request_id: str = Header(..., alias="x-request-id"),
     control_id: str = Path(..., max_length=50, pattern=r"^[\w-]+$"),
-    _token: dict = Depends(verify_token),
+    token_payload: dict = Depends(verify_token),
     adapter=Depends(get_adapter)
 ):
     """Fetch a single control by its ID.
@@ -835,7 +855,14 @@ async def get_control_endpoint(
     Returns 404 with error code ``CONTROL_NOT_FOUND`` when the ID does not
     exist. Requires a valid Keycloak Bearer token.
     """
-    logger.debug(f"GET /v1/controls/{{control_id}} - control_id: {control_id}, x-trace-id: {x_trace_id}, x-request-id: {x_request_id}")
+    tenant_id = extract_realm_from_issuer(token_payload.get("iss", ""))
+    logger.debug(f"GET /v1/controls/{{control_id}} - control_id: {control_id}, x-trace-id: {x_trace_id}, x-request-id: {x_request_id}",
+        extra={
+            "tenant_id": tenant_id,
+            "x-trace-id": x_trace_id,
+            "x-request-id": x_request_id,
+        }             
+    )
     response.headers["x-trace-id"] = x_trace_id
     response.headers["x-request-id"] = x_request_id
     await authorize_request(request, f"/controls/{control_id}", "GET", {"x-trace-id": x_trace_id, "x-request-id": x_request_id})
@@ -843,11 +870,25 @@ async def get_control_endpoint(
         result = await controlsService.get_control_service(adapter, control_id)
         logger.debug(f"Control fetched: control_id={control_id}")
         return result
-    except ControlNotFoundError:
-        # Let the custom exception handler handle it
+    except ControlNotFoundError as exc:
+        logger.warning("Control not found: control_id=%s: %s", control_id, exc,
+            extra={
+                "control_id": control_id,
+                "tenant_id": tenant_id,
+                "x-trace-id": x_trace_id,
+                "x-request-id": x_request_id,
+            },
+        )
         raise
     except DatabaseServiceError as exc:
-        logger.error(f"DatabaseServiceError in get_control_endpoint: {exc}")
+        logger.error("DatabaseServiceError in get_control_endpoint: %s", exc,
+            extra={
+                "control_id": control_id,
+                "tenant_id": tenant_id,
+                "x-trace-id": x_trace_id,
+                "x-request-id": x_request_id,
+            },
+        )
         raise HTTPException(status_code=500, detail=str(exc))
 
 
@@ -902,12 +943,23 @@ async def search_evidence_packs_endpoint(
             adapter, tenant_id, request_body
         )
         logger.debug(
-            f"Evidence packs search result: count={len(result.evidence_packs)} "
-            f"page={result.pagination.page} total={result.pagination.total_count}"
+            "Evidence packs search result: count=%s page=%s total=%s",
+            len(result.evidence_packs), result.pagination.page, result.pagination.total_count,
+            extra={
+                "tenant_id": tenant_id,
+                "x-trace-id": x_trace_id,
+                "x-request-id": x_request_id,
+            },
         )
         return result
     except DatabaseServiceError as exc:
-        logger.error(f"DatabaseServiceError in search_evidence_packs_endpoint: {exc}")
+        logger.error("DatabaseServiceError in search_evidence_packs_endpoint: %s", exc,
+            extra={
+                "tenant_id": tenant_id,
+                "x-trace-id": x_trace_id,
+                "x-request-id": x_request_id,
+            },
+        )
         raise HTTPException(status_code=500, detail=str(exc))
         
         
@@ -933,6 +985,7 @@ async def export_evidence_pack(
     # Set response headers
     response.headers["x-trace-id"] = x_trace_id
     response.headers["x-request-id"] = x_request_id
+    tenant_id = extract_realm_from_issuer(token_payload.get("iss", ""))
     await authorize_request(request, f"/evidence-packs/{pack_id}:export", "GET", {"x-trace-id": x_trace_id, "x-request-id": x_request_id})
 
     # Validate pack_id as UUID via Pydantic.
@@ -955,15 +1008,37 @@ async def export_evidence_pack(
             request_id=x_request_id,
         )
     except EvidencePackExportError as exc:
-        logger.error("EvidencePackExportError for pack %s: %s", pack_id, exc)
+        logger.error("EvidencePackExportError for pack %s: %s", pack_id, exc,
+            extra={
+                "pack_id": pack_id,
+                "tenant_id": tenant_id,
+                "x-trace-id": x_trace_id,
+                "x-request-id": x_request_id,
+            }
+        )
         raise HTTPException(
             status_code=500,
             detail="An unexpected server error occurred during evidence processing"
         )
-    except EvidencePackNotFoundError:
+    except EvidencePackNotFoundError as exc:
+        logger.warning("Evidence pack not found for export: pack_id=%s: %s", pack_id, exc,
+            extra={
+                "pack_id": pack_id,
+                "tenant_id": tenant_id,
+                "x-trace-id": x_trace_id,
+                "x-request-id": x_request_id,
+            },
+        )
         raise
     except Exception as exc:
-        logger.error("Unexpected error exporting pack %s: %s", pack_id, exc)
+        logger.error("Unexpected error exporting pack %s: %s", pack_id, exc,
+            extra={
+                "pack_id": pack_id,
+                "tenant_id": tenant_id,
+                "x-trace-id": x_trace_id,
+                "x-request-id": x_request_id,
+            }
+        )
         raise HTTPException(
             status_code=500,
             detail="An unexpected server error occurred during evidence processing"
@@ -981,6 +1056,22 @@ async def export_evidence_pack(
             detail="An unexpected server error occurred during evidence processing"
         )
 
+    tenant_id = result.get("tenant_id", "")
+    evidence_packs_exported_counter.add(1, {"tenant_id": tenant_id})
+    _export_validation_status = result.get("validation_status", "")
+    _export_gap_count = result.get("validation_details", {}).get("rules_failed", 0)
+    logger.info(
+        "Evidence pack exported: pack_id=%s tenant_id=%s validation_status=%s gap_count=%s trace_id=%s",
+        pack_id, tenant_id, _export_validation_status, _export_gap_count, x_trace_id,
+        extra={
+            "pack_id": pack_id,
+            "tenant_id": tenant_id,
+            "validation_status": _export_validation_status,
+            "gap_count": _export_gap_count,
+            "x-trace-id": x_trace_id,
+            "x-request-id": x_request_id,
+        },
+    )
     return result
 
 
@@ -1032,6 +1123,8 @@ async def generate_evidence_pack(
         result = await evidencePackGenerationService(
             pack_id=pack_id,
             tenant_id=jwt_tenant_id,
+            x_trace_id=x_trace_id,
+            x_request_id=x_request_id,
             control_set=request_body.control_set,
             time_start=time_start,
             time_end=time_end,
@@ -1048,17 +1141,34 @@ async def generate_evidence_pack(
             audit_parameters=request_body.model_dump(mode="json"),
         )
     except EvidencePackGenerationError as exc:
-        logger.error("EvidencePackGenerationError for pack %s: %s", pack_id, exc)
+        logger.error(
+            "EvidencePackGenerationError for pack %s: %s tenant_id=%s control_set=%s trace_id=%s request_id=%s",
+            pack_id, exc, jwt_tenant_id, request_body.control_set, x_trace_id, x_request_id,
+            extra={
+                "pack_id": pack_id,
+                "tenant_id": jwt_tenant_id,
+                "x-trace-id": x_trace_id,
+                "x-request-id": x_request_id,
+            }
+        )
         raise HTTPException(status_code=500, detail=str(exc))
     except Exception as exc:
-        logger.error("Unexpected error generating pack %s: %s", pack_id, exc)
+        logger.error(
+            "Unexpected error generating pack %s: %s tenant_id=%s control_set=%s trace_id=%s request_id=%s",
+            pack_id, exc, jwt_tenant_id, request_body.control_set, x_trace_id, x_request_id,
+            extra={
+                "pack_id": pack_id,
+                "tenant_id": jwt_tenant_id,
+                "x-trace-id": x_trace_id,
+                "x-request-id": x_request_id,
+            }
+        )
         raise HTTPException(
             status_code=500,
             detail="An unexpected server error occurred during evidence pack generation."
         )
 
     return result
-
 
 @app.post(
     "/v1/evidence-packs/{pack_id}:validate",
@@ -1071,7 +1181,7 @@ async def validate_evidence_pack(
     validation_request: ValidateEvidencePackRequest | None = Body(default=None),
     x_trace_id: str = Header(..., alias="x-trace-id"),
     x_request_id: str = Header(..., alias="x-request-id"),
-    _token: dict = Depends(verify_token),
+    token_payload: dict = Depends(verify_token),
     adapter=Depends(get_adapter),
     _: None = Depends(verify_pack_tenant_access),
 ):
@@ -1090,16 +1200,25 @@ async def validate_evidence_pack(
             detail=f"Invalid pack_id '{pack_id}': must be a valid UUID",
         )
 
+    tenant_id = extract_realm_from_issuer(token_payload.get("iss", ""))
     service = EvidencePackValidateService(adapter)
     try:
         return await service.validate(
             pack_id,
             validation_request,
-            token_payload=_token,
+            token_payload=token_payload,
             trace_id=x_trace_id,
             request_id=x_request_id,
         )
     except EvidencePackValidationNotFoundError as exc:
+        logger.warning("Evidence pack not found for validation: pack_id=%s: %s", pack_id, exc,
+            extra={
+                "pack_id": pack_id,
+                "tenant_id": tenant_id,
+                "x-trace-id": x_trace_id,
+                "x-request-id": x_request_id,
+            },
+        )
         return JSONResponse(
             status_code=404,
             content=ErrorResponse(
@@ -1110,6 +1229,14 @@ async def validate_evidence_pack(
             headers=trace_headers,
         )
     except EvidencePackValidationConflictError as exc:
+        logger.warning("Evidence pack validation conflict: pack_id=%s: %s", pack_id, exc,
+            extra={
+                "pack_id": pack_id,
+                "tenant_id": tenant_id,
+                "x-trace-id": x_trace_id,
+                "x-request-id": x_request_id,
+            },
+        )
         return JSONResponse(
             status_code=409,
             content=ErrorResponse(
@@ -1120,13 +1247,27 @@ async def validate_evidence_pack(
             headers=trace_headers,
         )
     except (EvidencePackValidationExecutionError, DatabaseServiceError) as exc:
-        logger.error("Failed to validate evidence pack %s: %s", pack_id, exc)
+        logger.error("Failed to validate evidence pack %s: %s", pack_id, exc,
+            extra={
+                "pack_id": pack_id,
+                "tenant_id": tenant_id,
+                "x-trace-id": x_trace_id,
+                "x-request-id": x_request_id,
+            },             
+        )
         raise HTTPException(
             status_code=500,
             detail="An unexpected server error occurred during evidence validation",
         )
     except Exception as exc:
-        logger.error("Unhandled error validating evidence pack %s: %s", pack_id, exc)
+        logger.error("Unhandled error validating evidence pack %s: %s", pack_id, exc,
+            extra={
+                "pack_id": pack_id,
+                "tenant_id": tenant_id,
+                "x-trace-id": x_trace_id,
+                "x-request-id": x_request_id,
+            },
+        )
         raise HTTPException(
             status_code=500,
             detail="An unexpected server error occurred during evidence validation",
@@ -1158,6 +1299,8 @@ async def get_evidence_pack(
         response.headers["x-request-id"] = x_request_id
     await authorize_request(request, f"/evidence-packs/{pack_id}", "GET", {"x-trace-id": x_trace_id, "x-request-id": x_request_id or ""})
 
+    tenant_id = extract_realm_from_issuer(token_payload.get("iss", ""))
+
     try:
         uuid.UUID(pack_id)
     except ValueError:
@@ -1167,6 +1310,7 @@ async def get_evidence_pack(
         )
 
     db = adapter
+    
     try:
         result = await evidencePackRetrievalService(
             pack_id=pack_id,
@@ -1175,26 +1319,63 @@ async def get_evidence_pack(
             db=db,
             trace_id=x_trace_id,
             request_id=x_request_id,
-        )
+            )
     except EvidencePackNotFoundError:
-        logger.warning("Evidence pack not found: pack_id=%s trace_id=%s", pack_id, x_trace_id)
+        logger.warning("Evidence pack not found: pack_id=%s trace_id=%s", pack_id, x_trace_id,
+            extra={
+                "pack_id": pack_id,
+                "tenant_id": tenant_id,
+                "x-trace-id": x_trace_id,
+                "x-request-id": x_request_id,
+            },               
+        )
         raise HTTPException(
             status_code=404,
             detail=f"Evidence pack '{pack_id}' not found"
         )
     except EvidencePackRetrievalError as exc:
-        logger.error("EvidencePackRetrievalError: pack_id=%s error=%s", pack_id, exc)
+        logger.error("EvidencePackRetrievalError: pack_id=%s error=%s", pack_id, exc,
+            extra={
+                "pack_id": pack_id,
+                "tenant_id": tenant_id,
+                "x-trace-id": x_trace_id,
+                "x-request-id": x_request_id,
+            },              
+        )
         raise HTTPException(
             status_code=500,
             detail="An unexpected server error occurred while retrieving the evidence pack."
         )
     except Exception as exc:
-        logger.error("Unexpected error retrieving pack %s: %s", pack_id, exc)
+        logger.error("Unexpected error retrieving pack %s: %s", pack_id, exc,
+            extra={
+                "pack_id": pack_id,
+                "tenant_id": tenant_id,
+                "x-trace-id": x_trace_id,
+                "x-request-id": x_request_id,
+            },             
+        )
         raise HTTPException(
             status_code=500,
             detail="An unexpected server error occurred while retrieving the evidence pack."
         )
 
+    pack_status = result.get("status", "") if isinstance(result, dict) else ""
+    pack_validation_status = result.get("validation_status", "") if isinstance(result, dict) else ""
+    pack_gap_count = result.get("validation_details", {}).get("rules_failed", 0) if isinstance(result, dict) else 0
+    logger.debug(
+        "Evidence pack retrieved: pack_id=%s status=%s validation_status=%s gap_count=%s tenant_id=%s trace_id=%s",
+        pack_id, pack_status, pack_validation_status, pack_gap_count, tenant_id, x_trace_id,
+        extra={
+            "pack_id": pack_id,
+            "pack_status": pack_status,
+            "validation_status": pack_validation_status,
+            "gap_count": pack_gap_count,
+            "tenant_id": tenant_id,
+            "x-trace-id": x_trace_id,
+            "x-request-id": x_request_id or "",
+        },
+    )
     return result
 
 

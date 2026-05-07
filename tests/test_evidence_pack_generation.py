@@ -632,6 +632,8 @@ class TestEvidencePackGenerationServiceEntry:
                 result = await evidencePackGenerationService(
                     pack_id=PACK_ID,
                     tenant_id=TENANT_ID,
+                    x_trace_id="",
+                    x_request_id="",
                     control_set="SOC2",
                     time_start=_TIME_START,
                     time_end=_TIME_END,
@@ -655,6 +657,8 @@ class TestEvidencePackGenerationServiceEntry:
                 result = await evidencePackGenerationService(
                     pack_id=PACK_ID,
                     tenant_id=TENANT_ID,
+                    x_trace_id="",
+                    x_request_id="",
                     control_set="SOC2",
                     time_start=_TIME_START,
                     time_end=_TIME_END,
@@ -678,6 +682,8 @@ class TestEvidencePackGenerationServiceEntry:
                 result = await evidencePackGenerationService(
                     pack_id=PACK_ID,
                     tenant_id=TENANT_ID,
+                    x_trace_id="",
+                    x_request_id="",
                     control_set="SOC2",
                     time_start=_TIME_START,
                     time_end=_TIME_END,
@@ -701,6 +707,8 @@ class TestEvidencePackGenerationServiceEntry:
                 result = await evidencePackGenerationService(
                     pack_id=PACK_ID,
                     tenant_id=TENANT_ID,
+                    x_trace_id="",
+                    x_request_id="",
                     control_set="SOC2",
                     time_start=_TIME_START,
                     time_end=_TIME_END,
@@ -722,6 +730,8 @@ class TestEvidencePackGenerationServiceEntry:
             await evidencePackGenerationService(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -741,6 +751,8 @@ class TestEvidencePackGenerationServiceEntry:
             await evidencePackGenerationService(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -762,6 +774,8 @@ class TestEvidencePackGenerationServiceEntry:
                 await evidencePackGenerationService(
                     pack_id=PACK_ID,
                     tenant_id=TENANT_ID,
+                    x_trace_id="",
+                    x_request_id="",
                     control_set="SOC2",
                     time_start=_TIME_START,
                     time_end=_TIME_END,
@@ -785,6 +799,8 @@ class TestEvidencePackGenerationServiceEntry:
                 await evidencePackGenerationService(
                     pack_id=PACK_ID,
                     tenant_id=TENANT_ID,
+                    x_trace_id="",
+                    x_request_id="",
                     control_set="SOC2",
                     time_start=_TIME_START,
                     time_end=_TIME_END,
@@ -808,6 +824,8 @@ class TestEvidencePackGenerationServiceEntry:
                 await evidencePackGenerationService(
                     pack_id=PACK_ID,
                     tenant_id=TENANT_ID,
+                    x_trace_id="",
+                    x_request_id="",
                     control_set="SOC2",
                     time_start=_TIME_START,
                     time_end=_TIME_END,
@@ -832,6 +850,8 @@ class TestEvidencePackGenerationServiceEntry:
                 await evidencePackGenerationService(
                     pack_id=PACK_ID,
                     tenant_id=TENANT_ID,
+                    x_trace_id="",
+                    x_request_id="",
                     control_set="SOC2",
                     time_start=_TIME_START,
                     time_end=_TIME_END,
@@ -867,6 +887,8 @@ class TestRunGenerationBackgroundTask:
             await _run_generation(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -895,6 +917,8 @@ class TestRunGenerationBackgroundTask:
             await _run_generation(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -918,6 +942,8 @@ class TestRunGenerationBackgroundTask:
             await _run_generation(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1447,6 +1473,8 @@ class TestRunGenerationInnerException:
             await _run_generation(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1558,6 +1586,8 @@ class TestGeneratePackContent:
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1574,10 +1604,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1599,10 +1632,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1631,10 +1667,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1661,6 +1700,8 @@ class TestGeneratePackContent:
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1692,6 +1733,8 @@ class TestGeneratePackContent:
         await _generate_pack_content(
             pack_id=PACK_ID,
             tenant_id=TENANT_ID,
+            x_trace_id="",
+            x_request_id="",
             control_set="SOC2",
             time_start=_TIME_START,
             time_end=_TIME_END,
@@ -1708,10 +1751,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1730,10 +1776,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1759,10 +1808,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1792,10 +1844,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1835,10 +1890,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1888,10 +1946,13 @@ class TestGeneratePackContent:
         ), patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1931,10 +1992,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1967,10 +2031,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -2002,10 +2069,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -2038,11 +2108,14 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             # Must not raise
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -2070,10 +2143,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -2102,10 +2178,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -2197,6 +2276,7 @@ class TestGenerationAuditEmits:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ), \
              patch(
             "service.evidencePackGenerationService.emit_generated"
@@ -2231,6 +2311,7 @@ class TestGenerationAuditEmits:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ), \
              patch(
             "service.evidencePackGenerationService.emit_generated",

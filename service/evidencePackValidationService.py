@@ -5,6 +5,7 @@ import io
 import json
 import logging
 import re
+import time
 import uuid
 from collections import OrderedDict, defaultdict
 from dataclasses import dataclass, field
@@ -14,10 +15,28 @@ from typing import Any, Callable, Iterable, Optional
 from fastapi import HTTPException
 from pydantic import BaseModel
 
+from config.otel_config import get_meter
 from data.storage.s3 import S3StorageAdapter
 from service.databaseService import DatabaseService
 
 logger = logging.getLogger(__name__)
+
+_meter = get_meter("evidence.validation")
+_validation_duration_histogram = _meter.create_histogram(
+    "evidence.pack.validation.duration_ms",
+    description="Time spent validating the generated pack against the control rules in milliseconds",
+    unit="ms",
+)
+_packs_validated_counter = _meter.create_counter(
+    "evidence.packs.validated.total",
+    description="Number of evidence packs successfully validated.",
+    unit="1",
+)
+_packs_incomplete_counter = _meter.create_counter(
+    "evidence.packs.incomplete.total",
+    description="Number of evidence packs that were generated but have validation gaps and the pack is marked incomplete.",
+    unit="1",
+)
 
 _CSV_PREFETCH_CONCURRENCY = 10
 _POLICY_VERSION_FILENAME = "policy_version.json"
@@ -1137,6 +1156,8 @@ async def evidencePackValidationService(
     storage: S3StorageAdapter,
     db: DatabaseService,
     strict_mode: bool = False,
+    x_trace_id: str = "",
+    x_request_id: str = "",
 ) -> dict[str, Any]:
     """Validate an evidence pack ZIP and persist per-control validation results."""
     pack_id = pack.pack_id
@@ -1145,6 +1166,7 @@ async def evidencePackValidationService(
         logger.error("Storage adapter missing required methods for pack_id=%s", pack_id)
         raise TypeError("storage must provide listFilesInZip(pack_id) and zipDownloadStreaming(pack_id, file_path).")
 
+    _validation_start = time.monotonic()
     time_start = pack.time_window_start.astimezone(timezone.utc)
     time_end = pack.time_window_end.astimezone(timezone.utc)
     now = datetime.now(timezone.utc)
@@ -1312,7 +1334,36 @@ async def evidencePackValidationService(
         if hasattr(storage, "get_s3_url")
         else None
     )
-    logger.info("Evidence pack validation complete: pack_id=%s status=%s", pack_id, validation_status)
+    gap_count = validation_details.get("rules_failed", 0)
+    logger.info(
+        "Evidence pack validation completed: pack_id=%s validation_status=%s gap_count=%s tenant_id=%s trace_id=%s",
+        pack_id, validation_status, gap_count, pack.tenant_id, x_trace_id,
+        extra={
+            "pack_id": str(pack_id),
+            "validation_status": validation_status,
+            "gap_count": gap_count,
+            "tenant_id": pack.tenant_id,
+            "x-trace-id": x_trace_id,
+            "x-request-id": x_request_id,
+        },
+    )
+
+    # Record OTEL metrics for validation duration and pack outcome.
+    _duration_ms = round((time.monotonic() - _validation_start) * 1000, 2)
+    _validation_duration_histogram.record(
+        _duration_ms,
+        {"tenant_id": pack.tenant_id, "control_set": pack.control_set, "validation_status": validation_status},
+    )
+    if validation_status in {"complete", "complete_with_warnings"}:
+        _packs_validated_counter.add(
+            1,
+            {"tenant_id": pack.tenant_id, "control_set": pack.control_set, "validation_status": validation_status},
+        )
+    if validation_status == "incomplete":
+        _packs_incomplete_counter.add(
+            1,
+            {"tenant_id": pack.tenant_id, "control_set": pack.control_set},
+        )
 
     # Persist
     await _persist_control_results(db, control_results)

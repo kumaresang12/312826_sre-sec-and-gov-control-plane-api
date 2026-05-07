@@ -601,6 +601,8 @@ class TestEvidencePackGenerationServiceUnit:
                 result = await evidencePackGenerationService(
                     pack_id=PACK_ID,
                     tenant_id=TENANT_ID,
+                    x_trace_id="",
+                    x_request_id="",
                     control_set="SOC2",
                     time_start=datetime(2025, 1, 1, tzinfo=timezone.utc),
                     time_end=datetime(2025, 3, 31, tzinfo=timezone.utc),
@@ -626,6 +628,8 @@ class TestEvidencePackGenerationServiceUnit:
             await evidencePackGenerationService(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=datetime(2025, 1, 1, tzinfo=timezone.utc),
                 time_end=datetime(2025, 3, 31, tzinfo=timezone.utc),
@@ -653,6 +657,8 @@ class TestEvidencePackGenerationServiceUnit:
                 await evidencePackGenerationService(
                     pack_id=PACK_ID,
                     tenant_id=TENANT_ID,
+                    x_trace_id="",
+                    x_request_id="",
                     control_set="SOC2",
                     time_start=datetime(2025, 1, 1, tzinfo=timezone.utc),
                     time_end=datetime(2025, 3, 31, tzinfo=timezone.utc),
