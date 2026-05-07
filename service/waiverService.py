@@ -433,6 +433,7 @@ async def approve_waiver(
         "approved_by": user_id,
         "approved_at": now,
         "approval_notes": notes,
+        "approval_evidence_refs": evidence_refs,
         "updated_at": now,
     }
 

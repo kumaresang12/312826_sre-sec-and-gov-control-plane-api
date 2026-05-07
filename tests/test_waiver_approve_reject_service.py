@@ -119,9 +119,10 @@ class TestApproveWaiver:
         assert result["approval_chain"][0]["notes"] == "Approved after review"
         assert len(result["approval_chain"][0]["evidence_refs"]) == 1
         mock_db.update.assert_called_once()
-        # Verify approval_notes is stored in DB
+        # Verify approval_notes and approval_evidence_refs are stored in DB
         update_kwargs = mock_db.update.call_args[1]
         assert update_kwargs["updates"]["approval_notes"] == "Approved after review"
+        assert update_kwargs["updates"]["approval_evidence_refs"] == ["https://jira.example.com/RISK-1234"]
         mock_emit.assert_called_once()
         mock_thread.assert_called_once()
 
