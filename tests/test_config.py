@@ -11,7 +11,7 @@ class TestConfig:
     
     def test_get_config_defaults(self):
         """Test getting default configuration values."""
-        from app.config import get_config
+        from config.config import get_config
         
         config = get_config()
         
@@ -24,7 +24,7 @@ class TestConfig:
     
     def test_get_config_keycloak(self):
         """Test Keycloak configuration."""
-        from app.config import get_config
+        from config.config import get_config
         
         config = get_config()
         
@@ -35,7 +35,7 @@ class TestConfig:
     
     def test_get_config_opa(self):
         """Test OPA configuration."""
-        from app.config import get_config
+        from config.config import get_config
         
         config = get_config()
         
@@ -45,7 +45,7 @@ class TestConfig:
     
     def test_get_config_cors(self):
         """Test CORS configuration."""
-        from app.config import get_config
+        from config.config import get_config
         
         config = get_config()
         
@@ -54,7 +54,7 @@ class TestConfig:
     
     def test_get_config_api_features(self):
         """Test API features configuration."""
-        from app.config import get_config
+        from config.config import get_config
         
         config = get_config()
         
@@ -65,7 +65,7 @@ class TestConfig:
     
     def test_get_config_security_headers(self):
         """Test security headers configuration."""
-        from app.config import get_config
+        from config.config import get_config
         
         config = get_config()
         headers = config['apiFeatures']['securityHeaders']['defaultHeaders']
@@ -87,10 +87,10 @@ class TestConfig:
         }):
             # Reload the module to pick up env vars
             import importlib
-            import app.config
-            importlib.reload(app.config)
+            import config.config as cfg_mod
+            importlib.reload(cfg_mod)
             
-            config = app.config.get_config()
+            config = cfg_mod.get_config()
             
             assert config['logLevel'] == 'DEBUG'
             assert config['keycloak']['url'] == 'https://custom.keycloak.com'
@@ -99,7 +99,7 @@ class TestConfig:
     
     def test_get_jwt_mapper(self):
         """Test getting JWT mapper configuration."""
-        from app.config import get_jwt_mapper
+        from config.config import get_jwt_mapper
         
         mapper = get_jwt_mapper()
         
@@ -111,7 +111,7 @@ class TestConfig:
     
     def test_get_jwt_mapper_claim_mappings(self):
         """Test JWT mapper claim mappings."""
-        from app.config import get_jwt_mapper
+        from config.config import get_jwt_mapper
         
         mapper = get_jwt_mapper()
         mappings = mapper['claimMappings']
@@ -124,7 +124,7 @@ class TestConfig:
     
     def test_get_jwt_mapper_required_claims(self):
         """Test JWT mapper required claims."""
-        from app.config import get_jwt_mapper
+        from config.config import get_jwt_mapper
         
         mapper = get_jwt_mapper()
         required = mapper['requiredClaims']
@@ -141,7 +141,7 @@ class TestConfig:
     
     def test_get_jwt_mapper_default_values(self):
         """Test JWT mapper default values."""
-        from app.config import get_jwt_mapper
+        from config.config import get_jwt_mapper
         
         mapper = get_jwt_mapper()
         defaults = mapper['defaultValues']
@@ -151,7 +151,7 @@ class TestConfig:
     
     def test_get_jwt_mapper_opa_request_mapping(self):
         """Test JWT mapper OPA request mapping."""
-        from app.config import get_jwt_mapper
+        from config.config import get_jwt_mapper
         
         mapper = get_jwt_mapper()
         opa_mapping = mapper['opaRequestMapping']
@@ -228,7 +228,7 @@ class TestConfig:
     
     def test_aud_is_optional(self):
         """Test that aud is not in required claims (optional)."""
-        from app.config import get_jwt_mapper
+        from config.config import get_jwt_mapper
         
         mapper = get_jwt_mapper()
         required = mapper['requiredClaims']

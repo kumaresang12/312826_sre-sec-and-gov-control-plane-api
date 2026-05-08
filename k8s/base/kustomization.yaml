@@ -69,6 +69,73 @@ patches:
                   value: '${CORS_ORIGINS}'
                 - name: ENABLE_SECURITY_HEADERS
                   value: "${ENABLE_SECURITY_HEADERS}"
+                # ── Kafka ───────────────────────────────────────────────────────
+                - name: KAFKA_BOOTSTRAP_SERVERS
+                  value: "${KAFKA_BOOTSTRAP_SERVERS}"
+                - name: KAFKA_SERIALIZATION
+                  value: "${KAFKA_SERIALIZATION}"
+                - name: KAFKA_SCHEMA_REGISTRY_URL
+                  value: "${KAFKA_SCHEMA_REGISTRY_URL}"
+                - name: KAFKA_SECURITY_PROTOCOL
+                  value: "${KAFKA_SECURITY_PROTOCOL}"
+                - name: KAFKA_SASL_MECHANISM
+                  value: "${KAFKA_SASL_MECHANISM}"
+                - name: KAFKA_SASL_USERNAME
+                  value: "${KAFKA_SASL_USERNAME}"
+                - name: KAFKA_SASL_PASSWORD
+                  value: "${KAFKA_SASL_PASSWORD}"
+                # ── Kafka Producer ──────────────────────────────────────────────
+                - name: KAFKA_PRODUCER_ENABLE_IDEMPOTENCE
+                  value: "${KAFKA_PRODUCER_ENABLE_IDEMPOTENCE}"
+                - name: KAFKA_PRODUCER_ACKS
+                  value: "${KAFKA_PRODUCER_ACKS}"
+                - name: KAFKA_PRODUCER_RETRIES
+                  value: "${KAFKA_PRODUCER_RETRIES}"
+                - name: KAFKA_PRODUCER_RETRY_BACKOFF_MS
+                  value: "${KAFKA_PRODUCER_RETRY_BACKOFF_MS}"
+                - name: KAFKA_PRODUCER_LINGER_MS
+                  value: "${KAFKA_PRODUCER_LINGER_MS}"
+                - name: KAFKA_PRODUCER_BATCH_SIZE
+                  value: "${KAFKA_PRODUCER_BATCH_SIZE}"
+                - name: KAFKA_PRODUCER_COMPRESSION_TYPE
+                  value: "${KAFKA_PRODUCER_COMPRESSION_TYPE}"
+                - name: KAFKA_PRODUCER_FLUSH_TIMEOUT_SECONDS
+                  value: "${KAFKA_PRODUCER_FLUSH_TIMEOUT_SECONDS}"
+                # ── Kafka Topics ───────────────────────────────────────────────
+                - name: KAFKA_AUDIT_TOPIC
+                  value: "${KAFKA_AUDIT_TOPIC}"
+                - name: KAFKA_TOPIC_TRACES
+                  value: "${KAFKA_TOPIC_TRACES}"
+                - name: KAFKA_TOPIC_LOGS
+                  value: "${KAFKA_TOPIC_LOGS}"
+                - name: KAFKA_TOPIC_METRICS
+                  value: "${KAFKA_TOPIC_METRICS}"
+                # ── Kafka Decision Audit ────────────────────────────────────────
+                - name: KAFKA_DECISION_AUDIT_SERVICE
+                  value: "${KAFKA_DECISION_AUDIT_SERVICE}"
+                - name: KAFKA_DECISION_AUDIT_EVENT_VERSION
+                  value: "${KAFKA_DECISION_AUDIT_EVENT_VERSION}"
+                - name: KAFKA_DECISION_AUDIT_EVENT_TYPE_BASE
+                  value: "${KAFKA_DECISION_AUDIT_EVENT_TYPE_BASE}"
+                # ── OpenTelemetry ───────────────────────────────────────────────
+                - name: OTEL_ENABLED
+                  value: "${OTEL_ENABLED}"
+                - name: OTEL_SERVICE_NAME
+                  value: "${OTEL_SERVICE_NAME}"
+                - name: OTEL_ENVIRONMENT
+                  value: "${OTEL_ENVIRONMENT}"
+                - name: OTEL_TRACES_EXPORTER
+                  value: "${OTEL_TRACES_EXPORTER}"
+                - name: OTEL_METRICS_EXPORTER
+                  value: "${OTEL_METRICS_EXPORTER}"
+                - name: OTEL_LOGS_EXPORTER
+                  value: "${OTEL_LOGS_EXPORTER}"
+                - name: OTEL_EXPORTER_OTLP_ENDPOINT
+                  value: "${OTEL_EXPORTER_OTLP_ENDPOINT}"
+                - name: OTEL_EXPORTER_OTLP_PROTOCOL
+                  value: "${OTEL_EXPORTER_OTLP_PROTOCOL}"
+                - name: OTEL_XRAY_LOG_CORRELATION
+                  value: "${OTEL_XRAY_LOG_CORRELATION}"
     target:
       kind: Deployment
       name: security-api

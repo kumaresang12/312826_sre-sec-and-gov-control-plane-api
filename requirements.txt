@@ -5,6 +5,22 @@ PyJWT==2.8.0
 cryptography==41.0.7
 requests==2.31.0
 python-multipart==0.0.6
+confluent-kafka>=2.6.0
+# Optional: For Avro serialization with Schema Registry
+# confluent-kafka[avro]>=2.6.0
+
+# OpenTelemetry Core
+opentelemetry-api>=1.20.0
+opentelemetry-sdk>=1.20.0
+
+# OpenTelemetry Exporters – OTLP (Grafana, Datadog, Dynatrace, etc.)
+opentelemetry-exporter-otlp-proto-grpc>=1.20.0
+opentelemetry-exporter-otlp-proto-http>=1.20.0
+
+# OpenTelemetry Auto-instrumentation
+opentelemetry-instrumentation-fastapi>=0.41b0
+opentelemetry-instrumentation-requests>=0.41b0
+opentelemetry-instrumentation-logging>=0.41b0
 
 # Testing dependencies
 pytest==7.4.3

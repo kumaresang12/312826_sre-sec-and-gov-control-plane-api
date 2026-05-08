@@ -12,7 +12,7 @@ from typing import Dict, Any
 @pytest.fixture(scope='session', autouse=True)
 def mock_external_dependencies():
     """Mock external dependencies at session level before any imports."""
-    with patch('app.config.get_config') as mock_config, \
+    with patch('config.config.get_config') as mock_config, \
          patch('requests.get') as mock_get:
         
         # Mock get_config to return full test configuration
@@ -61,6 +61,13 @@ def reset_env_vars():
     yield
     os.environ.clear()
     os.environ.update(original_env)
+
+
+@pytest.fixture(autouse=True)
+def mock_audit_publish():
+    """Prevent actual Kafka publishing via audit middleware during tests."""
+    with patch('middleware.auditLogging._publish_audit_event'):
+        yield
 
 
 @pytest.fixture

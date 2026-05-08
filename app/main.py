@@ -9,13 +9,25 @@ import jwt
 import logging
 import time
 
-from app.config import get_config
+from config.config import get_config
+from config.otel_config import init_otel, get_tracer, get_meter
 from data.keycloakAdapter import fetch_realm_public_key
 from service import authorizationService
 from service.authorizationService import extract_realm_from_issuer, validate_issuer
 from middleware.securityHeaders import SecurityHeadersMiddleware
+from middleware.requestLogging import RequestLoggingMiddleware
+from middleware.auditLogging import AuditLoggingMiddleware
 
 logger = logging.getLogger(__name__)
+tracer = get_tracer("controller")
+meter = get_meter("controller")
+
+# Business metrics
+token_validation_counter = meter.create_counter(
+    "token.validations.total",
+    description="Count of JWT token validation attempts",
+    unit="1",
+)
 
 app = FastAPI(title="Authorization Decision API", version="1.0.0")
 
@@ -70,22 +82,43 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     )
 
 def setup_app():
+    # Initialise OpenTelemetry *before* anything else so console logging
+    # and trace-context injection are active from the start.
+    init_otel()
+
     config = get_config()
-    logging.basicConfig(level=config.get('logLevel', 'INFO'))
-    
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=config['cors']['origins'],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
-    
-    if config.get('apiFeatures', {}).get('enableSecurityHeaders', False):
-        headers = config['apiFeatures']['securityHeaders']['defaultHeaders']
-        app.add_middleware(SecurityHeadersMiddleware, headers=headers)
-        logger.info("Security headers middleware enabled")
-    
+    # NOTE: logging.basicConfig removed – console setup is now handled
+    # inside init_otel() → _setup_console_logging() which respects LOG_LEVEL.
+
+    # Guard against re-adding middleware (e.g. when setup_app is called
+    # multiple times in tests).  Starlette ≥0.28 raises RuntimeError if
+    # middleware is added after the ASGI app has started.
+    try:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=config['cors']['origins'],
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+
+        app.add_middleware(RequestLoggingMiddleware)
+        app.add_middleware(AuditLoggingMiddleware)
+
+        if config.get('apiFeatures', {}).get('enableSecurityHeaders', False):
+            headers = config['apiFeatures']['securityHeaders']['defaultHeaders']
+            app.add_middleware(SecurityHeadersMiddleware, headers=headers)
+            logger.info("Security headers middleware enabled")
+    except RuntimeError:
+        logger.debug("Middleware already registered (app already started)")
+
+    # Auto-instrument FastAPI (creates spans for every inbound request)
+    try:
+        from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+        FastAPIInstrumentor.instrument_app(app)
+    except ImportError:
+        logger.debug("opentelemetry-instrumentation-fastapi not installed")
+
     return config
 
 config = setup_app()
@@ -125,68 +158,84 @@ def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
     Raises:
         HTTPException: If token verification fails
     """
-    try:
-        token = credentials.credentials
-        
-        # Step 1: Decode token WITHOUT verification to extract issuer
-        unverified_payload = jwt.decode(
-            token, 
-            options={"verify_signature": False}
-        )
-        issuer = unverified_payload.get('iss')
-        
-        if not issuer:
-            logger.error("Token missing 'iss' (issuer) claim")
-            raise HTTPException(status_code=401, detail="Token missing issuer claim")
-        
-        # Step 2: Validate issuer comes from our configured Keycloak instance
-        if not validate_issuer(issuer):
-            config = get_config()
-            expected_url = config.get('keycloak', {}).get('url', 'configured Keycloak')
-            logger.error(f"Token issuer '{issuer}' does not match configured Keycloak '{expected_url}'")
-            raise HTTPException(status_code=401, detail="Token issuer not from trusted Keycloak instance")
-        
-        # Step 3: Extract realm from issuer URL
-        realm = extract_realm_from_issuer(issuer)
-        
-        if not realm or realm == "unknown":
-            logger.error(f"Failed to extract realm from issuer: {issuer}")
-            raise HTTPException(status_code=401, detail="Invalid issuer format")
-        
-        logger.debug(f"Token from realm: {realm} (issuer: {issuer})")
-        
-        # Step 4: Fetch public key for this specific realm
+    with tracer.start_as_current_span("verify_token") as span:
         try:
-            public_key = fetch_realm_public_key(realm)
+            token = credentials.credentials
+            
+            # Step 1: Decode token WITHOUT verification to extract issuer
+            unverified_payload = jwt.decode(
+                token, 
+                options={"verify_signature": False}
+            )
+            issuer = unverified_payload.get('iss')
+            
+            if not issuer:
+                logger.error("Token missing 'iss' (issuer) claim")
+                token_validation_counter.add(1, {"status": "failure", "reason": "missing_issuer"})
+                raise HTTPException(status_code=401, detail="Token missing issuer claim")
+            
+            span.set_attribute("token.issuer", issuer)
+
+            # Step 2: Validate issuer comes from our configured Keycloak instance
+            if not validate_issuer(issuer):
+                config = get_config()
+                expected_url = config.get('keycloak', {}).get('url', 'configured Keycloak')
+                logger.error(f"Token issuer '{issuer}' does not match configured Keycloak '{expected_url}'")
+                token_validation_counter.add(1, {"status": "failure", "reason": "untrusted_issuer"})
+                raise HTTPException(status_code=401, detail="Token issuer not from trusted Keycloak instance")
+            
+            # Step 3: Extract realm from issuer URL
+            realm = extract_realm_from_issuer(issuer)
+            
+            if not realm or realm == "unknown":
+                logger.error(f"Failed to extract realm from issuer: {issuer}")
+                token_validation_counter.add(1, {"status": "failure", "reason": "invalid_issuer_format"})
+                raise HTTPException(status_code=401, detail="Invalid issuer format")
+            
+            span.set_attribute("token.realm", realm)
+            logger.debug(f"Token from realm: {realm} (issuer: {issuer})")
+            
+            # Step 4: Fetch public key for this specific realm
+            try:
+                public_key = fetch_realm_public_key(realm)
+            except Exception as e:
+                logger.error(f"Failed to fetch public key for realm '{realm}': {str(e)}")
+                token_validation_counter.add(1, {"status": "failure", "reason": "key_fetch_failed"})
+                raise HTTPException(status_code=401, detail="Failed to fetch realm public key")
+            
+            # Step 5: NOW verify the token with the correct public key
+            unverified_header = jwt.get_unverified_header(token)
+            logger.debug(f"Token algorithm: {unverified_header.get('alg')}")
+            
+            payload = jwt.decode(
+                token, 
+                public_key, 
+                algorithms=["RS256", "RS384", "RS512"], 
+                options={"verify_aud": False}
+            )
+            
+            span.set_attribute("token.user", payload.get('preferred_username', 'unknown'))
+            logger.debug(f"Token verified for user: {payload.get('preferred_username')} in realm: {realm}")
+            token_validation_counter.add(1, {"status": "success"})
+            return payload
+        except jwt.InvalidAlgorithmError as e:
+            logger.error(f"Algorithm not supported: {str(e)}")
+            token_validation_counter.add(1, {"status": "failure", "reason": "invalid_algorithm"})
+            raise HTTPException(status_code=401, detail="Token algorithm not supported")
+        except jwt.ExpiredSignatureError:
+            logger.error("Token has expired")
+            token_validation_counter.add(1, {"status": "failure", "reason": "expired"})
+            raise HTTPException(status_code=401, detail="Token has expired")
+        except jwt.InvalidTokenError as e:
+            logger.error(f"Invalid token: {str(e)}")
+            token_validation_counter.add(1, {"status": "failure", "reason": "invalid_token"})
+            raise HTTPException(status_code=401, detail="Invalid token")
+        except HTTPException:
+            raise
         except Exception as e:
-            logger.error(f"Failed to fetch public key for realm '{realm}': {str(e)}")
-            raise HTTPException(status_code=401, detail="Failed to fetch realm public key")
-        
-        # Step 5: NOW verify the token with the correct public key
-        unverified_header = jwt.get_unverified_header(token)
-        logger.debug(f"Token algorithm: {unverified_header.get('alg')}")
-        
-        payload = jwt.decode(
-            token, 
-            public_key, 
-            algorithms=["RS256", "RS384", "RS512"], 
-            options={"verify_aud": False}
-        )
-        
-        logger.debug(f"Token verified for user: {payload.get('preferred_username')} in realm: {realm}")
-        return payload
-    except jwt.InvalidAlgorithmError as e:
-        logger.error(f"Algorithm not supported: {str(e)}")
-        raise HTTPException(status_code=401, detail="Token algorithm not supported")
-    except jwt.ExpiredSignatureError:
-        logger.error("Token has expired")
-        raise HTTPException(status_code=401, detail="Token has expired")
-    except jwt.InvalidTokenError as e:
-        logger.error(f"Invalid token: {str(e)}")
-        raise HTTPException(status_code=401, detail="Invalid token")
-    except Exception as e:
-        logger.error(f"Token verification failed: {str(e)}")
-        raise HTTPException(status_code=401, detail="Token verification failed")
+            logger.error(f"Token verification failed: {str(e)}")
+            token_validation_counter.add(1, {"status": "failure", "reason": "unknown"})
+            raise HTTPException(status_code=401, detail="Token verification failed")
 
 @app.post("/v1/policies/decide")
 def evaluate_authorization(
@@ -401,7 +450,7 @@ def evaluate_authorization(
         "x-request-id": x_request_id
     }
     
-    result = authorizationService.evaluate_authorization_service(token_payload, auth_request.dict(), headers)
+    result = authorizationService.evaluate_authorization_service(token_payload, auth_request.dict(), headers, audit_sink=request.state)
     
     # Set response headers
     response.headers["x-trace-id"] = x_trace_id
@@ -430,3 +479,39 @@ def health_check(request: Request):
         raise HTTPException(status_code=503, detail=result)
     
     return result
+
+
+@app.on_event("shutdown")
+async def _flush_otel_providers():
+    """Force-flush all OTEL providers on uvicorn shutdown.
+
+    BatchSpanProcessor and BatchLogRecordProcessor hold records in memory for
+    up to their export-interval (default 5 s) before sending.  Without an
+    explicit flush here, any records buffered in that window are silently
+    dropped when the process exits — they never reach the Kafka exporters.
+
+    This hook runs before Python's atexit handlers, giving the Kafka producer
+    time to complete delivery before the process tears down.
+    """
+    from opentelemetry import trace, metrics
+    from opentelemetry._logs import get_logger_provider
+
+    _log = logging.getLogger(__name__)
+
+    try:
+        trace.get_tracer_provider().force_flush(timeout_millis=10_000)
+        _log.debug("OTEL TracerProvider flushed on shutdown")
+    except Exception as exc:
+        _log.warning("OTEL TracerProvider flush failed: %s", exc)
+
+    try:
+        get_logger_provider().force_flush(timeout_millis=10_000)
+        _log.debug("OTEL LoggerProvider flushed on shutdown")
+    except Exception as exc:
+        _log.warning("OTEL LoggerProvider flush failed: %s", exc)
+
+    try:
+        metrics.get_meter_provider().shutdown()
+        _log.debug("OTEL MeterProvider shut down on shutdown")
+    except Exception as exc:
+        _log.warning("OTEL MeterProvider shutdown failed: %s", exc)

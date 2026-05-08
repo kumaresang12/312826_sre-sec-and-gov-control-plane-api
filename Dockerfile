@@ -24,6 +24,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy application code
 COPY app/ ./app/
+COPY config/ ./config/
 COPY data/ ./data/
 COPY middleware/ ./middleware/
 COPY service/ ./service/
