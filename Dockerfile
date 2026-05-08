@@ -29,6 +29,7 @@ COPY data/ ./data/
 COPY middleware/ ./middleware/
 COPY schemas/ ./schemas/
 COPY service/ ./service/
+COPY utils/ ./utils/
 
 # Create policies directory
 RUN mkdir -p policies
