@@ -206,13 +206,28 @@ jobs:
       #         - KEYCLOAK_URL=${KEYCLOAK_URL}
       #
       ssm-parameters: |
+        # ── General ────────────────────────────────────────────────────────
+        PYTHONUNBUFFERED=/riai/secgov/pythonunbuffered
+        LOG_LEVEL=/riai/secgov/log_level
+        # ── Keycloak ───────────────────────────────────────────────────────
         KEYCLOAK_URL=/riai/keycloak/external_url
         KEYCLOAK_REALM=/riai/keycloak/realm_name
+        # ── OPA ────────────────────────────────────────────────────────────
         OPA_URL=/riai/opa/endpoint
+        OPA_AUTHZ_POLICY=/riai/secgov/opa_authz_policy
+        OPA_POLICY_VERSION=/riai/secgov/opa_policy_version
+        # ── CORS & Security Headers ────────────────────────────────────────
+        CORS_ORIGINS=/riai/secgov/cors_origins
+        ENABLE_SECURITY_HEADERS=/riai/secgov/enable_security_headers
+        # ── Security API Deployment ─────────────────────────────────────────
+        SECURITY_API_REPLICAS=/riai/secgov/control_plane_api/replicas
+        SECURITY_API_REQUESTS_CPU=/riai/secgov/control_plane_api/requests_cpu
+        SECURITY_API_REQUESTS_MEMORY=/riai/secgov/control_plane_api/requests_memory
+        SECURITY_API_LIMITS_CPU=/riai/secgov/control_plane_api/limits_cpu
+        SECURITY_API_LIMITS_MEMORY=/riai/secgov/control_plane_api/limits_memory
 
-      # Whether to fail the workflow if an SSM parameter is not found
-      # Default: false (missing parameters are skipped with a warning)
-      # ssm-fail-on-missing: false
+      # Keep false until all SSM parameters above are provisioned in every deployable environment.
+      ssm-fail-on-missing: false
  
       # Dry-run mode - preview deployment without making actual changes
       # Useful for validating manifests and seeing what would be deployed

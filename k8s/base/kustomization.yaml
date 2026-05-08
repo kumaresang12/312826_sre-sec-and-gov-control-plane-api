@@ -15,23 +15,60 @@ images:
   - name: security-api
     newName: security-api
 
+# =============================================================================
+# Environment Variable Injection via SSM
+# =============================================================================
+# All env vars are injected via a strategic merge patch.
+# K8s uses 'name' as the merge key for env arrays, so each entry merges
+# cleanly without duplicates and overlays can replace individual vars by name.
+# ${VAR_NAME} placeholders are substituted by envsubst in CI/CD after reading
+# each value from AWS SSM Parameter Store.
+# See .github/workflows/build-deploy-reusable.yml for the SSM path mapping.
+# =============================================================================
 patches:
   - patch: |-
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: KEYCLOAK_URL
-          value: "${KEYCLOAK_URL}"
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: KEYCLOAK_REALM
-          value: "${KEYCLOAK_REALM}"
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: OPA_URL
-          value: "${OPA_URL}"
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: security-api
+      spec:
+        # Replica count sourced from SSM: /{env}/riai/secgov/control_plane_api/replicas
+        replicas: ${SECURITY_API_REPLICAS}
+        template:
+          spec:
+            containers:
+            - name: security-api
+              # Resource requests/limits sourced from SSM: /{env}/riai/secgov/control_plane_api/*
+              resources:
+                requests:
+                  cpu: "${SECURITY_API_REQUESTS_CPU}"
+                  memory: "${SECURITY_API_REQUESTS_MEMORY}"
+                limits:
+                  cpu: "${SECURITY_API_LIMITS_CPU}"
+                  memory: "${SECURITY_API_LIMITS_MEMORY}"
+              env:
+                # ── General ────────────────────────────────────────────────────
+                - name: PYTHONUNBUFFERED
+                  value: "${PYTHONUNBUFFERED}"
+                - name: LOG_LEVEL
+                  value: "${LOG_LEVEL}"
+                # ── Keycloak ───────────────────────────────────────────────────
+                - name: KEYCLOAK_URL
+                  value: "${KEYCLOAK_URL}"
+                - name: KEYCLOAK_REALM
+                  value: "${KEYCLOAK_REALM}"
+                # ── OPA ────────────────────────────────────────────────────────
+                - name: OPA_URL
+                  value: "${OPA_URL}"
+                - name: OPA_AUTHZ_POLICY
+                  value: "${OPA_AUTHZ_POLICY}"
+                - name: OPA_POLICY_VERSION
+                  value: "${OPA_POLICY_VERSION}"
+                # ── CORS & Security Headers ─────────────────────────────────────
+                - name: CORS_ORIGINS
+                  value: '${CORS_ORIGINS}'
+                - name: ENABLE_SECURITY_HEADERS
+                  value: "${ENABLE_SECURITY_HEADERS}"
     target:
       kind: Deployment
       name: security-api
