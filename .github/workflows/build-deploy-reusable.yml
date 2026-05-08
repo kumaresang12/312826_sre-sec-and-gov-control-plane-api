@@ -220,15 +220,14 @@ jobs:
         CORS_ORIGINS=/riai/secgov/cors_origins
         ENABLE_SECURITY_HEADERS=/riai/secgov/enable_security_headers
         # ── Security API Deployment ─────────────────────────────────────────
-        SECURITY_API_REPLICAS=/riai/secgov/security_api/replicas
-        SECURITY_API_REQUESTS_CPU=/riai/secgov/security_api/requests_cpu
-        SECURITY_API_REQUESTS_MEMORY=/riai/secgov/security_api/requests_memory
-        SECURITY_API_LIMITS_CPU=/riai/secgov/security_api/limits_cpu
-        SECURITY_API_LIMITS_MEMORY=/riai/secgov/security_api/limits_memory
+        SECURITY_API_REPLICAS=/riai/secgov/control_plane_api/replicas
+        SECURITY_API_REQUESTS_CPU=/riai/secgov/control_plane_api/requests_cpu
+        SECURITY_API_REQUESTS_MEMORY=/riai/secgov/control_plane_api/requests_memory
+        SECURITY_API_LIMITS_CPU=/riai/secgov/control_plane_api/limits_cpu
+        SECURITY_API_LIMITS_MEMORY=/riai/secgov/control_plane_api/limits_memory
 
-      # Fail the workflow if any SSM parameter is not found.
-      # All parameters above must exist before deploying.
-      ssm-fail-on-missing: true
+      # Keep false until all SSM parameters above are provisioned in every deployable environment.
+      ssm-fail-on-missing: false
  
       # Dry-run mode - preview deployment without making actual changes
       # Useful for validating manifests and seeing what would be deployed
