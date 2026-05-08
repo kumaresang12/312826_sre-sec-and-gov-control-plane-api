@@ -27,6 +27,7 @@ COPY app/ ./app/
 COPY config/ ./config/
 COPY data/ ./data/
 COPY middleware/ ./middleware/
+COPY schemas/ ./schemas/
 COPY service/ ./service/
 
 # Create policies directory
