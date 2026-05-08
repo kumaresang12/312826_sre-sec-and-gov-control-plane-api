@@ -7,7 +7,8 @@ metadata:
     app: security-api
     version: v1
 spec:
-  replicas: 2
+  # NOTES!!!! replicas is set via kustomize patch to allow for environment-specific scaling
+  # replicas: 2 --- original ---
   selector:
     matchLabels:
       app: security-api
@@ -25,13 +26,14 @@ spec:
         - containerPort: 8003
           name: http
           protocol: TCP
-        resources:
-          requests:
-            memory: "256Mi"
-            cpu: "250m"
-          limits:
-            memory: "512Mi"
-            cpu: "500m"
+        # NOTES!!!! env vars and resource requests/limits are set via kustomize patch to allow for environment-specific configuration
+        # resources: --- original ---
+        #   requests: 
+        #     memory: "256Mi"
+        #     cpu: "250m"
+        #   limits:
+        #     memory: "512Mi"
+        #     cpu: "500m"
         livenessProbe:
           httpGet:
             path: /v1/policies/health
