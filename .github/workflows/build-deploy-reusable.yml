@@ -45,8 +45,8 @@ on:
         options:
           - devops11
           - devops15
-          - dev01
           - devops19
+          - dev01
           - demo01
           - demo02
           - uat01
