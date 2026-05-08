@@ -21,6 +21,22 @@ CONFIG = {
         "authzPolicy": os.getenv("OPA_AUTHZ_POLICY", "/v1/data/authz/v1/decision/decision"),
         "policyVersion": os.getenv("OPA_POLICY_VERSION", "v1.0.0")
     },
+    "decision_api_url": os.getenv("DECISION_API_URL", "http://localhost:8003"),
+    "postgres": {
+        # Set POSTGRES_DSN to a full DSN string to override individual params.
+        "dsn": os.getenv("POSTGRES_DSN"),
+        "host": os.getenv("POSTGRES_HOST"),
+        "port": os.getenv("POSTGRES_PORT"),
+        "database": os.getenv("POSTGRES_DB"),
+        "user": os.getenv("POSTGRES_USER"),
+        "password": os.getenv("POSTGRES_PASSWORD"),
+        "schema": os.getenv("POSTGRES_SCHEMA"),
+        "pool_min_size": os.getenv("POSTGRES_POOL_MIN"),
+        "pool_max_size": os.getenv("POSTGRES_POOL_MAX"),
+        "tables": {
+            "evidence_packs": os.getenv("POSTGRES_TABLE_EVIDENCE_PACKS", "evidence_packs")
+        }
+    },
     "cors": {
         "origins": json.loads(os.getenv("CORS_ORIGINS", '["http://localhost:3000", "http://127.0.0.1:3000"]'))
     },
@@ -38,6 +54,15 @@ CONFIG = {
             }
         }
     },
+    "aws": {
+        "s3": {
+            "bucketName": os.getenv("AWS_S3_BUCKET_NAME", "local-riai-secgov-audit-files"),
+            "region": os.getenv("AWS_REGION", "us-east-1"),
+            "accessKeyId": os.getenv("AWS_ACCESS_KEY_ID"),
+            "secretAccessKey": os.getenv("AWS_SECRET_ACCESS_KEY"),
+            "sessionToken": os.getenv("AWS_SESSION_TOKEN")
+        }
+    },
     "kafka": {
         "bootstrapServers": os.getenv("KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:9092"),
         "serialization": os.getenv("KAFKA_SERIALIZATION", "json"),  # "json" or "avro"
@@ -53,6 +78,16 @@ CONFIG = {
             "batchSize": int(os.getenv("KAFKA_PRODUCER_BATCH_SIZE", "16384")),
             "compressionType": os.getenv("KAFKA_PRODUCER_COMPRESSION_TYPE", "snappy"),
             "flushTimeoutSeconds": float(os.getenv("KAFKA_PRODUCER_FLUSH_TIMEOUT_SECONDS", "10.0")),
+        },
+        "consumer": {
+            "topic": os.getenv("KAFKA_CONSUMER_TOPIC", "secgov.audit.events"),
+            "groupId": os.getenv("KAFKA_CONSUMER_GROUP_ID", "audit-events-consumer-group"),
+            "autoOffsetReset": os.getenv("KAFKA_CONSUMER_AUTO_OFFSET_RESET", "earliest"),
+            "enableAutoCommit": os.getenv("KAFKA_CONSUMER_ENABLE_AUTO_COMMIT", "false").lower() == "true",
+            "maxPollIntervalMs": int(os.getenv("KAFKA_CONSUMER_MAX_POLL_INTERVAL_MS", "300000")),
+            "sessionTimeoutMs": int(os.getenv("KAFKA_CONSUMER_SESSION_TIMEOUT_MS", "45000")),
+            "heartbeatIntervalMs": int(os.getenv("KAFKA_CONSUMER_HEARTBEAT_INTERVAL_MS", "3000")),
+            "pollTimeoutSeconds": float(os.getenv("KAFKA_CONSUMER_POLL_TIMEOUT_SECONDS", "1.0")),
         },
         "security": {
             "protocol": os.getenv("KAFKA_SECURITY_PROTOCOL", "PLAINTEXT"),  # PLAINTEXT | SASL_PLAINTEXT | SASL_SSL | SSL
@@ -116,7 +151,8 @@ JWT_MAPPER = {
     "requiredClaims": [
         "roles",
         "azp",
-        "iss"
+        "iss",
+        "region"
     ],
     "defaultValues": {
         "tenant_id": "unknown"
@@ -159,7 +195,8 @@ JWT_MAPPER = {
             "resource": "{{request.data.resource}}",
             "trace_context": {
                 "trace_id": "{{headers.x-trace-id}}",
-                "request_id": "{{headers.x-request-id}}"
+                "request_id": "{{headers.x-request-id}}",
+                "run_id": "{{headers.x-request-id}}"
             },
             "jwt": {
                 "azp": "{{azp}}",

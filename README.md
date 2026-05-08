@@ -8,6 +8,7 @@ A JWT-based authorization API that evaluates access decisions using configurable
 - **OPA Policy Evaluation**: Authorization decisions via Open Policy Agent
 - **Health Monitoring**: Service health check with dependency status
 - **Security Headers**: Optional response security headers middleware
+- **Evidence Pack Streaming**: Stream evidence pack ZIP files to AWS S3 for compliance audits
 
 ## Quick Start
 
@@ -20,6 +21,10 @@ uvicorn app.main:app --reload --port 8003
 ```
 
 ## API Endpoints
+
+### Documentation
+- `GET /docs` - Swagger UI backed by the OpenAPI spec
+- `GET /openapi.yaml` - Raw OpenAPI spec file (`api-spec.yaml`)
 
 ### Authorization
 - `POST /v1/policies/decide` - Evaluate authorization decision
@@ -64,3 +69,108 @@ curl "http://localhost:8003/v1/policies/health"
 ### Keycloak Settings
 - `url`: Keycloak server URL
 - `realm`: Keycloak realm name
+
+## Local AWS Setup
+
+Before running features that interact with AWS (e.g. S3 evidence pack streaming), ensure your local AWS credentials and config are refreshed and correctly set.
+
+> **Reminder:** Update the bucket name and region in your config as needed for your target environment.
+> Check `app/config.py` (or the relevant config file) for the `aws.s3.bucket` and `aws.s3.region` values and confirm they match your intended environment before running locally.
+
+### 1. Re-login / Refresh Credentials
+
+#### WSL / Bash
+```bash
+# Re-login to refresh your SSO session
+aws login --profile my-profile
+
+# Export fresh credentials into the current shell session
+eval "$(aws configure export-credentials --profile my-profile --format env)"
+```
+
+#### PowerShell
+```powershell
+# Re-login to refresh your SSO session
+aws login --profile my-profile
+
+# Export fresh credentials into the current PowerShell session
+aws configure export-credentials --profile my-profile --format powershell | Invoke-Expression
+```
+
+---
+
+### 2. Set AWS Profile for the Session
+
+#### WSL / Bash
+```bash
+export AWS_PROFILE=my-profile
+```
+
+#### PowerShell
+```powershell
+$env:AWS_PROFILE = "my-profile"
+```
+
+---
+
+### 3. Verify AWS Environment Variables
+
+Use these commands to confirm your credentials and profile are set correctly.
+
+#### WSL / Bash
+```bash
+env | grep AWS_
+```
+
+#### PowerShell
+```powershell
+Get-ChildItem Env: | Where-Object { $_.Name -like "AWS_*" }
+```
+
+---
+
+## Evidence Pack Streaming
+
+This service includes functionality for streaming evidence pack ZIP files to AWS S3. Evidence packs contain compliance audit data organized by control sets and control IDs.
+
+**Supported Formats:**
+- **CSV**: Audit log exports for compliance verification
+- **JSON**: Machine-readable evidence for integration with external GRC tools  
+- **PDF**: Customer-facing compliance reports and documentation
+
+**Quick Example:**
+```python
+from app.config import get_config
+from data.storage.s3 import S3StorageAdapter
+
+config = get_config()
+storage = S3StorageAdapter(config["aws"]["s3"])
+
+# Upload CSV audit log
+url = storage.zipUploadStreaming(
+    pack_id="c8e6d9e4-d96c-4f11-95d0-366a3010d84c",
+    file_path="control-AC-01/audit_events.csv",
+    file_content=b"timestamp,user,action\n..."
+)
+
+# Upload JSON for GRC tools
+url = storage.zipUploadStreaming(
+    pack_id="c8e6d9e4-d96c-4f11-95d0-366a3010d84c",
+    file_path="control-AC-01/evidence.json",
+    file_content=b'{"type": "audit_event", "pattern": "policy.decision.made"}'
+)
+
+# Upload PDF compliance report
+url = storage.zipUploadStreaming(
+    pack_id="c8e6d9e4-d96c-4f11-95d0-366a3010d84c",
+    file_path="control-AC-01/report.pdf",
+    file_content=pdf_bytes
+)
+```
+
+📖 **[Complete Evidence Pack Streaming Documentation](docs/evidence-pack-streaming.md)**
+
+## Documentation
+
+- [Evidence Pack Streaming Guide](docs/evidence-pack-streaming.md) - Complete guide for S3 streaming
+- [Bruno Collection Local Testing](docs/bruno-collection-local-testing.md) - API testing guide

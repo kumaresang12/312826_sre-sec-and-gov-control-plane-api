@@ -1,3 +1,4 @@
+import asyncio
 import json
 import time
 import logging
@@ -7,6 +8,7 @@ from typing import Dict, Any, List, Optional
 
 from config.config import get_config, get_jwt_mapper, get_decision_audit_mapper
 from data.opaAdapter import evaluate_policy
+from data.kafkaProducerAdapter import KafkaProducerAdapter, KafkaProducerError
 
 logger = logging.getLogger(__name__)
 
@@ -584,3 +586,49 @@ def health_check_service() -> Dict[str, Any]:
             "message": "Health check failed",
             "timestamp": timestamp
         }
+
+
+# ---------------------------------------------------------------------------
+# Kafka audit publishing
+# ---------------------------------------------------------------------------
+
+def _publish_audit_event(audit_event: Dict[str, Any]) -> None:
+    """
+    Publish an audit event to Kafka (fire-and-forget).
+
+    A Kafka failure is logged but never propagated — the caller's
+    response must not be affected by audit publishing issues.
+    """
+    try:
+        config = get_config()
+        topic = config.get("kafka", {}).get("auditTopic", "secgov.audit.events")
+
+        loop: Optional[asyncio.AbstractEventLoop] = None
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+
+        if loop and loop.is_running():
+            loop.create_task(_async_publish(topic, audit_event))
+        else:
+            asyncio.run(_async_publish(topic, audit_event))
+    except Exception as exc:
+        logger.error("Failed to publish audit event: %s", exc)
+
+
+async def _async_publish(topic: str, audit_event: Dict[str, Any]) -> None:
+    """Async helper — obtains the producer singleton and sends the message."""
+    try:
+        producer = await KafkaProducerAdapter.get_instance()
+        await producer.send_message(
+            topic=topic,
+            value=audit_event,
+            key=audit_event.get("tenant_id"),
+            headers={"event_type": audit_event.get("event_type", "audit")},
+        )
+        logger.info("Audit event published: event_id=%s", audit_event.get("event_id"))
+    except KafkaProducerError as exc:
+        logger.error("Kafka delivery failed for audit event: %s", exc)
+    except Exception as exc:
+        logger.error("Unexpected error publishing audit event: %s", exc)

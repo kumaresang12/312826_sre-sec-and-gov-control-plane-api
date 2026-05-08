@@ -155,7 +155,7 @@ class TestConfig:
         
         mapper = get_jwt_mapper()
         opa_mapping = mapper['opaRequestMapping']
-        
+         
         assert 'input' in opa_mapping
         assert 'tenant_id' in opa_mapping['input']
         assert 'identity' in opa_mapping['input']
@@ -323,5 +323,180 @@ class TestConfig:
         
         issuer = "https://keycloak.com"
         result = extract_realm_from_issuer(issuer)
-        
+
         assert result == "unknown"
+
+
+# ---------------------------------------------------------------------------
+# TestPostgresConfig — tests for the postgres configuration section in app.config
+# ---------------------------------------------------------------------------
+
+class TestPostgresConfig:
+    """Tests for the postgres configuration block in app.config."""
+
+    _POSTGRES_ENV_KEYS = (
+        "POSTGRES_HOST",
+        "POSTGRES_PORT",
+        "POSTGRES_DB",
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD",
+        "POSTGRES_DSN",
+        "POSTGRES_POOL_MIN",
+        "POSTGRES_POOL_MAX",
+        "POSTGRES_SCHEMA",
+    )
+
+    def _clear_postgres_env(self):
+        """Remove all known POSTGRES_* variables from the environment."""
+        for key in self._POSTGRES_ENV_KEYS:
+            os.environ.pop(key, None)
+
+    def _load_real_config(self):
+        """Reload app.config so CONFIG is re-evaluated from current env vars.
+
+        The session-scoped patch on ``app.config.get_config`` (applied in
+        conftest.py) is re-applied to the reloaded module so that other tests
+        continue to see the mock rather than the real implementation.
+        """
+        import importlib
+        import config.config as cfg_mod
+        import app.config as app_conf_mod
+
+        # Preserve any existing patched get_config before reload.
+        original_get_config = getattr(app_conf_mod, "get_config", None)
+
+        # Reload config.config so module-level CONFIG is reconstructed from
+        # the current environment variables, then reload app.config so it
+        # re-exports the updated values.
+        importlib.reload(cfg_mod)
+        app_config = importlib.reload(app_conf_mod)
+
+        # Re-apply the preserved function (may be a mock) after the reload.
+        if original_get_config is not None:
+            app_config.get_config = original_get_config
+        return app_config.CONFIG
+
+    # --- Structure ---
+
+    def test_should_include_postgres_key_in_config(self):
+        """Happy path: CONFIG includes the 'postgres' top-level key."""
+        config = self._load_real_config()
+
+        assert 'postgres' in config
+
+    def test_should_have_all_required_postgres_sub_keys(self):
+        """All required postgres connection keys are present in the config block."""
+        config = self._load_real_config()
+        pg = config['postgres']
+
+        for key in ('dsn', 'host', 'port', 'database', 'user', 'password',
+                    'pool_min_size', 'pool_max_size', 'schema'):
+            assert key in pg, f"Missing postgres config key: {key}"
+
+    # --- Defaults (no env vars set) ---
+
+    def test_should_default_host_to_none(self):
+        """Default host is None when POSTGRES_HOST env var is absent."""
+        with patch.dict(os.environ, {}, clear=False):
+            self._clear_postgres_env()
+            pg = self._load_real_config()['postgres']
+
+        assert pg['host'] is None
+
+    def test_should_default_port_to_none(self):
+        """Default port is None when POSTGRES_PORT is absent."""
+        with patch.dict(os.environ, {}, clear=False):
+            self._clear_postgres_env()
+            pg = self._load_real_config()['postgres']
+
+        assert pg['port'] is None
+
+    def test_should_default_database_to_none(self):
+        """Default database name is None when POSTGRES_DB is absent."""
+        with patch.dict(os.environ, {}, clear=False):
+            self._clear_postgres_env()
+            pg = self._load_real_config()['postgres']
+
+        assert pg['database'] is None
+
+    def test_should_default_user_to_none(self):
+        """Default user is None when POSTGRES_USER is absent."""
+        with patch.dict(os.environ, {}, clear=False):
+            self._clear_postgres_env()
+            pg = self._load_real_config()['postgres']
+
+        assert pg['user'] is None
+
+    def test_should_default_password_to_none(self):
+        """Default password is None when POSTGRES_PASSWORD is absent."""
+        with patch.dict(os.environ, {}, clear=False):
+            self._clear_postgres_env()
+            pg = self._load_real_config()['postgres']
+
+        assert pg['password'] is None
+
+    def test_should_default_pool_min_to_none(self):
+        """Default pool_min_size is None when POSTGRES_POOL_MIN is absent."""
+        with patch.dict(os.environ, {}, clear=False):
+            self._clear_postgres_env()
+            pg = self._load_real_config()['postgres']
+
+        assert pg['pool_min_size'] is None
+
+    def test_should_default_pool_max_to_none(self):
+        """Default pool_max_size is None when POSTGRES_POOL_MAX is absent."""
+        with patch.dict(os.environ, {}, clear=False):
+            self._clear_postgres_env()
+            pg = self._load_real_config()['postgres']
+
+        assert pg['pool_max_size'] is None
+
+    def test_should_default_dsn_to_none(self):
+        """
+        DSN defaults to None so individual params are used by default.
+        Callers must set POSTGRES_DSN explicitly to override all other params.
+        """
+        with patch.dict(os.environ, {}, clear=False):
+            self._clear_postgres_env()
+            pg = self._load_real_config()['postgres']
+
+        assert pg['dsn'] is None
+
+    # --- Environment variable overrides ---
+
+    def test_should_read_postgres_dsn_from_environment(self):
+        """POSTGRES_DSN env var is forwarded as the 'dsn' config value."""
+        dsn = 'postgresql://user:pw@host:5432/db'
+        with patch.dict(os.environ, {'POSTGRES_DSN': dsn}):
+            pg = self._load_real_config()['postgres']
+
+        assert pg['dsn'] == dsn
+
+    def test_should_read_postgres_host_from_environment(self):
+        """POSTGRES_HOST env var overrides the default 'localhost'."""
+        with patch.dict(os.environ, {'POSTGRES_HOST': 'custom-db-host'}):
+            pg = self._load_real_config()['postgres']
+
+        assert pg['host'] == 'custom-db-host'
+
+    def test_should_read_postgres_port_from_environment(self):
+        """POSTGRES_PORT env var is stored as a string (conversion is the caller's job)."""
+        with patch.dict(os.environ, {'POSTGRES_PORT': '5433'}):
+            pg = self._load_real_config()['postgres']
+
+        assert pg['port'] == '5433'
+
+    def test_should_read_postgres_database_from_environment(self):
+        """POSTGRES_DB env var overrides the default database name."""
+        with patch.dict(os.environ, {'POSTGRES_DB': 'evidence_db'}):
+            pg = self._load_real_config()['postgres']
+
+        assert pg['database'] == 'evidence_db'
+
+    def test_should_read_pool_min_and_max_from_environment(self):
+        """POSTGRES_POOL_MIN and POSTGRES_POOL_MAX are forwarded as strings."""
+        with patch.dict(os.environ, {'POSTGRES_POOL_MIN': '5', 'POSTGRES_POOL_MAX': '20'}):
+            pg = self._load_real_config()['postgres']
+
+        assert pg['pool_min_size'] == '5'
+        assert pg['pool_max_size'] == '20'

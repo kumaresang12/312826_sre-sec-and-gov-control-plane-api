@@ -1,1 +1,3311 @@
-openapi: 3.0.3info:  title: Authorization Decision API  description: |    Multi-tenant authorization API that evaluates access decisions based on JWT claims,    tenant configuration, role-based access control (RBAC), API/GraphQL endpoint permissions,    and access controls for AI agents, data connectors, tools, and LLM models.    **Authorization Flow:**    1. Client sends request with Keycloak JWT token    2. API extracts tenant_id, roles, azp, and aud from JWT    3. Evaluates request against OPA policies GÇö all active modules must allow:       - Tenant isolation, Product derivation, JWT validation       - API / GraphQL endpoint RBAC       - Agent access (associated clients, role, tool/connector scope)       - Connector access (region, classification, role, action)       - Tool access (region, classification, role, action)       - Model access (region, classification, role, usage type)       - Data residency enforcement    4. Returns allow/deny decision with detailed reasons and optional waiver metadata    **Security Model:**    - Deny-by-default: all requests denied unless explicitly allowed    - Multi-tenant isolation: each tenant has isolated configuration    - JWT validation: strict azp/aud checking per product mapping    - Pass-through semantics: omitting a context key (e.g. `connector`) skips that module    - Waiver overrides: time-limited, region/action/classification-scoped exceptions for connectors and tools    - Gate vs policy failures: not-found / disabled failures cannot be waived  version: 1.0.0  contact:    name: API Support    email: support@example.comservers:  - url: https://authz-api.example.com    description: Production server  - url: https://authz-api-staging.example.com    description: Staging server  - url: http://localhost:8080    description: Local development servertags:  - name: Authorization    description: Authorization decision endpoints  - name: Bundle Management    description: OPA policy bundle management endpointspaths:  /v1/policies/decide:    post:      tags:        - Authorization      summary: Evaluate authorization decision      description: |        Evaluates whether the authenticated user is authorized to perform the requested         API operation. The decision is based on:        - Tenant isolation (valid tenant_id)        - Role-based permissions (central or tenant-specific roles)        - API endpoint and HTTP method access rules        - JWT claim validation (azp and aud per API endpoint)                **Response Codes:**        - `200 OK`: Access allowed - authorization successful        - `403 Forbidden`: Access denied - authorization failed (see reasons for details)        - `400 Bad Request`: Invalid request format or missing required fields        - `401 Unauthorized`: Missing or invalid JWT token        - `500 Internal Server Error`: Server-side error during policy evaluation      operationId: evaluateAuthorization      security:        - BearerAuth: []      parameters:        - name: x-trace-id          in: header          description: Distributed tracing ID for correlating requests across services          required: true          schema:            type: string            format: uuid          example: "550e8400-e29b-41d4-a716-446655440000"                - name: x-request-id          in: header          description: Unique identifier for this specific authorization request          required: true          schema:            type: string            format: uuid          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"            requestBody:        required: true        content:          application/json:            schema:              $ref: '#/components/schemas/AuthorizationRequest'            examples:              allowedRequest:                summary: REST API request that will be allowed                value:                  data:                    api:                      uri: "/api/v1/users/12345"                      verb: "GET"                            deniedRequest:                summary: Request that will be denied (insufficient permissions)                value:                  data:                    api:                      uri: "/api/v1/admin/settings"                      verb: "DELETE"                            wildcardRequest:                summary: Request matching wildcard pattern                value:                  data:                    api:                      uri: "/api/v1/documents/create"                      verb: "POST"                            graphqlMutation:                summary: GraphQL mutation request                value:                  data:                    graphql:                      type: "mutation"                      operation: "createProduct"                            graphqlQuery:                summary: GraphQL query request                value:                  data:                    graphql:                      type: "query"                      operation: "getProducts"                            graphqlSubscription:                summary: GraphQL subscription request                value:                  data:                    graphql:                      type: "subscription"                      operation: "productUpdates"                            restrictedDataAccess:                summary: Request with data classification and cross-region access                value:                  data:                    api:                      uri: "/api/v1/data/export"                      verb: "GET"                    classification_context:                      data_class: "restricted"                    resource:                      target_region: "us-west-6"              confidentialDataSameRegion:                summary: Confidential data access within same region                value:                  data:                    api:                      uri: "/api/v1/customer/records"                      verb: "GET"                    classification_context:                      data_class: "confidential"                    resource:                      target_region: "us-west-2"              agentAccess:                summary: AI agent access with tool and connector scope                value:                  data:                    agent:                      agent_id: "canvas-design-assistant"                      tools: ["tool-image-gen", "tool-color-palette"]                      connectors: ["connector-asset-store"]              agentToAgentAccess:                summary: Agent-to-agent call (source_agent_id present)                value:                  data:                    agent:                      agent_id: "canvas-design-assistant"                      source_agent_id: "research-orchestrator"                      tools: ["tool-image-gen"]                      connectors: []              connectorAccess:                summary: Data connector access with classification context                value:                  data:                    connector:                      connector_id: "connector-asset-store"                      action: "read"                    classification_context:                      data_class: "confidential"              connectorWaivedAccess:                summary: Connector access where a waiver overrides a classification denial                value:                  data:                    connector:                      connector_id: "connector-restricted-source"                      action: "read"                    classification_context:                      data_class: "restricted"              toolAccess:                summary: Tool access with action and classification context                value:                  data:                    tool:                      tool_id: "tool-image-gen"                      action: "execute"                    classification_context:                      data_class: "public"              modelAccess:                summary: LLM model access check                value:                  data:                    model:                      model_id: "gpt-4o"                      usage_type: "chat"                    classification_context:                      data_class: "confidential"              modelAccessRestricted:                summary: LLM model access denied GÇö restricted data                value:                  data:                    model:                      model_id: "gpt-5-1"                      usage_type: "summarization"                    classification_context:                      data_class: "restricted"            responses:        '200':          description: Access allowed - authorization successful          headers:            x-trace-id:              description: Echo of the request trace ID              schema:                type: string                format: uuid            x-request-id:              description: Echo of the request ID              schema:                type: string                format: uuid          content:            application/json:              schema:                type: object                properties:                  result:                    $ref: '#/components/schemas/AuthorizationResponse'              examples:                allowedBasic:                  summary: Simple allow                  value:                    result:                      decision: "allow"                      reasons: []                      waivers_applied: []                      tenant_id: "tenant_a"                      policy_version: "v1.0.0"                      timestamp: 1768905388315571000                allowedWithWaiver:                  summary: Allowed GÇö waiver overrode a connector classification denial                  value:                    result:                      decision: "allow"                      reasons: []                      waivers_applied:                        - policy: "connector_access"                          waiver_id: "waiver-conn-002"                          approved_by: "sec-admin-uuid-001"                          expires_at: "2027-03-01T00:00:00Z"                          overridden_reasons:                            - code: "CONNECTOR_CLASSIFICATION_DENIED"                              message: "Connector 'connector-restricted-source' is not allowed for data classification 'restricted'"                              source: "connector_access"                              connector_id: "connector-restricted-source"                              classification: "restricted"                      tenant_id: "tenant_a"                      policy_version: "v1.0.0"                      timestamp: 1768905388315571000                '403':          description: Access denied - authorization failed          headers:            x-trace-id:              description: Echo of the request trace ID              schema:                type: string                format: uuid            x-request-id:              description: Echo of the request ID              schema:                type: string                format: uuid          content:            application/json:              schema:                $ref: '#/components/schemas/AuthorizationResponse'              examples:                insufficientPermissions:                  summary: Access denied - role lacks API permissions                  value:                    result:                      decision: "deny"                      reasons:                        - code: "API_ACCESS_DENIED"                          message: "No role grants access to 'DELETE /api/v1/admin/settings'"                          source: "api_access"                          api: "/api/v1/admin/settings"                          action: "DELETE"                      waivers_applied: []                      tenant_id: "tenant_a"                      policy_version: "v1.0.0"                      timestamp: 1768905704562666800                invalidJWT:                  summary: Access denied - invalid JWT claims                  value:                    result:                      decision: "deny"                      reasons:                        - code: "INVALID_AZP"                          message: "Client 'marketplace-backend-core' is not registered in the product mapping for tenant 'tenant_a'"                          source: "jwt_validation"                          jwt_claim: "azp"                      waivers_applied: []                      tenant_id: "tenant_a"                      policy_version: "v1.0.0"                      timestamp: 1768905800000000000                multipleViolations:                  summary: Access denied - multiple policy violations simultaneously                  value:                    result:                      decision: "deny"                      reasons:                        - code: "API_ACCESS_DENIED"                          message: "No role grants access to 'POST /api/v1/admin/users'"                          source: "api_access"                          api: "/api/v1/admin/users"                          action: "POST"                        - code: "INVALID_AZP"                          message: "Client 'marketplace-backend-core' is not registered in the product mapping for tenant 'tenant_a'"                          source: "jwt_validation"                          jwt_claim: "azp"                      waivers_applied: []                      tenant_id: "tenant_a"                      policy_version: "v1.0.0"                      timestamp: 1768905900000000000                graphqlAccessDenied:                  summary: Access denied - GraphQL operation not permitted for role                  value:                    result:                      decision: "deny"                      reasons:                        - code: "GRAPHQL_ACCESS_DENIED"                          message: "No role grants access to GraphQL mutation 'createDesign'"                          source: "graphql_access"                          graphql_type: "mutation"                          graphql_operation: "createDesign"                      waivers_applied: []                      tenant_id: "tenant_b"                      policy_version: "v1.0.0"                      timestamp: 1770991342375231178                connectorDenied:                  summary: Access denied - connector region and classification fail                  value:                    result:                      decision: "deny"                      reasons:                        - code: "CONNECTOR_REGION_DENIED"                          message: "Connector 'connector-restricted-source' is not allowed in region 'eu-west-1'"                          source: "connector_access"                          connector_id: "connector-restricted-source"                          region: "eu-west-1"                        - code: "CONNECTOR_CLASSIFICATION_DENIED"                          message: "Connector 'connector-restricted-source' is not allowed for data classification 'restricted'"                          source: "connector_access"                          connector_id: "connector-restricted-source"                          classification: "restricted"                      waivers_applied: []                      tenant_id: "tenant_a"                      policy_version: "v1.0.0"                      timestamp: 1768906000000000000                toolDenied:                  summary: Access denied - tool region denied                  value:                    result:                      decision: "deny"                      reasons:                        - code: "TOOL_REGION_DENIED"                          message: "Tool 'tool-image-gen' is not allowed in region 'ap-northeast-1'"                          source: "tool_access"                          tool_id: "tool-image-gen"                          region: "ap-northeast-1"                      waivers_applied: []                      tenant_id: "tenant_a"                      policy_version: "v1.0.0"                      timestamp: 1768906100000000000                agentClientNotAuthorized:                  summary: Access denied - azp not in agent's associated_clients                  value:                    result:                      decision: "deny"                      reasons:                        - code: "AGENT_INVALID_CLIENT"                          message: "Client 'canvas-web-core' is not authorized to access agent 'canvas-design-assistant'"                          source: "agent_access"                          agent_id: "canvas-design-assistant"                      waivers_applied: []                      tenant_id: "tenant_a"                      policy_version: "v1.0.0"                      timestamp: 1768906200000000000                agentToolDenied:                  summary: Access denied - agent requested a tool outside its allowed scope                  value:                    result:                      decision: "deny"                      reasons:                        - code: "AGENT_TOOL_ACCESS_DENIED"                          message: "Tool 'tool-data-exporter' is not in the allowed tools list for agent 'canvas-design-assistant'"                          source: "agent_access"                          agent_id: "canvas-design-assistant"                      waivers_applied: []                      tenant_id: "tenant_a"                      policy_version: "v1.0.0"                      timestamp: 1768906300000000000                modelDenied:                  summary: Access denied - model classification denied for restricted data                  value:                    result:                      decision: "deny"                      reasons:                        - code: "MODEL_CLASSIFICATION_DENIED"                          message: "Model 'gpt-5-1' is not allowed for data classification 'restricted'"                          source: "model_access"                          model_id: "gpt-5-1"                          classification: "restricted"                      waivers_applied: []                      tenant_id: "tenant_a"                      policy_version: "v1.0.0"                      timestamp: 1768906400000000000                modelUsageTypeDenied:                  summary: Access denied - model usage type not allowed                  value:                    result:                      decision: "deny"                      reasons:                        - code: "MODEL_USAGE_TYPE_DENIED"                          message: "Usage type 'chat' is not allowed on model 'dall-e-3'"                          source: "model_access"                          model_id: "dall-e-3"                          usage_type: "chat"                      waivers_applied: []                      tenant_id: "tenant_a"                      policy_version: "v1.0.0"                      timestamp: 1768906500000000000                '400':          description: Bad request - invalid input format          content:            application/json:              schema:                $ref: '#/components/schemas/ErrorResponse'              examples:                missingAPIField:                  summary: Missing required API field                  value:                    error: "BAD_REQUEST"                    message: "Missing required field: data.api"                    timestamp: 1768905388315571000                                invalidVerb:                  summary: Invalid HTTP verb                  value:                    error: "BAD_REQUEST"                    message: "Invalid HTTP verb. Must be one of: GET, POST, PUT, DELETE, PATCH"                    timestamp: 1768905388315571000                '401':          description: Unauthorized - missing or invalid JWT token          content:            application/json:              schema:                $ref: '#/components/schemas/ErrorResponse'              examples:                missingToken:                  summary: Missing Authorization header                  value:                    error: "UNAUTHORIZED"                    message: "Missing Authorization header"                    timestamp: 1768905388315571000                                invalidToken:                  summary: Invalid JWT token                  value:                    error: "UNAUTHORIZED"                    message: "Invalid or expired JWT token"                    timestamp: 1768905388315571000                                missingClaims:                  summary: JWT missing required claims                  value:                    error: "UNAUTHORIZED"                    message: "JWT missing required claims: tenant_id, roles, azp, aud"                    timestamp: 1768905388315571000                '500':          description: Internal server error          content:            application/json:              schema:                $ref: '#/components/schemas/ErrorResponse'              example:                error: "INTERNAL_SERVER_ERROR"                message: "Failed to evaluate authorization policy"                timestamp: 1768905388315571000  /v1/policies/health:    get:      tags:        - Health      summary: Health check endpoint      description: Returns the health status of the authorization API and its dependencies (OPA server, cache)      operationId: healthCheck      responses:        '200':          description: Service is healthy          content:            application/json:              schema:                type: object                properties:                  status:                    type: string                    enum: [healthy, degraded]                  timestamp:                    type: integer                    format: int64                  dependencies:                    type: object                    properties:                      opa:                        type: string                        enum: [up, down]                      cache:                        type: string                        enum: [up, down]              example:                status: "healthy"                timestamp: 1768905388315571000                dependencies:                  opa: "up"                  cache: "up"                '503':          description: Service is unhealthy          content:            application/json:              schema:                type: object                properties:                  status:                    type: string                  message:                    type: string                  timestamp:                    type: integer                    format: int64              example:                status: "unhealthy"                message: "OPA server unavailable"                timestamp: 1768905388315571000components:  securitySchemes:    BearerAuth:      type: http      scheme: bearer      bearerFormat: JWT      description: |        Keycloak JWT token containing the following claims:        - `tenant_id`: Tenant identifier        - `roles`: Array of role names assigned to the user        - `azp`: Authorized party (client ID)        - `aud`: Audience (target API identifier)  schemas:    AuthorizationRequest:      type: object      required:        - data      description: |        Authorization request body. The `tenant_id`, `roles`, `azp`, `aud`, and `region`        are all extracted server-side from the Bearer JWT; they are not required in the body.        Include only the context keys relevant to your request GÇö any omitted module        is skipped (pass-through semantics).      properties:        data:          type: object          properties:            api:              type: object              description: REST API request details. Activates api_access and jwt_validation modules.              required:                - uri                - verb              properties:                uri:                  type: string                  description: The API endpoint URI being accessed                  example: "/api/v1/users/12345"                  pattern: '^/.*'                verb:                  type: string                  description: HTTP method/verb                  enum: [GET, POST, PUT, DELETE, PATCH]                  example: "GET"            graphql:              type: object              description: GraphQL request details. Activates graphql_access and jwt_validation modules.              required:                - type                - operation              properties:                type:                  type: string                  description: GraphQL operation type                  enum: [query, mutation, subscription]                  example: "mutation"                operation:                  type: string                  description: GraphQL operation name                  example: "createProduct"            agent:              type: object              description: |                AI agent access context. Activates agent_access module.                The JWT azp/aud is validated against the agent's associated_clients.              required:                - agent_id              properties:                agent_id:                  type: string                  description: Identifier of the agent being accessed                  example: "canvas-design-assistant"                source_agent_id:                  type: string                  description: |                    Identifier of the calling agent (agent-to-agent flow).                    When present, validated against the target agent's allowed_calling_agents.                  example: "research-orchestrator"                tools:                  type: array                  description: |                    Tool IDs the agent is requesting to use.                    Each must be in the agent's allowed_tools (or allowed_tools contains "*").                  items:                    type: string                  example: ["tool-image-gen", "tool-color-palette"]                connectors:                  type: array                  description: |                    Connector IDs the agent is requesting to use.                    Each must be in the agent's allowed_connectors (or allowed_connectors contains "*").                  items:                    type: string                  example: ["connector-asset-store"]            connector:              type: object              description: |                Data connector access context. Activates connector_access module.                Evaluated against the tenant's connector_rules configuration.              required:                - connector_id              properties:                connector_id:                  type: string                  description: Identifier of the connector being accessed                  example: "connector-asset-store"                action:                  type: string                  description: Action being performed on the connector                  enum: [read, write, execute]                  example: "read"            tool:              type: object              description: |                Tool access context. Activates tool_access module.                Evaluated against the tenant's tool_rules configuration.              required:                - tool_id              properties:                tool_id:                  type: string                  description: Identifier of the tool being accessed                  example: "tool-image-gen"                action:                  type: string                  description: Action being performed on the tool                  enum: [read, write, execute]                  example: "execute"            model:              type: object              description: |                LLM model access context. Activates model_access module.                Evaluated against the tenant's model_rules configuration.              required:                - model_id              properties:                model_id:                  type: string                  description: Identifier of the LLM model being accessed                  example: "gpt-4o"                usage_type:                  type: string                  description: Usage type for the model invocation                  enum: [chat, summarization, embeddings, image_generation]                  example: "chat"            classification_context:              type: object              description: |                Data classification context. Used by connector_access, tool_access,                model_access, and residency modules.              properties:                data_class:                  type: string                  description: Data classification level                  enum: [public, confidential, restricted]                  example: "restricted"            resource:              type: object              description: Resource context for cross-region residency checks (optional).              properties:                target_region:                  type: string                  description: Target region for data movement                  example: "eu-west-1"      example:        data:          api:            uri: "/api/v1/users/12345"            verb: "GET"        AuthorizationResponse:      type: object      required:        - decision        - reasons        - waivers_applied        - tenant_id        - policy_version        - timestamp      properties:        decision:          type: string          enum: [allow, deny]          description: Final authorization decision GÇö all active policy modules must allow.          example: "allow"        reasons:          type: array          description: |            Denial reasons from all failed policy modules. Empty when decision is allow.            When a waiver is active, policy failures are moved to waivers_applied.overridden_reasons            and this array is empty.          items:            $ref: '#/components/schemas/DenialReason'        waivers_applied:          type: array          description: |            Waiver overrides that were applied. Non-empty only when a connector or tool            policy denial was suppressed by an active, matching waiver entry.            Gate failures (not found, disabled) are never included here.          items:            $ref: '#/components/schemas/WaiverApplied'        tenant_id:          type: string          description: Tenant identifier derived from the JWT          example: "tenant_a"        policy_version:          type: string          description: Version of the policy bundle used for evaluation          example: "v1.0.0"        timestamp:          type: integer          format: int64          description: Unix timestamp in nanoseconds when decision was made          example: 1768905388315571000        DenialReason:      type: object      required:        - code        - message        - source      properties:        code:          type: string          description: Machine-readable denial code          enum:            # Tenant            - TENANT_ID_REQUIRED            - TENANT_NOT_FOUND            # Product            - PRODUCT_DERIVATION_FAILED            - PRODUCT_NOT_FOUND            - PRODUCT_DISABLED            # JWT            - JWT_REQUIRED            - MISSING_AZP            - INVALID_AZP            - INVALID_AUDIENCE            - BACKEND_CLIENT_MISSING_AUDIENCE            - JWT_VALIDATION_FAILED            # API            - MISSING_API_URI            - MISSING_API_ACTION            - API_ACCESS_DENIED            # GraphQL            - MISSING_GRAPHQL_TYPE            - MISSING_GRAPHQL_OPERATION            - GRAPHQL_ACCESS_DENIED            # Agent GÇö gate            - AGENT_ID_REQUIRED            - AGENT_NOT_FOUND            - AGENT_DISABLED            - AGENT_JWT_REQUIRED            - AGENT_AZP_REQUIRED            - AGENT_INVALID_CLIENT            # Agent GÇö policy (waiverable)            - AGENT_REGION_DENIED            - CALLING_AGENT_NOT_ALLOWED            - AGENT_ROLE_ACCESS_DENIED            - AGENT_TOOL_ACCESS_DENIED            - AGENT_CONNECTOR_ACCESS_DENIED            # Connector GÇö gate            - CONNECTOR_ID_REQUIRED            - CONNECTOR_NOT_FOUND            - CONNECTOR_DISABLED            # Connector GÇö policy (waiverable)            - CONNECTOR_REGION_DENIED            - CONNECTOR_CLASSIFICATION_DENIED            - CONNECTOR_ROLE_DENIED            - CONNECTOR_ACTION_DENIED            # Tool GÇö gate            - TOOL_ID_REQUIRED            - TOOL_NOT_FOUND            - TOOL_DISABLED            # Tool GÇö policy (waiverable)            - TOOL_REGION_DENIED            - TOOL_CLASSIFICATION_DENIED            - TOOL_ROLE_DENIED            - TOOL_ACTION_DENIED            # Model GÇö gate            - MODEL_ID_REQUIRED            - MODEL_NOT_FOUND            - MODEL_DISABLED            # Model GÇö policy (waiverable)            - MODEL_REGION_DENIED            - MODEL_CLASSIFICATION_DENIED            - MODEL_ROLE_DENIED            - MODEL_USAGE_TYPE_DENIED            # Data residency            - CROSS_REGION_RESTRICTED            - CROSS_REGION_NOT_ALLOWED          example: "API_ACCESS_DENIED"        message:          type: string          description: Human-readable explanation of the denial          example: "No role grants access to 'DELETE /api/v1/admin/settings'"        source:          type: string          description: Policy module that generated the denial          enum:            - tenant_isolation            - product_access            - jwt_validation            - api_access            - graphql_access            - agent_access            - connector_access            - tool_access            - model_access            - rbac            - residency          example: "api_access"        # API context        api:          type: string          description: API endpoint evaluated (api_access denials)          example: "/api/v1/users/12345"        action:          type: string          description: HTTP method or resource action evaluated          example: "GET"        # JWT context        jwt_claim:          type: string          description: JWT claim that failed validation          example: "azp"        # GraphQL context        graphql_type:          type: string          description: GraphQL operation type (graphql_access denials)          enum: [query, mutation, subscription]          example: "mutation"        graphql_operation:          type: string          description: GraphQL operation name (graphql_access denials)          example: "createProduct"        # Agent context        agent_id:          type: string          description: Agent identifier (agent_access denials)          example: "canvas-design-assistant"        # Connector context        connector_id:          type: string          description: Connector identifier (connector_access denials)          example: "connector-restricted-source"        # Tool context        tool_id:          type: string          description: Tool identifier (tool_access denials)          example: "tool-image-gen"        # Model context        model_id:          type: string          description: Model identifier (model_access denials)          example: "gpt-4o"        usage_type:          type: string          description: Usage type that was denied (model_access denials)          example: "chat"        # Region / classification context        region:          type: string          description: Region that was denied (region denial codes)          example: "eu-west-1"        classification:          type: string          description: Data classification that was denied (classification denial codes)          example: "restricted"    WaiverApplied:      type: object      description: |        Metadata about a waiver that suppressed one or more policy denials.        Waivers are matched by: resource ID + action + classification + region + expiry.        Gate failures (not found, disabled) are never waiverable.      required:        - policy        - waiver_id        - approved_by        - expires_at        - overridden_reasons      properties:        policy:          type: string          description: Policy module where the waiver was applied          enum: [connector_access, tool_access, agent_access, model_access]          example: "connector_access"        waiver_id:          type: string          description: Unique identifier of the matching waiver entry from the tenant's waiver data          example: "waiver-conn-002"        approved_by:          type: string          description: Identity of the approver who authorized the waiver          example: "sec-admin-uuid-001"        expires_at:          type: string          format: date-time          description: RFC 3339 timestamp after which the waiver is no longer valid          example: "2027-03-01T00:00:00Z"        overridden_reasons:          type: array          description: The policy denial reasons that were suppressed by this waiver          items:            $ref: '#/components/schemas/DenialReason'        ErrorResponse:      type: object      required:        - error        - message        - timestamp      properties:        error:          type: string          description: Error code          enum:            - BAD_REQUEST            - UNAUTHORIZED            - NOT_FOUND            - INTERNAL_SERVER_ERROR          example: "BAD_REQUEST"                message:          type: string          description: Human-readable error message          example: "Missing required field: data.api"                timestamp:          type: integer          format: int64          description: Unix timestamp in nanoseconds when error occurred          example: 1768905388315571000  examples:    JWTTokenExample:      summary: Example Keycloak JWT Token Structure      description: |        Decoded JWT payload structure expected by the authorization API.        The actual token should be passed as: `Authorization: Bearer <encoded_jwt>`      value:        tenant_id: "tenant_a"        roles: ["admin", "user"]        azp: "web-app"        aud: "api.tenant-a.example.com"        sub: "user@tenant-a.com"        iat: 1768905388        exp: 1768908988        iss: "https://keycloak.example.com/realms/multi-tenant"
+openapi: 3.0.3
+info:
+  title: Security & Governance Control Plane API
+  description: |
+    Multi-tenant authorization API that evaluates access decisions based on JWT claims,
+    tenant configuration, role-based access control (RBAC), API/GraphQL endpoint permissions,
+    and access controls for AI agents, data connectors, and tools.
+
+    **Authorization Flow:**
+    1. Client sends request with Keycloak JWT token
+    2. API extracts tenant_id, roles, azp, and aud from JWT
+    3. Evaluates request against OPA policies â€” all active modules must allow:
+       - Tenant isolation, Product derivation, JWT validation
+       - API / GraphQL endpoint RBAC
+       - Agent access (associated clients, role, tool/connector scope)
+       - Connector access (region, classification, role, action)
+       - Tool access (region, classification, role, action)
+       - Data residency enforcement
+    4. Returns allow/deny decision with detailed reasons and optional waiver metadata
+
+    **Security Model:**
+    - Deny-by-default: all requests denied unless explicitly allowed
+    - Multi-tenant isolation: each tenant has isolated configuration
+    - JWT validation: strict azp/aud checking per product mapping
+    - Pass-through semantics: omitting a context key (e.g. `connector`) skips that module
+    - Waiver overrides: time-limited, region/action/classification-scoped exceptions for connectors and tools
+    - Gate vs policy failures: not-found / disabled failures cannot be waived
+  version: 1.0.0
+  contact:
+    name: API Support
+    email: support@example.com
+
+servers:
+  - url: https://authz-api.example.com
+    description: Production server
+  - url: https://authz-api-staging.example.com
+    description: Staging server
+  - url: http://localhost:8080
+    description: Local development server
+
+tags:
+  - name: Authorization
+    description: Authorization decision endpoints
+  - name: Bundle Management
+    description: OPA policy bundle management endpoints
+  - name: Evidence
+    description: Compliance evidence framework â€” control catalog management, evidence pack generation,
+      validation, search, and export. Supports SOC2 baseline controls for MVP.
+  - name: Health
+    description: Service health endpoints
+
+paths:
+  /v1/policies/decide:
+    post:
+      tags:
+        - Authorization
+      summary: Evaluate authorization decision
+      description: |
+        Evaluates whether the authenticated user is authorized to perform the requested 
+        API operation. The decision is based on:
+        - Tenant isolation (valid tenant_id)
+        - Role-based permissions (central or tenant-specific roles)
+        - API endpoint and HTTP method access rules
+        - JWT claim validation (azp and aud per API endpoint)
+        
+        **Response Codes:**
+        - `200 OK`: Access allowed - authorization successful
+        - `403 Forbidden`: Access denied - authorization failed (see reasons for details)
+        - `400 Bad Request`: Invalid request format or missing required fields
+        - `401 Unauthorized`: Missing or invalid JWT token
+        - `500 Internal Server Error`: Server-side error during policy evaluation
+      operationId: evaluateAuthorization
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID for correlating requests across services
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific authorization request
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+      
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthorizationRequest'
+            examples:
+              allowedRequest:
+                summary: REST API request that will be allowed
+                value:
+                  data:
+                    api:
+                      uri: "/api/v1/users/12345"
+                      verb: "GET"
+              
+              deniedRequest:
+                summary: Request that will be denied (insufficient permissions)
+                value:
+                  data:
+                    api:
+                      uri: "/api/v1/admin/settings"
+                      verb: "DELETE"
+              
+              wildcardRequest:
+                summary: Request matching wildcard pattern
+                value:
+                  data:
+                    api:
+                      uri: "/api/v1/documents/create"
+                      verb: "POST"
+              
+              graphqlMutation:
+                summary: GraphQL mutation request
+                value:
+                  data:
+                    graphql:
+                      type: "mutation"
+                      operation: "createProduct"
+              
+              graphqlQuery:
+                summary: GraphQL query request
+                value:
+                  data:
+                    graphql:
+                      type: "query"
+                      operation: "getProducts"
+              
+              graphqlSubscription:
+                summary: GraphQL subscription request
+                value:
+                  data:
+                    graphql:
+                      type: "subscription"
+                      operation: "productUpdates"
+              
+              restrictedDataAccess:
+                summary: Request with data classification and cross-region access
+                value:
+                  data:
+                    api:
+                      uri: "/api/v1/data/export"
+                      verb: "GET"
+                    classification_context:
+                      data_class: "restricted"
+                    resource:
+                      target_region: "us-west-6"
+
+              confidentialDataSameRegion:
+                summary: Confidential data access within same region
+                value:
+                  data:
+                    api:
+                      uri: "/api/v1/customer/records"
+                      verb: "GET"
+                    classification_context:
+                      data_class: "confidential"
+                    resource:
+                      target_region: "us-west-2"
+
+              agentAccess:
+                summary: AI agent access with tool and connector scope
+                value:
+                  data:
+                    region: "us-east-1"
+                    agent:
+                      agent_id: "canvas-design-assistant"
+                      tools: ["tool-image-gen", "tool-color-palette"]
+                      connectors: ["connector-asset-store"]
+
+              agentToAgentAccess:
+                summary: Agent-to-agent call (source_agent_id present)
+                value:
+                  data:
+                    region: "us-east-1"
+                    agent:
+                      agent_id: "canvas-design-assistant"
+                      source_agent_id: "research-orchestrator"
+                      tools: ["tool-image-gen"]
+                      connectors: []
+
+              connectorAccess:
+                summary: Data connector access with classification context
+                value:
+                  data:
+                    region: "us-east-1"
+                    connector:
+                      connector_id: "connector-asset-store"
+                      action: "read"
+                    classification_context:
+                      data_class: "confidential"
+
+              connectorWaivedAccess:
+                summary: Connector access where a waiver overrides a classification denial
+                value:
+                  data:
+                    region: "us-east-1"
+                    connector:
+                      connector_id: "connector-restricted-source"
+                      action: "read"
+                    classification_context:
+                      data_class: "restricted"
+
+              toolAccess:
+                summary: Tool access with action and classification context
+                value:
+                  data:
+                    region: "us-east-1"
+                    tool:
+                      tool_id: "tool-image-gen"
+                      action: "execute"
+                    classification_context:
+                      data_class: "public"
+      
+      responses:
+        '200':
+          description: Access allowed - authorization successful
+          headers:
+            x-trace-id:
+              description: Echo of the request trace ID
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              description: Echo of the request ID
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    $ref: '#/components/schemas/AuthorizationResponse'
+              examples:
+                allowedBasic:
+                  summary: Simple allow
+                  value:
+                    result:
+                      decision: "allow"
+                      reasons: []
+                      waivers_applied: []
+                      tenant_id: "tenant_a"
+                      policy_version: "v1.0.0"
+                      timestamp: 1768905388315571000
+                allowedWithWaiver:
+                  summary: Allowed â€” waiver overrode a connector classification denial
+                  value:
+                    result:
+                      decision: "allow"
+                      reasons: []
+                      waivers_applied:
+                        - policy: "connector_access"
+                          waiver_id: "waiver-conn-002"
+                          approved_by: "sec-admin-uuid-001"
+                          expires_at: "2027-03-01T00:00:00Z"
+                          overridden_reasons:
+                            - code: "CONNECTOR_CLASSIFICATION_DENIED"
+                              message: "Connector 'connector-restricted-source' is not allowed for data classification 'restricted'"
+                              source: "connector_access"
+                              connector_id: "connector-restricted-source"
+                              classification: "restricted"
+                      tenant_id: "tenant_a"
+                      policy_version: "v1.0.0"
+                      timestamp: 1768905388315571000
+        
+        '403':
+          description: Access denied - authorization failed
+          headers:
+            x-trace-id:
+              description: Echo of the request trace ID
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              description: Echo of the request ID
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthorizationResponse'
+              examples:
+                insufficientPermissions:
+                  summary: Access denied - role lacks API permissions
+                  value:
+                    result:
+                      decision: "deny"
+                      reasons:
+                        - code: "API_ACCESS_DENIED"
+                          message: "No role grants access to 'DELETE /api/v1/admin/settings'"
+                          source: "api_access"
+                          api: "/api/v1/admin/settings"
+                          action: "DELETE"
+                      waivers_applied: []
+                      tenant_id: "tenant_a"
+                      policy_version: "v1.0.0"
+                      timestamp: 1768905704562666800
+
+                invalidJWT:
+                  summary: Access denied - invalid JWT claims
+                  value:
+                    result:
+                      decision: "deny"
+                      reasons:
+                        - code: "INVALID_AZP"
+                          message: "Client 'marketplace-backend-core' is not registered in the product mapping for tenant 'tenant_a'"
+                          source: "jwt_validation"
+                          jwt_claim: "azp"
+                      waivers_applied: []
+                      tenant_id: "tenant_a"
+                      policy_version: "v1.0.0"
+                      timestamp: 1768905800000000000
+
+                multipleViolations:
+                  summary: Access denied - multiple policy violations simultaneously
+                  value:
+                    result:
+                      decision: "deny"
+                      reasons:
+                        - code: "API_ACCESS_DENIED"
+                          message: "No role grants access to 'POST /api/v1/admin/users'"
+                          source: "api_access"
+                          api: "/api/v1/admin/users"
+                          action: "POST"
+                        - code: "INVALID_AZP"
+                          message: "Client 'marketplace-backend-core' is not registered in the product mapping for tenant 'tenant_a'"
+                          source: "jwt_validation"
+                          jwt_claim: "azp"
+                      waivers_applied: []
+                      tenant_id: "tenant_a"
+                      policy_version: "v1.0.0"
+                      timestamp: 1768905900000000000
+
+                graphqlAccessDenied:
+                  summary: Access denied - GraphQL operation not permitted for role
+                  value:
+                    result:
+                      decision: "deny"
+                      reasons:
+                        - code: "GRAPHQL_ACCESS_DENIED"
+                          message: "No role grants access to GraphQL mutation 'createDesign'"
+                          source: "graphql_access"
+                          graphql_type: "mutation"
+                          graphql_operation: "createDesign"
+                      waivers_applied: []
+                      tenant_id: "tenant_b"
+                      policy_version: "v1.0.0"
+                      timestamp: 1770991342375231178
+
+                connectorDenied:
+                  summary: Access denied - connector region and classification fail
+                  value:
+                    result:
+                      decision: "deny"
+                      reasons:
+                        - code: "CONNECTOR_REGION_DENIED"
+                          message: "Connector 'connector-restricted-source' is not allowed in region 'eu-west-1'"
+                          source: "connector_access"
+                          connector_id: "connector-restricted-source"
+                          region: "eu-west-1"
+                        - code: "CONNECTOR_CLASSIFICATION_DENIED"
+                          message: "Connector 'connector-restricted-source' is not allowed for data classification 'restricted'"
+                          source: "connector_access"
+                          connector_id: "connector-restricted-source"
+                          classification: "restricted"
+                      waivers_applied: []
+                      tenant_id: "tenant_a"
+                      policy_version: "v1.0.0"
+                      timestamp: 1768906000000000000
+
+                toolDenied:
+                  summary: Access denied - tool region denied
+                  value:
+                    result:
+                      decision: "deny"
+                      reasons:
+                        - code: "TOOL_REGION_DENIED"
+                          message: "Tool 'tool-image-gen' is not allowed in region 'ap-northeast-1'"
+                          source: "tool_access"
+                          tool_id: "tool-image-gen"
+                          region: "ap-northeast-1"
+                      waivers_applied: []
+                      tenant_id: "tenant_a"
+                      policy_version: "v1.0.0"
+                      timestamp: 1768906100000000000
+
+                agentClientNotAuthorized:
+                  summary: Access denied - azp not in agent's associated_clients
+                  value:
+                    result:
+                      decision: "deny"
+                      reasons:
+                        - code: "AGENT_CLIENT_NOT_AUTHORIZED"
+                          message: "Client 'canvas-web-core' is not authorized to access agent 'canvas-design-assistant'"
+                          source: "agent_access"
+                          agent_id: "canvas-design-assistant"
+                      waivers_applied: []
+                      tenant_id: "tenant_a"
+                      policy_version: "v1.0.0"
+                      timestamp: 1768906200000000000
+
+                agentToolDenied:
+                  summary: Access denied - agent requested a tool outside its allowed scope
+                  value:
+                    result:
+                      decision: "deny"
+                      reasons:
+                        - code: "AGENT_TOOL_DENIED"
+                          message: "Tool 'tool-data-exporter' is not in the allowed tools list for agent 'canvas-design-assistant'"
+                          source: "agent_access"
+                          agent_id: "canvas-design-assistant"
+                      waivers_applied: []
+                      tenant_id: "tenant_a"
+                      policy_version: "v1.0.0"
+                      timestamp: 1768906300000000000
+        
+        '400':
+          description: Bad request - invalid input format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                missingAPIField:
+                  summary: Missing required API field
+                  value:
+                    error: "BAD_REQUEST"
+                    message: "Missing required field: data.api"
+                    timestamp: 1768905388315571000
+                
+                invalidVerb:
+                  summary: Invalid HTTP verb
+                  value:
+                    error: "BAD_REQUEST"
+                    message: "Invalid HTTP verb. Must be one of: GET, POST, PUT, DELETE, PATCH"
+                    timestamp: 1768905388315571000
+        
+        '401':
+          description: Unauthorized - missing or invalid JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                missingToken:
+                  summary: Missing Authorization header
+                  value:
+                    error: "UNAUTHORIZED"
+                    message: "Missing Authorization header"
+                    timestamp: 1768905388315571000
+                
+                invalidToken:
+                  summary: Invalid JWT token
+                  value:
+                    error: "UNAUTHORIZED"
+                    message: "Invalid or expired JWT token"
+                    timestamp: 1768905388315571000
+                
+                missingClaims:
+                  summary: JWT missing required claims
+                  value:
+                    error: "UNAUTHORIZED"
+                    message: "JWT missing required claims: tenant_id, roles, azp, aud"
+                    timestamp: 1768905388315571000
+        
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "INTERNAL_SERVER_ERROR"
+                message: "Failed to evaluate authorization policy"
+                timestamp: 1768905388315571000
+
+  /v1/policies/health:
+    get:
+      tags:
+        - Health
+      summary: Health check endpoint
+      description: Returns the health status of the authorization API and its dependencies (OPA server, cache)
+      operationId: healthCheck
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [healthy, degraded]
+                  timestamp:
+                    type: integer
+                    format: int64
+                  dependencies:
+                    type: object
+                    properties:
+                      opa:
+                        type: string
+                        enum: [up, down]
+                      cache:
+                        type: string
+                        enum: [up, down]
+              example:
+                status: "healthy"
+                timestamp: 1768905388315571000
+                dependencies:
+                  opa: "up"
+                  cache: "up"
+        
+        '503':
+          description: Service is unhealthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  message:
+                    type: string
+                  timestamp:
+                    type: integer
+                    format: int64
+              example:
+                status: "unhealthy"
+                message: "OPA server unavailable"
+                timestamp: 1768905388315571000
+
+  /v1/policies/bundles/{version}:
+    get:
+      tags:
+        - Bundle Management
+      summary: Get policy bundle information
+      description: |
+        Retrieves information about a specific OPA policy bundle version including:
+        - Bundle version/revision
+        - Load timestamp
+        - Policy files included
+        - Data files included
+        
+        Use 'current' as the version to get the currently active bundle.
+      operationId: getBundleVersion
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: version
+          in: path
+          required: true
+          description: Bundle version identifier or 'current' for the active bundle
+          schema:
+            type: string
+          example: "v1.0.0"
+      responses:
+        '200':
+          description: Bundle version information retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BundleVersionResponse'
+              example:
+                version: "v1.0.0"
+                revision: "abc123def456"
+                loaded_at: 1768905388315571000
+                policies:
+                  - "authz/decision.rego"
+                  - "authz/central/tenant.rego"
+                  - "authz/central/rbac.rego"
+                  - "authz/central/api_access.rego"
+                  - "authz/central/jwt_validation.rego"
+                data_files:
+                  - "central/roles.json"
+                  - "tenants/tenant_a.json"
+                  - "tenants/tenant_b.json"
+        
+        '401':
+          description: Unauthorized - missing or invalid JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        
+        '404':
+          description: Bundle version not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "NOT_FOUND"
+                message: "Bundle version 'v1.0.0' not found"
+                timestamp: 1768905388315571000
+        
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/policies/bundles:publish:
+    post:
+      tags:
+        - Bundle Management
+      summary: Publish new policy bundle
+      description: |
+        Publishes a new OPA policy bundle containing Rego policies and JSON data files.
+        The bundle will be validated before deployment. If validation fails, the current
+        bundle remains active.
+        
+        **Bundle Structure:**
+        - `policies/`: Directory containing .rego policy files
+        - `data/`: Directory containing .json data files
+        
+        **Validation:**
+        - Rego syntax validation
+        - JSON schema validation
+        - Policy compilation check
+        - Required policy modules check
+      operationId: publishBundle
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID
+          required: true
+          schema:
+            type: string
+            format: uuid
+      
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - bundle
+              properties:
+                bundle:
+                  type: string
+                  format: binary
+                  description: Gzip-compressed tarball (.tar.gz) containing policies and data
+                version:
+                  type: string
+                  description: Version identifier for this bundle
+                  example: "v2.1.0"
+                description:
+                  type: string
+                  description: Optional description of changes in this bundle
+                  example: "Added new tenant roles and updated JWT validation"
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BundlePublishRequest'
+            example:
+              version: "v2.1.0"
+              description: "Updated API access rules"
+              policies:
+                "authz/decision.rego": "package authz.decision\n\nimport rego.v1\n..."
+                "authz/central/api_access.rego": "package authz.central.api_access\n..."
+              data:
+                "central/roles.json": "{\"admin\": {\"apis\": {...}}}"
+                "tenants/tenant_a.json": "{\"tenant_a\": {...}}"
+      
+      responses:
+        '200':
+          description: Bundle published successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BundlePublishResponse'
+              example:
+                status: "success"
+                version: "v2.1.0"
+                revision: "xyz789abc012"
+                published_at: 1768905388315571000
+                validation:
+                  passed: true
+                  policies_validated: 5
+                  data_files_validated: 3
+        
+        '400':
+          description: Bad request - validation failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BundlePublishResponse'
+              example:
+                status: "failed"
+                version: "v2.1.0"
+                published_at: 1768905388315571000
+                validation:
+                  passed: false
+                  policies_validated: 3
+                  data_files_validated: 3
+                  errors:
+                    - file: "authz/central/api_access.rego"
+                      line: 42
+                      message: "rego_parse_error: unexpected identifier token"
+                    - file: "central/roles.json"
+                      message: "invalid JSON: unexpected token at line 10"
+        
+        '401':
+          description: Unauthorized - missing or invalid JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        
+        '403':
+          description: Forbidden - insufficient permissions to publish bundles
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/controls:
+    get:
+      tags:
+        - Evidence
+      summary: List controls catalog
+      description: |
+        Returns a paginated list of compliance controls.
+        Supports optional filtering by control set, owner, frequency, and enabled status. Controls define the compliance requirements that evidence must satisfy.
+        
+        **Required Roles:** Any authenticated role
+      operationId: controlsCatalog
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID for correlating requests across services
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        - name: control_set
+          in: query
+          description: Filter by control set (e.g., `SOC2`, `ISO27001`)
+          required: false
+          schema:
+            type: string
+          example: "baseline"
+        - name: owner
+          in: query
+          description: Filter by owning team (e.g., `AppSec`, `CloudSec`, `GRC`)
+          required: false
+          schema:
+            type: string
+          example: "AppSec"
+        - name: frequency
+          in: query
+          description: Filter by evidence collection frequency (e.g., `every_build`, `quarterly`, `annual`)
+          required: false
+          schema:
+            $ref: '#/components/schemas/ControlFrequency'
+        - name: enabled
+          in: query
+          description: Filter by enabled status (true/false)
+          required: false
+          schema:
+            type: boolean
+            default: true
+          example: true
+        - name: page
+          in: query
+          description: Page number (1-based)
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+          example: 1
+        - name: page_size
+          in: query
+          description: Number of items per page
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+          example: 50
+      responses:
+        '200':
+          description: Controls list retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ControlListResponse'
+        '401':
+          description: Unauthorized - missing or invalid JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "UNAUTHORIZED"
+                message: "Invalid token"
+                timestamp: 1768905388315571000
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "INTERNAL_SERVER_ERROR"
+                message: "Controls database not configured"
+                timestamp: 1768905388315571000
+
+  /v1/controls/{control_id}:
+    get:
+      tags:
+        - Evidence
+      summary: Get control by ID
+      description: Fetch a single compliance control by its identifier.
+      operationId: getControlById
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID for correlating requests across services
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        - name: control_id
+          in: path
+          description: Control identifier
+          required: true
+          schema:
+            type: string
+            maxLength: 50
+            pattern: '^[\w-]+$'
+          example: "AC-01"
+      responses:
+        '200':
+          description: Control retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ControlDefinition'
+        '401':
+          description: Unauthorized - missing or invalid JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "UNAUTHORIZED"
+                message: "Invalid token"
+                timestamp: 1768905388315571000
+        '404':
+          description: Control not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "CONTROL_NOT_FOUND"
+                message: "Control with ID 'DOES-NOT-EXIST' not found"
+                timestamp: 1768905388315571000
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "INTERNAL_SERVER_ERROR"
+                message: "Controls database not configured"
+                timestamp: 1768905388315571000
+
+  /v1/evidence-packs:search:
+    post:
+      tags:
+        - Evidence
+      summary: Search evidence packs
+      description: |
+        Search for evidence packs with filters, sorting, and pagination.
+        Evidence packs contain collected evidence for compliance controls over a specific time window.
+        Results are automatically tenant-isolated based on the JWT token.
+        
+        **Filters:**
+        - `tenant_id` (optional): Filter by tenant - if not provided, extracted from JWT token
+        - `control_set` (optional): Filter by control set name
+        - `status` (optional): Array of status values to filter by
+        - `time_range` (optional): Filter by time window start/end
+        
+        **Sorting:**
+        - Supports sorting by `requested_at`, `completed_at`, or `created_at`
+        - Order can be `asc` or `desc` (default: `desc` by `created_at`)
+        
+        **Required Roles:** Any authenticated role
+      operationId: searchEvidencePacks
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID for correlating requests across services
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchEvidencePacksRequest'
+            examples:
+              basicSearch:
+                summary: Basic search with pagination
+                value:
+                  filters: {}
+                  pagination:
+                    page: 1
+                    page_size: 25
+              
+              filteredSearch:
+                summary: Search with filters
+                value:
+                  filters:
+                    tenant_id: "tenant_a"
+                    control_set: "SOC2"
+                    status: ["validated", "exported"]
+                  pagination:
+                    page: 1
+                    page_size: 50
+              
+              sortedSearch:
+                summary: Search with sorting
+                value:
+                  filters:
+                    status: ["generated"]
+                  sort:
+                    field: "requested_at"
+                    order: "desc"
+                  pagination:
+                    page: 1
+                    page_size: 10
+              
+              timeRangeSearch:
+                summary: Search with time range filter
+                value:
+                  filters:
+                    time_range:
+                      start_time: "2024-01-01T00:00:00Z"
+                      end_time: "2024-12-31T23:59:59Z"
+                  pagination:
+                    page: 1
+                    page_size: 100
+      responses:
+        '200':
+          description: Evidence packs search results retrieved successfully
+          headers:
+            x-trace-id:
+              description: Echo of the request trace ID
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              description: Echo of the request run ID
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchEvidencePacksResponse'
+              example:
+                evidence_packs:
+                  - pack_id: "ep-2024-q1-soc2-001"
+                    tenant_id: "tenant_a"
+                    control_set: "SOC2"
+                    time_window:
+                      start: "2024-01-01T00:00:00Z"
+                      end: "2024-03-31T23:59:59Z"
+                    status: "validated"
+                    validation_status: "complete"
+                    summary:
+                      total_controls: 50
+                      controls_complete: 48
+                      controls_warning: 2
+                      controls_incomplete: 0
+                    requested_by: "admin@tenant-a.com"
+                    requested_at: "2024-04-01T10:00:00Z"
+                    completed_at: "2024-04-05T15:30:00Z"
+                    created_at: "2024-04-01T10:00:00Z"
+                pagination:
+                  page: 1
+                  page_size: 25
+                  total_count: 42
+                  total_pages: 2
+        '401':
+          description: Unauthorized - missing or invalid JWT token
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "UNAUTHORIZED"
+                message: "Invalid token: missing tenant_id"
+                timestamp: 1768905388315571000
+        '400':
+          description: Bad request - invalid request body or parameters
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidPageNumber:
+                  summary: Invalid page number
+                  value:
+                    error: "BAD_REQUEST"
+                    message: "page must be at least 1"
+                    timestamp: 1768905388315571000
+                
+                invalidTimeRange:
+                  summary: Invalid time range
+                  value:
+                    error: "BAD_REQUEST"
+                    message: "end_time must be after start_time"
+                    timestamp: 1768905388315571000
+                
+                emptyStatusArray:
+                  summary: Empty status array
+                  value:
+                    error: "BAD_REQUEST"
+                    message: "status must contain at least one value"
+                    timestamp: 1768905388315571000
+        '500':
+          description: Internal server error
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "INTERNAL_SERVER_ERROR"
+                message: "Database service error"
+                timestamp: 1768905388315571000
+
+
+  /v1/evidence-packs:generate:
+    post:
+      tags:
+        - Evidence
+      summary: Generate evidence pack
+      description: |
+        Triggers asynchronous generation of a compliance evidence pack for the
+        specified control set and time window.
+
+        This is a **fire-and-forget** endpoint â€” a successful response (`200`/`201`)
+        means generation has been queued, not that the pack is ready. Use the
+        returned `pack_id` to poll `GET /v1/evidence-packs/{pack_id}` for status.
+
+        **Response Codes:**
+        - `200 OK` / `201 Created`: Pack generation accepted and queued
+        - `400 Bad Request`: Invalid time window (start must be before end)
+        - `401 Unauthorized`: Missing or invalid JWT token
+        - `400 Bad Request`: Missing required fields (`control_set` or `time_window`)
+        - `500 Internal Server Error`: Unexpected server-side failure
+
+        **Required Roles:** Any authenticated role
+      operationId: generateEvidencePack
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID for correlating requests across services
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateEvidencePackRequest'
+            examples:
+              soc2WithOptions:
+                summary: SOC2 pack with raw events options
+                value:
+                  control_set: "SOC2"
+                  time_window:
+                    start: "2026-04-01 00:00:00.000000+00"
+                    end: "2026-04-13 23:59:59.999999+00"
+                  options:
+                    include_raw_events: true
+                    max_events_per_control: 20
+              soc1NoOptions:
+                summary: SOC1 pack with no options
+                value:
+                  control_set: "SOC1"
+                  time_window:
+                    start: "2026-04-01 00:00:00.000000+00"
+                    end: "2026-04-13 23:59:59.999999+00"
+      responses:
+        '202':
+          description: Evidence pack generation accepted and queued
+          headers:
+            x-trace-id:
+              description: Echo of the request trace ID
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              description: Echo of the request ID
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenerateEvidencePackResponse'
+              example:
+                pack_id: "6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
+                tenant_id: "riai-sec"
+                control_set: "SOC2"
+                time_window:
+                  start: "2026-04-01T00:00:00+00:00"
+                  end: "2026-04-13T23:59:59.999999+00:00"
+                status: "generating"
+                requested_by: "admin_role_user"
+                requested_at: "2026-04-13T10:00:00+00:00"
+                estimated_completion_seconds: 120
+                poll_url: "/v1/evidence-packs/6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
+        '400':
+          description: Bad request â€” missing required fields or invalid input
+          headers:
+            x-trace-id:
+              description: Echo of the request trace ID
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              description: Echo of the request ID
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "BAD_REQUEST"
+                message: "time_window start must be before end"
+                timestamp: 1744102800000000000
+        '401':
+          description: Unauthorized â€” missing or invalid JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "UNAUTHORIZED"
+                message: "Invalid or expired JWT token"
+                timestamp: 1744102800000000000
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "INTERNAL_SERVER_ERROR"
+                message: "An unexpected server error occurred"
+                timestamp: 1744102800000000000
+
+  /v1/evidence-packs/{pack_id}:
+    get:
+      tags:
+        - Evidence
+      summary: Get evidence pack
+      description: |
+        Retrieves the current status and details of a previously generated evidence pack.
+
+        Because generation is **asynchronous**, the pack may not be ready immediately.
+        Poll this endpoint until `status` is no longer `generating` or `in_progress`:
+
+        | Status | Meaning |
+        |---|---|
+        | `generating` / `in_progress` | Generation is still running â€” poll again |
+        | `complete` | All controls have sufficient evidence |
+        | `complete_with_warnings` | Generation finished but validation found warnings |
+        | `incomplete` | One or more controls are missing required evidence |
+        | `failed` | Generation encountered an unrecoverable error |
+
+        Per-control evidence items are included by default (`include_items=true`). Pass `include_items=false` to exclude them from the response.
+        Use `include_validation_details=true` to include detailed validation findings per control.
+
+        **Response Codes:**
+        - `200 OK`: Pack record found and returned
+        - `400 Bad Request`: Invalid `pack_id` format (not a UUID)
+        - `401 Unauthorized`: Missing or invalid JWT token
+        - `404 Not Found`: No pack found for the given `pack_id`
+        - `500 Internal Server Error`: Unexpected server-side failure
+
+        **Required Roles:** Any authenticated role
+      operationId: getEvidencePack
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID for correlating requests across services
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        - name: pack_id
+          in: path
+          description: Evidence pack UUID returned by the generate endpoint
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
+        - name: include_items
+          in: query
+          description: When true, includes per-control evidence items in the response
+          required: false
+          schema:
+            type: boolean
+            default: true
+          example: true
+        - name: include_validation_details
+          in: query
+          description: When true, includes detailed validation findings per control in the response
+          required: false
+          schema:
+            type: boolean
+            default: false
+          example: true
+      responses:
+        '200':
+          description: Evidence pack retrieved successfully
+          headers:
+            x-trace-id:
+              description: Echo of the request trace ID
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              description: Echo of the request ID
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidencePackResponse'
+              examples:
+                inProgress:
+                  summary: Pack still generating
+                  value:
+                    pack_id: "6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
+                    status: "in_progress"
+                    control_set: "SOC2"
+                    time_window:
+                      start: "2026-04-01T00:00:00+00:00"
+                      end: "2026-04-13T23:59:59+00:00"
+                    requested_by: "admin_role_user"
+                    requested_at: "2026-04-13T10:00:00+00:00"
+                    completed_at: null
+                    summary: null
+                    validation_status: null
+                    validation_details: null
+                    evidence_items: null
+                complete:
+                  summary: Pack complete with items and validation details
+                  value:
+                    pack_id: "6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
+                    status: "complete_with_warnings"
+                    control_set: "SOC2"
+                    time_window:
+                      start: "2026-04-01T00:00:00+00:00"
+                      end: "2026-04-13T23:59:59+00:00"
+                    requested_by: "admin_role_user"
+                    requested_at: "2026-04-13T10:00:00+00:00"
+                    completed_at: "2026-04-13T10:02:15+00:00"
+                    summary:
+                      total_controls: 12
+                      controls_complete: 10
+                      controls_warning: 2
+                      controls_incomplete: 0
+                    validation_status: "complete_with_warnings"
+                    validation_details:
+                      rules_evaluated: 5
+                      rules_passed: 3
+                      rules_warning: 1
+                      rules_failed: 1
+                      findings:
+                        - rule_id: "VAL004"
+                          severity: "WARNING"
+                          message: "Gap of 36 hours detected"
+                          control_id: "AC-01"
+                    evidence_items:
+                      - item_id: "item-uuid-1"
+                        control_id: "AC-01"
+                        status: "complete"
+                        test_results: []
+                        audit_events_summary:
+                          pattern: "policy.decision.made"
+                          total_count: 145023
+                          filter:
+                            decision: "deny"
+        '400':
+          description: Bad request â€” invalid `pack_id` format (not a UUID)
+          headers:
+            x-trace-id:
+              description: Echo of the request trace ID
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              description: Echo of the request ID
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "BAD_REQUEST"
+                message: "Invalid pack_id 'not-a-uuid': must be a valid UUID"
+                timestamp: 1744102800000000000
+        '401':
+          description: Unauthorized â€” missing or invalid JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "UNAUTHORIZED"
+                message: "Invalid or expired JWT token"
+                timestamp: 1744102800000000000
+        '404':
+          description: Evidence pack not found
+          headers:
+            x-trace-id:
+              description: Echo of the request trace ID
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              description: Echo of the request ID
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "NOT_FOUND"
+                message: "Evidence pack '00000000-0000-0000-0000-000000000404' not found"
+                timestamp: 1744102800000000000
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "INTERNAL_SERVER_ERROR"
+                message: "An unexpected server error occurred"
+                timestamp: 1744102800000000000
+
+  /v1/evidence-packs/{pack_id}:export:
+    get:
+      tags:
+        - Evidence
+      summary: Export evidence pack
+      description: |
+        Assembles and returns a fully populated evidence pack for the given `pack_id`.
+
+        The response includes:
+        - Pack metadata (status, control set, time window)
+        - Summary counters (total controls, complete, warning, incomplete)
+        - Per-control evidence items with audit event summaries
+        - A presigned S3 download URL valid for a short period
+
+        **Response Codes:**
+        - `200 OK`: Pack assembled and returned successfully
+        - `400 Bad Request`: Invalid `pack_id` format or evidence pack not found
+        - `401 Unauthorized`: Missing or invalid JWT token
+        - `500 Internal Server Error`: Unexpected server-side failure
+
+        **Required Roles:** Any authenticated role with access to the tenant's evidence
+      operationId: exportEvidencePack
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID for correlating requests across services
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        - name: pack_id
+          in: path
+          description: Evidence pack UUID
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "aaea25d1-77c5-4d7a-9d8d-01e198131529"
+      responses:
+        '200':
+          description: Evidence pack exported successfully
+          headers:
+            x-trace-id:
+              description: Echo of the request trace ID
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              description: Echo of the request ID
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidencePackExportResponse'
+              example:
+                pack_id: "770e8400-e29b-41d4-a716-446655440002"
+                tenant_id: "tenant-123"
+                control_set: "SOC2"
+                time_window:
+                  start: "2025-01-01T00:00:00Z"
+                  end: "2025-03-31T23:59:59Z"
+                status: "complete_with_warnings"
+                requested_by: "sec-admin-uuid-xyz"
+                requested_at: "2025-04-01T10:00:00Z"
+                completed_at: "2025-04-01T10:02:15Z"
+                summary:
+                  total_controls: 12
+                  controls_complete: 10
+                  controls_warning: 2
+                  controls_incomplete: 0
+                validation_status: "complete_with_warnings"
+                validation_details:
+                  rules_evaluated: 5
+                  rules_passed: 4
+                  rules_warning: 1
+                  findings:
+                    - rule_id: "VAL-004"
+                      severity: "WARNING"
+                      message: "Gap of 36 hours detected in audit events for control RES-01 between 2025-02-14T00:00:00Z and 2025-02-15T12:00:00Z"
+                      control_id: "RES-01"
+                evidence_items:
+                  - item_id: "item-uuid-1"
+                    control_id: "AC-01"
+                    status: "complete"
+                    test_results: []
+                    audit_events_summary:
+                      pattern: "policy.decision.made"
+                      total_count: 145023
+                      filter:
+                        decision: "deny"
+                        reason_code: "API_ACCESS_DENIED"
+                artifact_ref:
+                  artifact_uri: "s3://evidence-packs/tenant-123/SOC2/2025-Q1/770e8400.json"
+                  created_at: "2025-04-01T10:00:00Z"
+                export_uri: "https://local-riai-secgov-audit-files.s3.amazonaws.com/evidence-pack-6b1670b3-a755-4fa6-8fcd-e7e9822222e4.zip...."
+
+        '400':
+          description: Bad request â€” invalid `pack_id` format or pack not found
+          headers:
+            x-trace-id:
+              description: Echo of the request trace ID
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              description: Echo of the request ID
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidPackId:
+                  summary: Invalid pack_id (not a UUID)
+                  value:
+                    error: "BAD_REQUEST"
+                    message: "Invalid pack_id 'not-a-uuid': must be a valid UUID"
+                    timestamp: 1744102800000000000
+                packNotFound:
+                  summary: Evidence pack not found
+                  value:
+                    error: "BAD_REQUEST"
+                    message: "Evidence pack 'aaea25d1-77c5-4d7a-9d8d-01e198131529' not found"
+                    timestamp: 1744102800000000000
+
+        '401':
+          description: Unauthorized â€” missing or invalid JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "UNAUTHORIZED"
+                message: "Invalid token"
+                timestamp: 1744102800000000000
+
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "INTERNAL_SERVER_ERROR"
+                message: "An unexpected server error occurred during evidence processing"
+                timestamp: 1744102800000000000
+
+  /v1/evidence-packs/{pack_id}:validate:
+    post:
+      tags:
+        - Evidence
+      summary: Re-validate evidence pack
+      description: |
+        Re-runs the evidence-pack validation engine for an existing generated pack.
+        This iteration validates event-based controls only and persists the latest
+        validation details so they can be surfaced by future retrieval endpoints.
+      operationId: validateEvidencePack
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID for correlating requests across services
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        - name: pack_id
+          in: path
+          description: Evidence pack identifier
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "770e8400-e29b-41d4-a716-446655440002"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ValidateEvidencePackRequest'
+      responses:
+        '200':
+          description: Validation completed successfully
+          headers:
+            x-trace-id:
+              description: Distributed tracing ID echoed from the request
+              schema:
+                type: string
+            x-request-id:
+              description: Request ID echoed from the request
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidencePackValidationResponse'
+              example:
+                pack_id: "a28af0fb-a54b-4f8d-a2f9-d3474f3b9a10"
+                previous_validation_status: "complete"
+                new_validation_status: "incomplete"
+                validation_details:
+                  rules_evaluated: 5
+                  rules_passed: 3
+                  rules_warning: 1
+                  rules_failed: 1
+                  findings:
+                    - rule_id: "VAL004"
+                      severity: "WARNING"
+                      message: "Gap of 36 hours detected between 2024-01-05T12:00:00+00:00 and 2024-01-07T00:00:00+00:00"
+                      control_id: "AC-01"
+                    - rule_id: "VAL001"
+                      severity: "ERROR"
+                      message: "No evidence CSV found for control AC-02."
+                      control_id: "AC-02"
+                validated_at: "2026-04-07T17:37:13.637421+00:00"
+        '400':
+          description: Bad request
+          headers:
+            x-trace-id:
+              description: Distributed tracing ID echoed from the request
+              schema:
+                type: string
+            x-request-id:
+              description: Request ID echoed from the request
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "BAD_REQUEST"
+                message: "Invalid pack_id 'not-a-uuid': must be a valid UUID"
+                timestamp: 1768905388315571000
+        '401':
+          description: Unauthorized - invalid or expired JWT token
+          headers:
+            x-trace-id:
+              description: Distributed tracing ID echoed from the request
+              schema:
+                type: string
+            x-request-id:
+              description: Request ID echoed from the request
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "UNAUTHORIZED"
+                message: "Invalid or expired JWT token"
+                timestamp: 1768905388315571000
+        '403':
+          description: Forbidden - missing Authorization header or bearer credentials rejected before token verification
+          headers:
+            x-trace-id:
+              description: Distributed tracing ID echoed from the request
+              schema:
+                type: string
+            x-request-id:
+              description: Request ID echoed from the request
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "FORBIDDEN"
+                message: "Not authenticated"
+                timestamp: 1768905388315571000
+        '404':
+          description: Evidence pack not found
+          headers:
+            x-trace-id:
+              description: Distributed tracing ID echoed from the request
+              schema:
+                type: string
+            x-request-id:
+              description: Request ID echoed from the request
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "PACK_NOT_FOUND"
+                message: "Evidence pack with ID 770e8400-e29b-41d4-a716-446655440002 not found"
+                timestamp: 1768905388315571000
+        '409':
+          description: Invalid state for validation
+          headers:
+            x-trace-id:
+              description: Distributed tracing ID echoed from the request
+              schema:
+                type: string
+            x-request-id:
+              description: Request ID echoed from the request
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "INVALID_VALIDATION_STATE"
+                message: "Evidence pack '770e8400-e29b-41d4-a716-446655440002' cannot be validated from status 'generating'"
+                timestamp: 1768905388315571000
+        '500':
+          description: Internal server error
+          headers:
+            x-trace-id:
+              description: Distributed tracing ID echoed from the request
+              schema:
+                type: string
+            x-request-id:
+              description: Request ID echoed from the request
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Keycloak JWT token containing the following claims:
+        - `tenant_id`: Tenant identifier
+        - `roles`: Array of role names assigned to the user
+        - `azp`: Authorized party (client ID)
+        - `aud`: Audience (target API identifier)
+
+  schemas:
+    AuthorizationRequest:
+      type: object
+      required:
+        - data
+      description: |
+        Authorization request body. The `tenant_id`, `roles`, `azp`, and `aud` are
+        extracted server-side from the Bearer JWT; they are not required in the body.
+        Include only the context keys relevant to your request â€” any omitted module
+        is skipped (pass-through semantics).
+      properties:
+        data:
+          type: object
+          properties:
+            region:
+              type: string
+              description: |
+                Deployment region of the caller. Required when using connector, tool,
+                or data residency checks.
+              example: "us-east-1"
+
+            api:
+              type: object
+              description: REST API request details. Activates api_access and jwt_validation modules.
+              required:
+                - uri
+                - verb
+              properties:
+                uri:
+                  type: string
+                  description: The API endpoint URI being accessed
+                  example: "/api/v1/users/12345"
+                  pattern: '^/.*'
+                verb:
+                  type: string
+                  description: HTTP method/verb
+                  enum: [GET, POST, PUT, DELETE, PATCH]
+                  example: "GET"
+
+            graphql:
+              type: object
+              description: GraphQL request details. Activates graphql_access and jwt_validation modules.
+              required:
+                - type
+                - operation
+              properties:
+                type:
+                  type: string
+                  description: GraphQL operation type
+                  enum: [query, mutation, subscription]
+                  example: "mutation"
+                operation:
+                  type: string
+                  description: GraphQL operation name
+                  example: "createProduct"
+
+            agent:
+              type: object
+              description: |
+                AI agent access context. Activates agent_access module.
+                The JWT azp/aud is validated against the agent's associated_clients.
+              required:
+                - agent_id
+              properties:
+                agent_id:
+                  type: string
+                  description: Identifier of the agent being accessed
+                  example: "canvas-design-assistant"
+                source_agent_id:
+                  type: string
+                  description: |
+                    Identifier of the calling agent (agent-to-agent flow).
+                    When present, validated against the target agent's allowed_calling_agents.
+                  example: "research-orchestrator"
+                tools:
+                  type: array
+                  description: |
+                    Tool IDs the agent is requesting to use.
+                    Each must be in the agent's allowed_tools (or allowed_tools contains "*").
+                  items:
+                    type: string
+                  example: ["tool-image-gen", "tool-color-palette"]
+                connectors:
+                  type: array
+                  description: |
+                    Connector IDs the agent is requesting to use.
+                    Each must be in the agent's allowed_connectors (or allowed_connectors contains "*").
+                  items:
+                    type: string
+                  example: ["connector-asset-store"]
+
+            connector:
+              type: object
+              description: |
+                Data connector access context. Activates connector_access module.
+                Evaluated against the tenant's connector_rules configuration.
+              required:
+                - connector_id
+              properties:
+                connector_id:
+                  type: string
+                  description: Identifier of the connector being accessed
+                  example: "connector-asset-store"
+                action:
+                  type: string
+                  description: Action being performed on the connector
+                  enum: [read, write, execute]
+                  example: "read"
+
+            tool:
+              type: object
+              description: |
+                Tool access context. Activates tool_access module.
+                Evaluated against the tenant's tool_rules configuration.
+              required:
+                - tool_id
+              properties:
+                tool_id:
+                  type: string
+                  description: Identifier of the tool being accessed
+                  example: "tool-image-gen"
+                action:
+                  type: string
+                  description: Action being performed on the tool
+                  enum: [read, write, execute]
+                  example: "execute"
+
+            classification_context:
+              type: object
+              description: |
+                Data classification context. Used by connector_access, tool_access,
+                and residency modules.
+              properties:
+                data_class:
+                  type: string
+                  description: Data classification level
+                  enum: [public, confidential, restricted]
+                  example: "restricted"
+
+            resource:
+              type: object
+              description: Resource context for cross-region residency checks (optional).
+              properties:
+                target_region:
+                  type: string
+                  description: Target region for data movement
+                  example: "eu-west-1"
+      example:
+        data:
+          api:
+            uri: "/api/v1/users/12345"
+            verb: "GET"
+    
+    AuthorizationResponse:
+      type: object
+      required:
+        - decision
+        - reasons
+        - waivers_applied
+        - tenant_id
+        - policy_version
+        - timestamp
+      properties:
+        decision:
+          type: string
+          enum: [allow, deny]
+          description: Final authorization decision â€” all active policy modules must allow.
+          example: "allow"
+
+        reasons:
+          type: array
+          description: |
+            Denial reasons from all failed policy modules. Empty when decision is allow.
+            When a waiver is active, policy failures are moved to waivers_applied.overridden_reasons
+            and this array is empty.
+          items:
+            $ref: '#/components/schemas/DenialReason'
+
+        waivers_applied:
+          type: array
+          description: |
+            Waiver overrides that were applied. Non-empty only when a connector or tool
+            policy denial was suppressed by an active, matching waiver entry.
+            Gate failures (not found, disabled) are never included here.
+          items:
+            $ref: '#/components/schemas/WaiverApplied'
+
+        tenant_id:
+          type: string
+          description: Tenant identifier derived from the JWT
+          example: "tenant_a"
+
+        policy_version:
+          type: string
+          description: Version of the policy bundle used for evaluation
+          example: "v1.0.0"
+
+        timestamp:
+          type: integer
+          format: int64
+          description: Unix timestamp in nanoseconds when decision was made
+          example: 1768905388315571000
+    
+    DenialReason:
+      type: object
+      required:
+        - code
+        - message
+        - source
+      properties:
+        code:
+          type: string
+          description: Machine-readable denial code
+          enum:
+            # Tenant
+            - TENANT_ID_REQUIRED
+            - TENANT_NOT_FOUND
+            # Product
+            - PRODUCT_DERIVATION_FAILED
+            - PRODUCT_NOT_FOUND
+            - PRODUCT_DISABLED
+            # JWT
+            - JWT_REQUIRED
+            - MISSING_AZP
+            - INVALID_AZP
+            - INVALID_AUDIENCE
+            - BACKEND_CLIENT_MISSING_AUDIENCE
+            # API
+            - MISSING_API_URI
+            - MISSING_API_ACTION
+            - API_ACCESS_DENIED
+            # GraphQL
+            - MISSING_GRAPHQL_TYPE
+            - MISSING_GRAPHQL_OPERATION
+            - GRAPHQL_ACCESS_DENIED
+            # Agent â€” gate
+            - AGENT_ID_REQUIRED
+            - AGENT_NOT_FOUND
+            - AGENT_DISABLED
+            - AGENT_JWT_REQUIRED
+            - AGENT_AZP_REQUIRED
+            - AGENT_CLIENT_NOT_AUTHORIZED
+            # Agent â€” policy
+            - CALLING_AGENT_DENIED
+            - AGENT_ROLE_DENIED
+            - AGENT_TOOL_DENIED
+            - AGENT_CONNECTOR_DENIED
+            # Connector â€” gate
+            - CONNECTOR_ID_REQUIRED
+            - CONNECTOR_NOT_FOUND
+            - CONNECTOR_DISABLED
+            # Connector â€” policy (waiverable)
+            - CONNECTOR_REGION_DENIED
+            - CONNECTOR_CLASSIFICATION_DENIED
+            - CONNECTOR_ROLE_DENIED
+            - CONNECTOR_ACTION_DENIED
+            # Tool â€” gate
+            - TOOL_ID_REQUIRED
+            - TOOL_NOT_FOUND
+            - TOOL_DISABLED
+            # Tool â€” policy (waiverable)
+            - TOOL_REGION_DENIED
+            - TOOL_CLASSIFICATION_DENIED
+            - TOOL_ROLE_DENIED
+            - TOOL_ACTION_DENIED
+            # Data residency
+            - CROSS_REGION_RESTRICTED
+            - CROSS_REGION_NOT_ALLOWED
+          example: "API_ACCESS_DENIED"
+
+        message:
+          type: string
+          description: Human-readable explanation of the denial
+          example: "No role grants access to 'DELETE /api/v1/admin/settings'"
+
+        source:
+          type: string
+          description: Policy module that generated the denial
+          enum:
+            - tenant_isolation
+            - product_access
+            - jwt_validation
+            - api_access
+            - graphql_access
+            - agent_access
+            - connector_access
+            - tool_access
+            - rbac
+            - residency
+          example: "api_access"
+
+        # API context
+        api:
+          type: string
+          description: API endpoint evaluated (api_access denials)
+          example: "/api/v1/users/12345"
+
+        action:
+          type: string
+          description: HTTP method or resource action evaluated
+          example: "GET"
+
+        # JWT context
+        jwt_claim:
+          type: string
+          description: JWT claim that failed validation
+          example: "azp"
+
+        # GraphQL context
+        graphql_type:
+          type: string
+          description: GraphQL operation type (graphql_access denials)
+          enum: [query, mutation, subscription]
+          example: "mutation"
+
+        graphql_operation:
+          type: string
+          description: GraphQL operation name (graphql_access denials)
+          example: "createProduct"
+
+        # Agent context
+        agent_id:
+          type: string
+          description: Agent identifier (agent_access denials)
+          example: "canvas-design-assistant"
+
+        # Connector context
+        connector_id:
+          type: string
+          description: Connector identifier (connector_access denials)
+          example: "connector-restricted-source"
+
+        # Tool context
+        tool_id:
+          type: string
+          description: Tool identifier (tool_access denials)
+          example: "tool-image-gen"
+
+        # Region / classification context
+        region:
+          type: string
+          description: Region that was denied (region denial codes)
+          example: "eu-west-1"
+
+        classification:
+          type: string
+          description: Data classification that was denied (classification denial codes)
+          example: "restricted"
+
+    WaiverApplied:
+      type: object
+      description: |
+        Metadata about a waiver that suppressed one or more policy denials.
+        Waivers are matched by: resource ID + action + classification + region + expiry.
+        Gate failures (not found, disabled) are never waiverable.
+      required:
+        - policy
+        - waiver_id
+        - approved_by
+        - expires_at
+        - overridden_reasons
+      properties:
+        policy:
+          type: string
+          description: Policy module where the waiver was applied
+          enum: [connector_access, tool_access]
+          example: "connector_access"
+
+        waiver_id:
+          type: string
+          description: Unique identifier of the matching waiver entry from the tenant's waiver data
+          example: "waiver-conn-002"
+
+        approved_by:
+          type: string
+          description: Identity of the approver who authorized the waiver
+          example: "sec-admin-uuid-001"
+
+        expires_at:
+          type: string
+          format: date-time
+          description: RFC 3339 timestamp after which the waiver is no longer valid
+          example: "2027-03-01T00:00:00Z"
+
+        overridden_reasons:
+          type: array
+          description: The policy denial reasons that were suppressed by this waiver
+          items:
+            $ref: '#/components/schemas/DenialReason'
+    
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - message
+        - timestamp
+      properties:
+        error:
+          type: string
+          description: Error code
+          enum:
+            - BAD_REQUEST
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONTROL_NOT_FOUND
+            - VALIDATION_ERROR
+            - INTERNAL_SERVER_ERROR
+          example: "BAD_REQUEST"
+        
+        message:
+          type: string
+          description: Human-readable error message
+          example: "Missing required field: data.api"
+        
+        timestamp:
+          type: integer
+          format: int64
+          description: Unix timestamp in nanoseconds when error occurred
+          example: 1768905388315571000
+
+    ValidateEvidencePackRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        options:
+          type: object
+          additionalProperties: false
+          properties:
+            strict_mode:
+              type: boolean
+              default: false
+              description: |
+                When true, validation findings with severity `WARNING` are
+                promoted to `ERROR` before item and pack statuses are derived.
+
+    ValidationFinding:
+      type: object
+      required:
+        - rule_id
+        - severity
+        - message
+        - control_id
+      properties:
+        rule_id:
+          type: string
+          example: "VAL004"
+        severity:
+          type: string
+          enum: [ERROR, WARNING]
+          example: "WARNING"
+        message:
+          type: string
+          example: "Gap of 36 hours detected between 2024-01-05T12:00:00+00:00 and 2024-01-07T00:00:00+00:00"
+        control_id:
+          type: string
+          example: "AC-01"
+
+    ValidationDetails:
+      type: object
+      required:
+        - rules_evaluated
+        - rules_passed
+        - rules_warning
+        - rules_failed
+        - findings
+      properties:
+        rules_evaluated:
+          type: integer
+          example: 5
+        rules_passed:
+          type: integer
+          example: 3
+        rules_warning:
+          type: integer
+          example: 1
+        rules_failed:
+          type: integer
+          example: 1
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/ValidationFinding'
+      example:
+        rules_evaluated: 5
+        rules_passed: 3
+        rules_warning: 1
+        rules_failed: 1
+        findings:
+          - rule_id: "VAL004"
+            severity: "WARNING"
+            message: "Gap of 36 hours detected between 2024-01-05T12:00:00+00:00 and 2024-01-07T00:00:00+00:00"
+            control_id: "AC-01"
+          - rule_id: "VAL001"
+            severity: "ERROR"
+            message: "No evidence CSV found for control AC-02."
+            control_id: "AC-02"
+
+    EvidencePackValidationResponse:
+      type: object
+      required:
+        - pack_id
+        - new_validation_status
+        - validation_details
+        - validated_at
+      properties:
+        pack_id:
+          type: string
+          format: uuid
+          example: "a28af0fb-a54b-4f8d-a2f9-d3474f3b9a10"
+        previous_validation_status:
+          type: string
+          enum: [complete, complete_with_warnings, incomplete, failed]
+          nullable: true
+          example: "complete"
+        new_validation_status:
+          type: string
+          enum: [complete, complete_with_warnings, incomplete, failed]
+          example: "incomplete"
+        validation_details:
+          $ref: '#/components/schemas/ValidationDetails'
+        validated_at:
+          type: string
+          format: date-time
+          example: "2026-04-07T17:37:13.637421+00:00"
+      example:
+        pack_id: "a28af0fb-a54b-4f8d-a2f9-d3474f3b9a10"
+        previous_validation_status: "complete"
+        new_validation_status: "incomplete"
+        validation_details:
+          rules_evaluated: 5
+          rules_passed: 3
+          rules_warning: 1
+          rules_failed: 1
+          findings:
+            - rule_id: "VAL004"
+              severity: "WARNING"
+              message: "Gap of 36 hours detected between 2024-01-05T12:00:00+00:00 and 2024-01-07T00:00:00+00:00"
+              control_id: "AC-01"
+            - rule_id: "VAL001"
+              severity: "ERROR"
+              message: "No evidence CSV found for control AC-02."
+              control_id: "AC-02"
+        validated_at: "2026-04-07T17:37:13.637421+00:00"
+
+    GenerateEvidencePackRequest:
+      type: object
+      required:
+        - control_set
+        - time_window
+      additionalProperties: false
+      properties:
+        control_set:
+          type: string
+          description: Compliance framework to generate the evidence pack for
+          example: "SOC2"
+        time_window:
+          $ref: '#/components/schemas/EvidencePackTimeWindow'
+        options:
+          type: object
+          additionalProperties: false
+          description: Optional generation settings
+          properties:
+            include_raw_events:
+              type: boolean
+              default: false
+              description: When true, raw audit events are embedded per control in the pack
+              example: true
+            max_events_per_control:
+              type: integer
+              minimum: 1
+              maximum: 10000
+              default: 1000
+              description: Maximum number of events to include per control
+              example: 1000
+
+    GenerateEvidencePackResponse:
+      type: object
+      required:
+        - pack_id
+        - tenant_id
+        - control_set
+        - time_window
+        - status
+        - requested_by
+        - requested_at
+        - estimated_completion_seconds
+        - poll_url
+      properties:
+        pack_id:
+          type: string
+          format: uuid
+          description: |
+            Unique identifier for the queued evidence pack. Use this with
+            `GET /v1/evidence-packs/{pack_id}` to poll generation status.
+          example: "6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
+        tenant_id:
+          type: string
+          description: Tenant derived from the JWT issuer (Keycloak realm)
+          example: "riai-sec"
+        control_set:
+          type: string
+          description: Compliance framework this pack was generated for
+          example: "SOC2"
+        time_window:
+          $ref: '#/components/schemas/EvidencePackTimeWindow'
+        status:
+          type: string
+          description: Initial pack status â€” always `generating` at creation
+          example: "generating"
+        requested_by:
+          type: string
+          description: JWT `sub` claim of the requesting user
+          example: "admin_role_user"
+        requested_at:
+          type: string
+          format: date-time
+          description: Timestamp when the pack was queued (ISO-8601)
+          example: "2026-04-13T10:00:00+00:00"
+        estimated_completion_seconds:
+          type: integer
+          description: Estimated seconds until generation completes
+          example: 120
+        poll_url:
+          type: string
+          description: Relative URL to poll for pack status
+          example: "/v1/evidence-packs/6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
+
+    EvidencePackItem:
+      type: object
+      required:
+        - item_id
+        - control_id
+        - status
+        - audit_events_summary
+      properties:
+        item_id:
+          type: string
+          description: Unique identifier of the evidence pack item
+          example: "item-uuid-1"
+        control_id:
+          type: string
+          description: Control this evidence item satisfies
+          example: "AC-01"
+        control_title:
+          type: string
+          nullable: true
+          description: Human-readable title of the control
+          example: "Access Control Policy and Procedures"
+        status:
+          type: string
+          description: Fulfilment status for this evidence item
+          enum: [complete, complete_with_warnings, incomplete, failed]
+          example: "complete"
+        test_results:
+          type: array
+          description: "Test result references. Reserved for future use â€” not populated in phase 1."
+          items:
+            type: object
+            additionalProperties: true
+          example: []
+        audit_events_summary:
+          $ref: '#/components/schemas/AuditEventsSummary'
+
+    EvidencePackResponse:
+      type: object
+      required:
+        - pack_id
+        - status
+        - control_set
+        - time_window
+        - requested_by
+        - requested_at
+      properties:
+        pack_id:
+          type: string
+          format: uuid
+          description: Unique identifier of the evidence pack
+          example: "6b395c1d-b1e8-4bf1-a453-a472e7a5465d"
+        tenant_id:
+          type: string
+          nullable: true
+          description: Tenant that owns this evidence pack
+          example: "riai-sec"
+        status:
+          type: string
+          description: |
+            Current status. `in_progress` is returned for any transitional DB
+            state (`generating`, `validating`, `generated`). Poll until the
+            value is a terminal status.
+          enum: [in_progress, complete, complete_with_warnings, incomplete, failed]
+          example: "complete_with_warnings"
+        control_set:
+          type: string
+          description: Compliance framework this pack was generated for
+          example: "SOC2"
+        time_window:
+          $ref: '#/components/schemas/EvidencePackTimeWindow'
+        requested_by:
+          type: string
+          nullable: true
+          description: Username or UUID of the requester (from JWT `sub`)
+          example: "admin_role_user"
+        requested_at:
+          type: string
+          format: date-time
+          description: Timestamp when generation was requested (ISO-8601)
+          example: "2026-04-13T10:00:00+00:00"
+        completed_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Timestamp when generation completed (ISO-8601). Null while in progress.
+          example: "2026-04-13T10:02:15+00:00"
+        progress:
+          type: object
+          nullable: true
+          description: Generation progress counters. Only present while `status` is `in_progress`.
+          properties:
+            controls_processed:
+              type: integer
+              description: Number of controls processed so far
+              example: 6
+            total_controls:
+              type: integer
+              description: Total number of controls to process
+              example: 12
+            percentage:
+              type: integer
+              description: Percentage completion (0â€“100)
+              example: 50
+        summary:
+          nullable: true
+          description: Control coverage summary. Null while in progress.
+          allOf:
+            - $ref: '#/components/schemas/EvidencePackSummary'
+        validation_status:
+          type: string
+          nullable: true
+          description: Outcome of pack validation. Null while in progress.
+          enum: [complete, complete_with_warnings, incomplete, failed]
+          example: "complete_with_warnings"
+        artifact_ref:
+          nullable: true
+          description: Reference to the stored S3 artifact. Null while in progress.
+          allOf:
+            - $ref: '#/components/schemas/ArtifactRef'
+        validation_details:
+          nullable: true
+          description: |
+            Detailed validation findings. Only populated when
+            `include_validation_details=true` is passed and generation is complete.
+          allOf:
+            - $ref: '#/components/schemas/ValidationDetails'
+        evidence_items:
+          type: array
+          nullable: true
+          description: |
+            Per-control evidence items. Only populated when
+            `include_items=true` is passed (default) and generation is complete.
+          items:
+            $ref: '#/components/schemas/EvidencePackItem'
+
+    BundleVersionResponse:
+      type: object
+      required:
+        - version
+        - revision
+        - loaded_at
+        - policies
+        - data_files
+      properties:
+        version:
+          type: string
+          description: Bundle version identifier
+          example: "v1.0.0"
+        
+        revision:
+          type: string
+          description: Git commit hash or unique bundle identifier
+          example: "abc123def456"
+        
+        loaded_at:
+          type: integer
+          format: int64
+          description: Unix timestamp in nanoseconds when bundle was loaded
+          example: 1768905388315571000
+        
+        policies:
+          type: array
+          description: List of Rego policy files in the bundle
+          items:
+            type: string
+          example:
+            - "authz/decision.rego"
+            - "authz/central/tenant.rego"
+            - "authz/central/api_access.rego"
+        
+        data_files:
+          type: array
+          description: List of JSON data files in the bundle
+          items:
+            type: string
+          example:
+            - "central/roles.json"
+            - "tenants/tenant_a.json"
+    
+    BundlePublishRequest:
+      type: object
+      required:
+        - version
+        - policies
+        - data
+      properties:
+        version:
+          type: string
+          description: Version identifier for this bundle
+          example: "v2.1.0"
+        
+        description:
+          type: string
+          description: Optional description of changes
+          example: "Updated API access rules and added new tenant"
+        
+        policies:
+          type: object
+          description: Map of policy file paths to Rego content
+          additionalProperties:
+            type: string
+          example:
+            "authz/decision.rego": "package authz.decision\n\nimport rego.v1\n..."
+            "authz/central/api_access.rego": "package authz.central.api_access\n..."
+        
+        data:
+          type: object
+          description: Map of data file paths to JSON content (as string)
+          additionalProperties:
+            type: string
+          example:
+            "central/roles.json": "{\"admin\": {\"apis\": {...}}}"
+            "tenants/tenant_a.json": "{\"tenant_a\": {...}}"
+    
+    BundlePublishResponse:
+      type: object
+      required:
+        - status
+        - version
+        - published_at
+        - validation
+      properties:
+        status:
+          type: string
+          enum: [success, failed]
+          description: Result of bundle publication
+          example: "success"
+        
+        version:
+          type: string
+          description: Version of the bundle that was published
+          example: "v2.1.0"
+        
+        revision:
+          type: string
+          description: Unique identifier for this bundle revision
+          example: "xyz789abc012"
+        
+        published_at:
+          type: integer
+          format: int64
+          description: Unix timestamp in nanoseconds when bundle was published
+          example: 1768905388315571000
+        
+        validation:
+          type: object
+          required:
+            - passed
+          properties:
+            passed:
+              type: boolean
+              description: Whether validation passed
+              example: true
+            
+            policies_validated:
+              type: integer
+              description: Number of policy files validated
+              example: 5
+            
+            data_files_validated:
+              type: integer
+              description: Number of data files validated
+              example: 3
+            
+            errors:
+              type: array
+              description: Validation errors (if any)
+              items:
+                type: object
+                properties:
+                  file:
+                    type: string
+                    description: File path where error occurred
+                  line:
+                    type: integer
+                    description: Line number (for policy files)
+                  message:
+                    type: string
+                    description: Error message
+              example:
+                - file: "authz/central/api_access.rego"
+                  line: 42
+                  message: "rego_parse_error: unexpected identifier token"
+
+    ControlFrequency:
+      type: string
+      enum: [every_build, every_release, quarterly, annual]
+      description: Execution frequency for a control
+      example: "every_build"
+
+    RequiredEvidence:
+      type: object
+      required:
+        - type
+        - pattern
+          - filename
+      properties:
+        type:
+          type: string
+          enum: [audit_event, test_result]
+          description: Evidence source type
+        pattern:
+          type: string
+          description: Pattern used to identify required evidence
+        filter:
+          type: object
+          nullable: true
+          properties:
+            reason_code:
+              nullable: true
+              oneOf:
+                - type: string
+                - type: array
+                  items:
+                    type: string
+          additionalProperties:
+            nullable: true
+            type: string
+          description: >-
+            Optional key-value filters. `reason_code` accepts a scalar string,
+            an array of strings, or null (matched against
+            payload.response_payload.reasons[*].code). All other keys accept a
+            scalar string or null (equality match).
+        description:
+          type: string
+          description: Optional human-readable evidence notes
+        filename:
+          type: string
+          description: Required evidence filename
+
+    ControlDefinition:
+      type: object
+      required:
+        - control_id
+        - title
+        - statement
+        - required_tests
+        - required_evidence
+        - frequency
+        - owner
+        - enabled
+      properties:
+        control_id:
+          type: string
+          description: Unique control identifier
+          example: "AC-01"
+        title:
+          type: string
+          description: Control title
+          example: "Access Control Policy and Procedures"
+        statement:
+          type: string
+          description: Control statement text
+          example: "The organization develops, documents, and disseminates access control policy."
+        required_tests:
+          type: array
+          description: Required test identifiers for this control
+          items:
+            type: string
+          example:
+            - "test_access_policy_exists"
+            - "test_access_reviews_scheduled"
+        required_evidence:
+          type: array
+          description: Evidence requirements for this control
+          items:
+            $ref: '#/components/schemas/RequiredEvidence'
+        frequency:
+          $ref: '#/components/schemas/ControlFrequency'
+        owner:
+          type: string
+          description: Owning team or function
+          example: "AppSec"
+        enabled:
+          type: boolean
+          description: Whether the control is active
+          example: true
+
+    Pagination:
+      type: object
+      required:
+        - page
+        - page_size
+        - total_count
+        - total_pages
+      properties:
+        page:
+          type: integer
+          minimum: 1
+          example: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 200
+          example: 50
+        total_count:
+          type: integer
+          minimum: 0
+          example: 125
+        total_pages:
+          type: integer
+          minimum: 0
+          example: 3
+
+    ControlListResponse:
+      type: object
+      required:
+        - controls
+        - pagination
+      properties:
+        controls:
+          type: array
+          items:
+            $ref: '#/components/schemas/ControlDefinition'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+
+    PackStatus:
+      type: string
+      enum: [generating, generated, validating, validated, incomplete, failed, exported]
+      description: Evidence pack status
+      example: "validated"
+
+    ValidationStatus:
+      type: string
+      enum: [complete, complete_with_warnings, incomplete, failed]
+      description: Validation status for an evidence pack
+      example: "complete"
+
+    SortField:
+      type: string
+      enum: [requested_at, completed_at, created_at]
+      description: Field to sort evidence packs by
+      example: "created_at"
+
+    SortOrder:
+      type: string
+      enum: [asc, desc]
+      description: Sort order direction
+      example: "desc"
+
+    TimeWindow:
+      type: object
+      required:
+        - start
+        - end
+      properties:
+        start:
+          type: string
+          format: date-time
+          description: Start of the time window
+          example: "2024-01-01T00:00:00Z"
+        end:
+          type: string
+          format: date-time
+          description: End of the time window
+          example: "2024-03-31T23:59:59Z"
+
+    PackSummary:
+      type: object
+      required:
+        - total_controls
+        - controls_complete
+        - controls_warning
+        - controls_incomplete
+      properties:
+        total_controls:
+          type: integer
+          minimum: 0
+          description: Total number of controls in this pack
+          example: 50
+        controls_complete:
+          type: integer
+          minimum: 0
+          description: Number of controls with complete evidence
+          example: 48
+        controls_warning:
+          type: integer
+          minimum: 0
+          description: Number of controls with warnings
+          example: 2
+        controls_incomplete:
+          type: integer
+          minimum: 0
+          description: Number of controls with incomplete evidence
+          example: 0
+
+    TimeRange:
+      type: object
+      properties:
+        start_time:
+          type: string
+          format: date-time
+          description: Start time for filtering
+          example: "2024-01-01T00:00:00Z"
+        end_time:
+          type: string
+          format: date-time
+          description: End time for filtering (must be after start_time)
+          example: "2024-12-31T23:59:59Z"
+
+    EvidencePackSearchFilters:
+      type: object
+      properties:
+        tenant_id:
+          type: string
+          description: Optional tenant ID - if not provided, extracted from JWT token
+          example: "tenant_a"
+        control_set:
+          type: string
+          description: Filter by control set name
+          example: "SOC2"
+        status:
+          type: array
+          description: Filter by status values (must contain at least one value if provided)
+          items:
+            $ref: '#/components/schemas/PackStatus'
+          example: ["validated", "exported"]
+        time_range:
+          $ref: '#/components/schemas/TimeRange'
+
+    EvidencePackSortConfig:
+      type: object
+      properties:
+        field:
+          $ref: '#/components/schemas/SortField'
+        order:
+          $ref: '#/components/schemas/SortOrder'
+
+    PaginationConfig:
+      type: object
+      properties:
+        page:
+          type: integer
+          minimum: 1
+          default: 1
+          description: Page number (1-based)
+          example: 1
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 25
+          description: Number of items per page
+          example: 25
+
+    SearchEvidencePacksRequest:
+      type: object
+      required:
+        - filters
+      properties:
+        filters:
+          $ref: '#/components/schemas/EvidencePackSearchFilters'
+        sort:
+          $ref: '#/components/schemas/EvidencePackSortConfig'
+        pagination:
+          allOf:
+            - $ref: '#/components/schemas/PaginationConfig'
+          description: Optional pagination settings. If omitted, defaults to page 1 with page_size 25.
+
+    EvidencePackDefinition:
+      type: object
+      required:
+        - pack_id
+        - tenant_id
+        - control_set
+        - time_window
+        - status
+        - summary
+        - requested_by
+        - requested_at
+        - created_at
+      properties:
+        pack_id:
+          type: string
+          description: Unique identifier for this evidence pack
+          example: "ep-2024-q1-soc2-001"
+        tenant_id:
+          type: string
+          description: Tenant this pack belongs to
+          example: "tenant_a"
+        control_set:
+          type: string
+          description: Control set this pack covers
+          example: "SOC2"
+        time_window:
+          $ref: '#/components/schemas/TimeWindow'
+        status:
+          $ref: '#/components/schemas/PackStatus'
+        validation_status:
+          $ref: '#/components/schemas/ValidationStatus'
+        summary:
+          $ref: '#/components/schemas/PackSummary'
+        requested_by:
+          type: string
+          description: User who requested this pack
+          example: "admin@tenant-a.com"
+        requested_at:
+          type: string
+          format: date-time
+          description: When the pack was requested
+          example: "2024-04-01T10:00:00Z"
+        completed_at:
+          type: string
+          format: date-time
+          description: When the pack was completed (if applicable)
+          example: "2024-04-05T15:30:00Z"
+        created_at:
+          type: string
+          format: date-time
+          description: When the pack record was created
+          example: "2024-04-01T10:00:00Z"
+
+    SearchEvidencePacksResponse:
+      type: object
+      required:
+        - evidence_packs
+        - pagination
+      properties:
+        evidence_packs:
+          type: array
+          items:
+            $ref: '#/components/schemas/EvidencePackDefinition'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+
+    EvidencePackTimeWindow:
+      type: object
+      required:
+        - start
+        - end
+      properties:
+        start:
+          type: string
+          description: >
+            Start of the evidence collection window. Parsed by Python's
+            `datetime.fromisoformat()` (Python 3.11+), which accepts any
+            ISO 8601 datetime string: T or space separator, optional
+            microseconds, and timezone as Z, +HH:MM, +HHMM, or bare +HH.
+            Must be before `end`.
+          example: "2026-04-01 00:00:00.000000+00"
+        end:
+          type: string
+          description: >
+            End of the evidence collection window. Parsed by Python's
+            `datetime.fromisoformat()` (Python 3.11+), which accepts any
+            ISO 8601 datetime string: T or space separator, optional
+            microseconds, and timezone as Z, +HH:MM, +HHMM, or bare +HH.
+            Must not be in the future and must be after `start`.
+          example: "2026-04-13 23:59:59.999999+00"
+
+    EvidencePackSummary:
+      type: object
+      required:
+        - total_controls
+        - controls_complete
+        - controls_warning
+        - controls_incomplete
+      properties:
+        total_controls:
+          type: integer
+          minimum: 0
+          description: Total number of controls evaluated in the pack
+          example: 12
+        controls_complete:
+          type: integer
+          minimum: 0
+          description: Controls with all required evidence collected
+          example: 10
+        controls_warning:
+          type: integer
+          minimum: 0
+          description: Controls with WARNING-severity findings in validation
+          example: 2
+        controls_incomplete:
+          type: integer
+          minimum: 0
+          description: Controls missing required evidence
+          example: 0
+
+    AuditEventsSummary:
+      type: object
+      properties:
+        pattern:
+          type: string
+          nullable: true
+          description: Pattern used to match audit events
+          example: "policy.decision.made"
+        total_count:
+          type: integer
+          minimum: 0
+          description: Number of audit events matched for this control
+          example: 145023
+        filter:
+          type: object
+          additionalProperties:
+            type: string
+          description: Key-value filters applied to audit event query
+          example:
+            decision: "deny"
+            reason_code: "API_ACCESS_DENIED"
+
+    EvidenceItemExport:
+      type: object
+      required:
+        - item_id
+        - control_id
+        - status
+        - audit_events_summary
+      properties:
+        item_id:
+          type: string
+          description: Unique identifier of the evidence pack item
+          example: "item-uuid-1"
+        control_id:
+          type: string
+          description: Control this evidence item satisfies
+          example: "AC-01"
+        status:
+          type: string
+          description: Fulfilment status for this evidence item
+          example: "complete"
+        test_results:
+          type: array
+          description: "Test result references for this control item. Reserved for future use â€” not populated in phase 1."
+          items:
+            type: object
+            additionalProperties: true
+          example: []
+        audit_events_summary:
+          $ref: '#/components/schemas/AuditEventsSummary'
+
+    ArtifactRef:
+      type: object
+      description: Reference to the stored evidence pack artifact
+      properties:
+        artifact_uri:
+          type: string
+          description: S3 URI of the evidence pack artifact
+          example: "s3://evidence-packs/tenant-123/SOC2/2025-Q1/770e8400.json"
+        artifact_checksum:
+          type: string
+          nullable: true
+          description: "Checksum of the artifact file. Reserved for future use â€” not populated in phase 1."
+          example: "sha256:a1b2c3d4e5f6..."
+        artifact_size_bytes:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: "Size of the artifact in bytes. Reserved for future use â€” not populated in phase 1."
+          example: 2457600
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Timestamp when the artifact was created (ISO-8601)
+          example: "2025-04-01T10:00:00Z"
+
+    EvidencePackExportResponse:
+      type: object
+      required:
+        - pack_id
+        - tenant_id
+        - control_set
+        - time_window
+        - status
+        - requested_by
+        - requested_at
+        - completed_at
+        - summary
+        - validation_status
+        - validation_details
+        - evidence_items
+        - artifact_ref
+        - export_uri
+      properties:
+        pack_id:
+          type: string
+          format: uuid
+          description: Unique identifier of the evidence pack
+          example: "770e8400-e29b-41d4-a716-446655440002"
+        tenant_id:
+          type: string
+          description: Tenant that owns this evidence pack
+          example: "tenant-123"
+        control_set:
+          type: string
+          description: Compliance control set covered by this pack (e.g. SOC2)
+          example: "SOC2"
+        time_window:
+          $ref: '#/components/schemas/EvidencePackTimeWindow'
+        status:
+          type: string
+          description: Overall pack status
+          example: "complete_with_warnings"
+        requested_by:
+          type: string
+          description: Username or UUID of the requester (from JWT preferred_username or sub)
+          example: "sec-admin-uuid-xyz"
+        requested_at:
+          type: string
+          format: date-time
+          description: Timestamp when the export was requested (ISO-8601)
+          example: "2025-04-01T10:00:00Z"
+        completed_at:
+          type: string
+          format: date-time
+          description: Timestamp when the export assembly completed (ISO-8601)
+          example: "2025-04-01T10:02:15Z"
+        summary:
+          $ref: '#/components/schemas/EvidencePackSummary'
+        validation_status:
+          type: string
+          description: Outcome of pack validation
+          example: "complete_with_warnings"
+        validation_details:
+          type: object
+          additionalProperties: true
+          description: Raw validation details from the pack record
+        evidence_items:
+          type: array
+          description: Per-control evidence items included in this pack
+          items:
+            $ref: '#/components/schemas/EvidenceItemExport'
+        artifact_ref:
+          $ref: '#/components/schemas/ArtifactRef'
+        export_uri:
+          type: string
+          description: Presigned S3 URL to download the evidence pack archive
+          example: "https://local-riai-secgov-audit-files.s3.amazonaws.com/evidence-pack-6b1670b3-a755-4fa6-8fcd-e7e9822222e4.zip"
+
+  examples:
+    JWTTokenExample:
+      summary: Example Keycloak JWT Token Structure
+      description: |
+        Decoded JWT payload structure expected by the authorization API.
+        The actual token should be passed as: `Authorization: Bearer <encoded_jwt>`
+      value:
+        tenant_id: "tenant_a"
+        roles: ["admin", "user"]
+        azp: "web-app"
+        aud: "api.tenant-a.example.com"
+        sub: "user@tenant-a.com"
+        iat: 1768905388
+        exp: 1768908988
+        iss: "https://keycloak.example.com/realms/multi-tenant"
