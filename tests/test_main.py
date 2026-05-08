@@ -172,7 +172,7 @@ class TestMainAPI:
             headers=trace_headers
         )
         
-        assert response.status_code == 403
+        assert response.status_code == 401
     
     def test_evaluate_authorization_invalid_token(self, client, sample_authorization_request, trace_headers):
         """Test authorization with invalid token."""

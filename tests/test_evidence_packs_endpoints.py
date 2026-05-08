@@ -418,7 +418,7 @@ class TestSearchEvidencePacksEndpoint:
             },
         )
 
-        assert response.status_code == 403  # Missing auth token returns 403
+        assert response.status_code == 401  # Missing auth token returns 401
 
     def test_returns_500_on_database_error(self, authed_client):
         """Test that database errors return 500."""
