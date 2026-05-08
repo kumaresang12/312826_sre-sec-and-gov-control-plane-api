@@ -393,8 +393,8 @@ class TestKafkaProducerAdapter:
 
     @pytest.mark.asyncio
     async def test_load_config_falls_back_when_no_app_config(self):
-        """_load_config should return defaults if app.config is unavailable."""
-        with patch.dict("sys.modules", {"app": None, "app.config": None}):
+        """_load_config should return defaults if config.config is unavailable."""
+        with patch.dict("sys.modules", {"config": None, "config.config": None}):
             result = KafkaProducerAdapter._load_config(config_override=None)
             assert "bootstrapServers" in result
             assert result["serialization"] == "json"

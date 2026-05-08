@@ -901,6 +901,7 @@ class TestInputValidation:
                     headers={**trace_headers, "Authorization": valid_token}
                 )
             assert resp.status_code == 200, f"Expected 200 for usage_type={usage_type}"
+
 class TestDocsEndpoints:
     """Test suite for /docs and /openapi.yaml endpoints."""
 

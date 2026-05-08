@@ -252,7 +252,7 @@ def build_opa_input(mapped_claims: Dict[str, Any], request_data: Dict[str, Any],
             return obj
     
     opa_input = replace_placeholders(template, mapped_claims, request_data, headers)
-    
+
     # Remove None values and empty objects to keep OPA input clean
     def clean_none_values(obj):
         if isinstance(obj, dict):
@@ -455,7 +455,12 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
         
         # Build OPA input
         opa_input = build_opa_input(mapped_claims, request_data, headers)
-        logger.info(f"Built OPA input: {json.dumps(opa_input, indent=2)}")
+        logger.info(
+            f"Built OPA input for policy evaluation "
+            f"(tenant_id={mapped_claims.get('tenant_id', 'unknown')!r}, "
+            f"input_keys={list(opa_input.keys())})"
+        )
+        logger.debug(f"Full OPA input: {json.dumps(opa_input, indent=2)}")
         
         # Evaluate policy with timing
         config = get_config()
@@ -465,7 +470,14 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
         result = evaluate_policy(policy_path, opa_input)
         evaluation_time_ms = int((time.monotonic() - opa_start) * 1000)
 
-        logger.info(f"OPA evaluation result: {json.dumps(result, indent=2) if result else 'None'}")
+        _decision = result.get("decision") if result else None
+        _policy_version = result.get("policy_version") if result else None
+        logger.info(
+            f"OPA evaluation result: decision={_decision!r}, "
+            f"policy_version={_policy_version!r}, "
+            f"evaluation_time_ms={evaluation_time_ms}"
+        )
+        logger.debug(f"Full OPA evaluation result: {json.dumps(result, indent=2) if result else 'None'}")
         if result is None:
             response = {
                 "decision": "deny",
@@ -485,7 +497,8 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
         # Format response
         decision = "allow" if result.get("decision") == "allow" else "deny"
         reasons = result.get("reasons", [])
-        
+        waivers_applied = result.get("waivers_applied", [])
+
         if decision == "deny":
             # Use reasons from OPA result if available
             if not reasons and "reasons" not in result:
@@ -494,8 +507,6 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
                     "message": "Access denied by policy",
                     "source": "policy"
                 })
-        
-        waivers_applied = result.get("waivers_applied", [])
 
         response = {
             "decision": decision,
