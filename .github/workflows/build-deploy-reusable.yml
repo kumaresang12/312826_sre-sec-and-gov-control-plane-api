@@ -209,49 +209,16 @@ jobs:
         # ── General ────────────────────────────────────────────────────────
         PYTHONUNBUFFERED=/riai/secgov/pythonunbuffered
         LOG_LEVEL=/riai/secgov/log_level
+        # ── Keycloak ───────────────────────────────────────────────────────
         KEYCLOAK_URL=/riai/keycloak/external_url
         KEYCLOAK_REALM=/riai/keycloak/realm_name
+        # ── OPA ────────────────────────────────────────────────────────────
         OPA_URL=/riai/opa/endpoint
         OPA_AUTHZ_POLICY=/riai/secgov/opa_authz_policy
         OPA_POLICY_VERSION=/riai/secgov/opa_policy_version
+        # ── CORS & Security Headers ────────────────────────────────────────
         CORS_ORIGINS=/riai/secgov/cors_origins
         ENABLE_SECURITY_HEADERS=/riai/secgov/enable_security_headers
-        # ── Kafka ───────────────────────────────────────────────────────────
-        KAFKA_BOOTSTRAP_SERVERS=/riai/kafka/bootstrap_servers
-        KAFKA_SERIALIZATION=/riai/secgov/kafka_serialization
-        KAFKA_SCHEMA_REGISTRY_URL=/riai/secgov/kafka_schema_registry_url
-        KAFKA_SECURITY_PROTOCOL=/riai/secgov/kafka/security_protocol
-        KAFKA_SASL_MECHANISM=/riai/secgov/kafka/sasl_mechanism
-        KAFKA_SASL_USERNAME=/riai/secgov/kafka/sasl_username
-        KAFKA_SASL_PASSWORD=/riai/secgov/kafka/sasl_password
-        # ── Kafka Producer ──────────────────────────────────────────────────
-        KAFKA_PRODUCER_ENABLE_IDEMPOTENCE=/riai/secgov/kafka_producer_enable_idempotence
-        KAFKA_PRODUCER_ACKS=/riai/secgov/kafka_producer_acks
-        KAFKA_PRODUCER_RETRIES=/riai/secgov/kafka_producer_retries
-        KAFKA_PRODUCER_RETRY_BACKOFF_MS=/riai/secgov/kafka_producer_retry_backoff_ms
-        KAFKA_PRODUCER_LINGER_MS=/riai/secgov/kafka_producer_linger_ms
-        KAFKA_PRODUCER_BATCH_SIZE=/riai/secgov/kafka_producer_batch_size
-        KAFKA_PRODUCER_COMPRESSION_TYPE=/riai/secgov/kafka_producer_compression_type
-        KAFKA_PRODUCER_FLUSH_TIMEOUT_SECONDS=/riai/secgov/kafka_producer_flush_timeout_seconds
-        # ── Kafka Topics ────────────────────────────────────────────────────
-        KAFKA_AUDIT_TOPIC=/riai/secgov/kafka_audit_topic
-        KAFKA_TOPIC_TRACES=/riai/secgov/kafka_topic_traces
-        KAFKA_TOPIC_LOGS=/riai/secgov/kafka_topic_logs
-        KAFKA_TOPIC_METRICS=/riai/secgov/kafka_topic_metrics
-        # ── Kafka Decision Audit ────────────────────────────────────────────
-        KAFKA_DECISION_AUDIT_SERVICE=/riai/secgov/kafka_decision_audit_service
-        KAFKA_DECISION_AUDIT_EVENT_VERSION=/riai/secgov/kafka_decision_audit_event_version
-        KAFKA_DECISION_AUDIT_EVENT_TYPE_BASE=/riai/secgov/kafka_decision_audit_event_type_base
-        # ── OpenTelemetry ───────────────────────────────────────────────────
-        OTEL_ENABLED=/riai/secgov/otel_enabled
-        OTEL_SERVICE_NAME=/riai/secgov/control_plane_api/otel_service_name
-        OTEL_ENVIRONMENT=/riai/secgov/otel_environment
-        OTEL_TRACES_EXPORTER=/riai/secgov/otel_traces_exporter
-        OTEL_METRICS_EXPORTER=/riai/secgov/otel_metrics_exporter
-        OTEL_LOGS_EXPORTER=/riai/secgov/otel_logs_exporter
-        OTEL_EXPORTER_OTLP_ENDPOINT=/riai/secgov/otel_exporter_otlp_endpoint
-        OTEL_EXPORTER_OTLP_PROTOCOL=/riai/secgov/otel_exporter_otlp_protocol
-        OTEL_XRAY_LOG_CORRELATION=/riai/secgov/otel_xray_log_correlation
         # ── Security API Deployment ─────────────────────────────────────────
         SECURITY_API_REPLICAS=/riai/secgov/security_api/replicas
         SECURITY_API_REQUESTS_CPU=/riai/secgov/security_api/requests_cpu

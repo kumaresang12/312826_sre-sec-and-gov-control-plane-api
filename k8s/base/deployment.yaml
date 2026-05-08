@@ -16,11 +16,6 @@ spec:
       labels:
         app: security-api
         version: v1
-      annotations:
-        # Opt out of CloudWatch addon v4.x OTel auto-injection — this app
-        # manages its own OTel SDK initialisation via config/otel_config.py.
-        # Auto-injection would create a duplicate pipeline and cause IMDS 403 errors.
-        instrumentation.opentelemetry.io/inject-python: "false"
     spec:
       containers:
       - name: security-api
