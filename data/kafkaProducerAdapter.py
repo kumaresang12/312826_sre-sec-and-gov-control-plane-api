@@ -3,7 +3,7 @@ Reusable Kafka Producer Adapter.
 
 Provides a single async public method ``send_message`` for producing messages
 to Apache Kafka topics.  Supports configurable JSON and Avro serialization
-driven by environment variables (via app.config).
+driven by environment variables (via config.config).
 
 Usage:
     # Singleton (recommended – reuses the underlying TCP connection):
@@ -14,8 +14,6 @@ Usage:
     adapter = await KafkaProducerAdapter.create()
     result  = await adapter.send_message("my-topic", {"key": "value"})
     adapter.close()
-
-Ported from: 312826_architecture-security-poc/312826_sre-sec-and-gov-control-plane-api/data/kafkaProducerAdapter.py
 """
 
 import asyncio
@@ -166,17 +164,24 @@ class KafkaProducerAdapter:
                 callback=_on_delivery,
             )
 
-            # flush() blocks until the queued message is delivered (or
-            # times out).  We run it in an executor so the event-loop
-            # stays responsive.
-            await loop.run_in_executor(
-                None, self._producer.flush, self._flush_timeout
-            )
+            # poll(0) services the delivery-callback queue without blocking.
+            # The Future is resolved when confluent-kafka invokes _on_delivery.
+            # We use wait_for so that a stalled broker doesn't deadlock callers.
+            self._producer.poll(0)
 
-            return await result_future
+            return await asyncio.wait_for(result_future, timeout=self._flush_timeout)
 
         except KafkaProducerError:
             raise
+        except asyncio.TimeoutError:
+            logger.error(
+                "Delivery confirmation for message to '%s' timed out after %.1fs",
+                topic,
+                self._flush_timeout,
+            )
+            raise KafkaProducerError(
+                f"Delivery timed out after {self._flush_timeout}s"
+            )
         except Exception as e:
             logger.error("Failed to produce message to '%s': %s", topic, e)
             raise KafkaProducerError(
@@ -238,7 +243,7 @@ class KafkaProducerAdapter:
             return get_config().get("kafka", {})
         except ImportError:
             logger.warning(
-                "app.config not available; falling back to default Kafka "
+                "config.config not available; falling back to default Kafka "
                 "configuration."
             )
             return {
