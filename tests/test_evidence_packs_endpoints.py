@@ -410,7 +410,7 @@ class TestSearchEvidencePacksEndpoint:
         assert response.status_code == 400
 
     def test_returns_401_when_no_auth_token(self, unauthed_client):
-        """Test that missing auth token returns 403 from HTTPBearer."""
+        """Test that missing auth token returns 401."""
         response = unauthed_client.post(
             "/v1/evidence-packs:search",
             json={
@@ -418,7 +418,7 @@ class TestSearchEvidencePacksEndpoint:
             },
         )
 
-        assert response.status_code == 401  # Missing auth token returns 401
+        assert response.status_code == 401
 
     def test_returns_500_on_database_error(self, authed_client):
         """Test that database errors return 500."""
