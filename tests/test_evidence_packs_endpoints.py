@@ -409,7 +409,7 @@ class TestSearchEvidencePacksEndpoint:
 
         assert response.status_code == 400
 
-    def test_returns_403_when_no_auth_token(self, unauthed_client):
+    def test_returns_401_when_no_auth_token(self, unauthed_client):
         """Test that missing auth token returns 403 from HTTPBearer."""
         response = unauthed_client.post(
             "/v1/evidence-packs:search",
