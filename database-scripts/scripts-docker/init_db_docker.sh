@@ -403,6 +403,7 @@ CREATE TABLE IF NOT EXISTS waivers (
     approved_by         UUID,
     approved_at         TIMESTAMPTZ,
     approval_notes      TEXT,
+    approval_evidence_refs JSONB DEFAULT '[]'::jsonb,
     rejected_by         UUID,
     rejected_at         TIMESTAMPTZ,
     rejection_reason    TEXT,

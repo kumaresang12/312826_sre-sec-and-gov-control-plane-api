@@ -61,6 +61,7 @@ def build_opa_waiver_entry(waiver_row: Any) -> dict:
         "classification": "scope_classification",
         "region": "scope_region",
         "evidence_refs": "evidence_refs",
+        "approval_evidence_refs": "approval_evidence_refs",
     }
     for opa_field, row_field in optional_field_map.items():
         value = _get_field(waiver_row, row_field)

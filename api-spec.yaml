@@ -2231,6 +2231,212 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /v1/waivers/{waiver_id}:approve:
+    post:
+      tags:
+        - Waivers
+      summary: Approve a waiver request
+      description: |
+        Transitions a waiver from ``requested`` to ``approved``. Records the approver,
+        evidence references, and timestamp. Syncs the approved waiver to OPA for
+        policy evaluation. Emits a ``waiver.approved`` audit event.
+
+        **Constraints:**
+        - Only ``security-admin`` or ``platform-admin`` roles may approve.
+        - The requester cannot approve their own waiver (self-approval blocked).
+        - At least one evidence reference is required.
+        - Waiver must be in ``requested`` status.
+      operationId: approveWaiver
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: waiver_id
+          in: path
+          description: UUID of the waiver to approve
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApproveWaiverRequest'
+            examples:
+              approveWithEvidence:
+                summary: Approve with evidence and notes
+                value:
+                  evidence_refs:
+                    - "https://jira.example.com/RISK-1234"
+                    - "https://confluence.example.com/risk-assessment-sfdc"
+                  notes: "Risk assessment reviewed and accepted. Connector team has remediation plan for Q3."
+              minimalApproval:
+                summary: Approve with minimal evidence
+                value:
+                  evidence_refs:
+                    - "https://jira.example.com/RISK-5678"
+      responses:
+        '200':
+          description: Waiver approved successfully
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaiverResponse'
+        '400':
+          description: Invalid request (bad waiver_id format or validation failure)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden — caller lacks required role or self-approval attempted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Waiver not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Waiver is not in ``requested`` status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/waivers/{waiver_id}:reject:
+    post:
+      tags:
+        - Waivers
+      summary: Reject a waiver request
+      description: |
+        Transitions a waiver from ``requested`` to ``rejected``. Records the rejection
+        reason, reviewer, and timestamp. Emits a ``waiver.rejected`` audit event.
+        Rejected waivers are NOT synced to OPA.
+
+        **Constraints:**
+        - Only ``security-admin`` or ``platform-admin`` roles may reject.
+        - A rejection reason is required (10-2000 characters).
+        - Waiver must be in ``requested`` status.
+      operationId: rejectWaiver
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: waiver_id
+          in: path
+          description: UUID of the waiver to reject
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RejectWaiverRequest'
+            examples:
+              rejectWithReason:
+                summary: Reject with reason and notes
+                value:
+                  reason: "Risk assessment indicates unacceptable exposure. The connector has known CVEs that must be patched first."
+                  notes: "Please resubmit after CVE-2024-1234 is addressed."
+              minimalRejection:
+                summary: Reject with reason only
+                value:
+                  reason: "Insufficient justification provided. No risk assessment attached to the request."
+      responses:
+        '200':
+          description: Waiver rejected successfully
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaiverResponse'
+        '400':
+          description: Invalid request (bad waiver_id format or validation failure)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Waiver not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Waiver is not in ``requested`` status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
   securitySchemes:
     BearerAuth:
@@ -3775,6 +3981,41 @@ components:
           items:
             type: string
           description: Optional evidence references from the approver
+
+    ApproveWaiverRequest:
+      type: object
+      required:
+        - evidence_refs
+      additionalProperties: false
+      properties:
+        evidence_refs:
+          type: array
+          items:
+            type: string
+            maxLength: 2048
+          minItems: 1
+          maxItems: 20
+          description: Links to evidence supporting the approval (risk assessments, tickets, etc.). At least one required.
+        notes:
+          type: string
+          maxLength: 2000
+          description: Optional notes from the approver
+
+    RejectWaiverRequest:
+      type: object
+      required:
+        - reason
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 2000
+          description: Reason for rejecting the waiver request (10-2000 chars)
+        notes:
+          type: string
+          maxLength: 2000
+          description: Optional additional notes from the reviewer
 
     CreateWaiverRequest:
       type: object

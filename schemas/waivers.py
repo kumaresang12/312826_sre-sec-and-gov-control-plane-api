@@ -255,6 +255,52 @@ class WaiverErrorResponse(BaseModel):
     error: WaiverErrorDetail
 
 
+
+class ApproveWaiverRequest(BaseModel):
+    """POST /v1/waivers/{waiver_id}:approve request body."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    evidence_refs: List[str] = Field(
+        ...,
+        min_length=1,
+        max_length=20,
+        description="Links to evidence supporting approval (risk assessments, tickets, etc.). At least one required.",
+    )
+    notes: Optional[str] = Field(
+        None,
+        max_length=2000,
+        description="Optional notes from the approver",
+    )
+
+    @field_validator("evidence_refs")
+    @classmethod
+    def _validate_evidence_refs(cls, v: List[str]) -> List[str]:
+        for ref in v:
+            if len(ref) > 2048:
+                raise ValueError("Each evidence_ref must be ≤ 2048 characters")
+            if not ref.strip():
+                raise ValueError("evidence_refs must not contain blank entries")
+        return v
+
+
+class RejectWaiverRequest(BaseModel):
+    """POST /v1/waivers/{waiver_id}:reject request body."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(
+        ...,
+        min_length=10,
+        max_length=2000,
+        description="Reason for rejecting the waiver request (10-2000 chars)",
+    )
+    notes: Optional[str] = Field(
+        None,
+        max_length=2000,
+        description="Optional additional notes from the reviewer",
+    )
+
 # ---------------------------------------------------------------------------
 # Summary schema (search results — no justification, no audit_trail)
 # ---------------------------------------------------------------------------

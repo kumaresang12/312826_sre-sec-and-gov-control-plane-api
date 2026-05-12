@@ -168,3 +168,75 @@ def emit_waiver_requested(
     except Exception as exc:
         logger.warning("Unexpected error in emit_waiver_requested: %s", exc)
     return event
+
+
+def emit_waiver_approved(
+    *,
+    waiver_id: str,
+    scope: Dict[str, Any],
+    approved_by: str,
+    evidence_refs: list,
+    notes: Optional[str] = None,
+    token_payload: Optional[Mapping[str, Any]] = None,
+    tenant_id: Optional[str] = None,
+    trace_id: Optional[str] = None,
+    request_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Emit ``waiver.approved`` when a waiver request is approved."""
+    event = build_event(
+        event_type=EVENT_WAIVER_APPROVED,
+        action="approved",
+        waiver_id=waiver_id,
+        token_payload=token_payload,
+        tenant_id=tenant_id,
+        payload={
+            "scope": scope,
+            "approved_by": approved_by,
+            "evidence_refs": evidence_refs,
+            "notes": notes,
+            "status": "approved",
+        },
+        trace_id=trace_id,
+        request_id=request_id,
+    )
+    try:
+        _safe_publish(event, context="waiver.approved")
+    except Exception as exc:
+        logger.warning("Unexpected error in emit_waiver_approved: %s", exc)
+    return event
+
+
+def emit_waiver_rejected(
+    *,
+    waiver_id: str,
+    scope: Dict[str, Any],
+    rejected_by: str,
+    reason: str,
+    notes: Optional[str] = None,
+    token_payload: Optional[Mapping[str, Any]] = None,
+    tenant_id: Optional[str] = None,
+    trace_id: Optional[str] = None,
+    request_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Emit ``waiver.rejected`` when a waiver request is rejected."""
+    event = build_event(
+        event_type=EVENT_WAIVER_REJECTED,
+        action="rejected",
+        waiver_id=waiver_id,
+        token_payload=token_payload,
+        tenant_id=tenant_id,
+        payload={
+            "scope": scope,
+            "rejected_by": rejected_by,
+            "reason": reason,
+            "notes": notes,
+            "status": "rejected",
+        },
+        trace_id=trace_id,
+        request_id=request_id,
+    )
+    try:
+        _safe_publish(event, context="waiver.rejected")
+    except Exception as exc:
+        logger.warning("Unexpected error in emit_waiver_rejected: %s", exc)
+    return event

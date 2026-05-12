@@ -1,0 +1,33 @@
+meta {
+  name: TC-WVR-410-VerifyOPASync
+  type: http
+  seq: 11
+}
+
+get {
+  url: http://localhost:8181/v1/data/data/v1/tenants/tenant_a/waiver/connector_waiver/sfdc-connector-approve-test
+  body: none
+  auth: none
+}
+
+tests {
+  const body = res.getBody();
+  expect(res.getStatus()).to.equal(200);
+  expect(body).to.have.property("result");
+  expect(body.result).to.be.an("array").that.is.not.empty;
+  
+  const entry = body.result[0];
+  expect(entry).to.have.property("waiver_id");
+  expect(entry).to.have.property("approved_by");
+  expect(entry).to.have.property("approved_time");
+  expect(entry).to.have.property("expires_at");
+  expect(entry).to.have.property("scope_resource_type");
+  expect(entry.scope_resource_type).to.equal("connector");
+  expect(entry).to.have.property("action");
+  expect(entry.action).to.equal("execute");
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
