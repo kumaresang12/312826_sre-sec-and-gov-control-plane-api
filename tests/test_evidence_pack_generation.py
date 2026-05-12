@@ -502,9 +502,9 @@ class TestGenerateEndpointAuthAndTenant:
     """Verify authentication and tenant-derivation rules are enforced."""
 
     def test_returns_4xx_without_bearer_token(self, unauthed_client):
-        """Requests without a Bearer token are rejected (401 or 403)."""
+        """Requests without a Bearer token are rejected with 401 (HTTPBearer auto_error=False + explicit guard)."""
         response = unauthed_client.post("/v1/evidence-packs:generate", json=_VALID_BODY)
-        assert response.status_code in (401, 403)
+        assert response.status_code == 401
 
     def test_returns_401_when_realm_not_derivable_from_issuer(self, mock_adapter):
         """401 is returned when the JWT issuer contains no recognisable realm."""

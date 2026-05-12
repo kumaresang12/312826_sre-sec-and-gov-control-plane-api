@@ -104,7 +104,8 @@ async def lifespan(app: FastAPI):
 # Default /docs and /openapi.json disabled; served from /docs and /openapi.yaml instead.
 app = FastAPI(title="Authorization Decision API", version="1.0.0", lifespan=lifespan, docs_url=None, openapi_url=None)
 
-security = HTTPBearer()
+# ensuring the contract is stable across FastAPI versions.
+security = HTTPBearer(auto_error=False)
 
 # Custom exception handler for HTTPException to follow API spec format
 @app.exception_handler(HTTPException)
@@ -289,6 +290,10 @@ def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
     Raises:
         HTTPException: If token verification fails
     """
+    # Guard: HTTPBearer(auto_error=False) passes None when the header is absent.
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Missing authentication token")
+
     with tracer.start_as_current_span("verify_token") as span:
         try:
             token = credentials.credentials
