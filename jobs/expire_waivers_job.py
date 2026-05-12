@@ -133,13 +133,15 @@ def _seconds_until_next_run(schedule: str) -> float:
     try:
         from crontab import CronTab
 
-        # Create a temporary in-memory crontab with one job to get the
-        # next scheduled datetime from the cron expression.
-        tmp = CronTab()
+        # tab='' creates a pure in-memory crontab — no OS crontab binary needed.
+        # This works cross-platform including Windows.
+        tmp = CronTab(tab="")
         job = tmp.new(command="placeholder")
         job.setall(schedule)
         now = datetime.now(timezone.utc)
-        return job.schedule(date_from=now).get_next(float)
+        next_ts = job.schedule(date_from=now).get_next(float)
+        # get_next(float) returns an absolute Unix timestamp — subtract now to get seconds until next run.
+        return next_ts - now.timestamp()
     except ImportError:
         logger.warning(
             "python-crontab not available; defaulting to 24-hour sleep interval"
