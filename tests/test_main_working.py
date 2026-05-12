@@ -62,8 +62,7 @@ class TestMainAPIWorking:
             json={"data": {"api": {"uri": "/test", "verb": "GET"}}},
             headers=trace_headers
         )
-        # Should fail with 403 due to missing authorization or 400 for missing trace headers
-        assert response.status_code in [403, 400]
+        assert response.status_code == 401
     
     def test_decide_with_valid_request(self, client, trace_headers):
         """Test decide endpoint with valid authenticated request."""
