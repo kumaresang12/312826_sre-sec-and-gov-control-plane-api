@@ -112,3 +112,29 @@ class PolicyManagerService:
             raise PolicyManagerServiceError(
                 f"Failed to sync waiver to OPA: {exc}"
             ) from exc
+
+    def remove_policy_waiver(
+        self,
+        tenant: str,
+        waiver_type: str,
+        resource_id: str,
+        waiver_id: str,
+    ) -> None:
+        """Remove a waiver entry from the configured policy manager."""
+        try:
+            self._adapter.remove_policy_waiver(
+                tenant=tenant,
+                waiver_type=waiver_type,
+                resource_id=resource_id,
+                waiver_id=waiver_id,
+            )
+        except (ValueError, PolicyRetrievalError, requests.RequestException, RuntimeError) as exc:
+            logger.error(
+                "OPA waiver removal failed for tenant '%s' resource '%s': %s",
+                tenant,
+                resource_id,
+                exc,
+            )
+            raise PolicyManagerServiceError(
+                f"Failed to remove waiver from OPA: {exc}"
+            ) from exc

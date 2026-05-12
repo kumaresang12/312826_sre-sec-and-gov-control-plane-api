@@ -305,3 +305,72 @@ class OpaPolicyManagerAdapter(PolicyManagerAdapter):
         raise RuntimeError(
             f"OPA waiver sync failed after {_MAX_SYNC_ATTEMPTS} attempts"
         ) from last_exc
+
+    def remove_policy_waiver(
+        self,
+        tenant: str,
+        waiver_type: str,
+        resource_id: str,
+        waiver_id: str,
+    ) -> None:
+        """Remove a waiver entry from OPA by waiver_id.
+
+        Reads the current resource array, filters out the matching waiver_id,
+        and writes back. If the array becomes empty the resource key is removed.
+        """
+        if not tenant:
+            raise ValueError("tenant is required")
+        if not resource_id:
+            raise ValueError("resource_id is required")
+        if not waiver_type:
+            raise ValueError("waiver_type is required")
+        if not waiver_id:
+            raise ValueError("waiver_id is required")
+
+        safe_resource_id = _validate_opa_path_segment(resource_id, "resource_id")
+        url = _build_opa_waiver_url(self._opa_url, tenant, waiver_type)
+        resource_url = f"{url}/{quote(safe_resource_id, safe='')}"
+
+        # 1. Read existing entries
+        try:
+            response = requests.get(resource_url, timeout=_OPA_TIMEOUT_SECONDS)
+        except requests.RequestException as exc:
+            raise PolicyRetrievalError(f"Failed to read OPA waiver data: {exc}") from exc
+
+        if response.status_code == 404 or (response.status_code == 200 and not response.json().get("result")):
+            logger.info("No OPA entries found for %s/%s — nothing to remove", waiver_type, resource_id)
+            return
+
+        if response.status_code != 200:
+            raise PolicyRetrievalError(f"OPA returned HTTP {response.status_code} reading waiver data")
+
+        entries = response.json().get("result", [])
+        if not isinstance(entries, list):
+            logger.warning("OPA waiver data for %s/%s is not an array — skipping removal", waiver_type, resource_id)
+            return
+
+        # 2. Filter out the cancelled waiver
+        updated_entries = [e for e in entries if str(e.get("waiver_id")) != str(waiver_id)]
+
+        # 3. Write back
+        if updated_entries:
+            # Replace the resource array
+            put_data = updated_entries
+            try:
+                put_resp = requests.put(
+                    resource_url, json=put_data,
+                    headers={"Content-Type": "application/json"},
+                    timeout=_OPA_TIMEOUT_SECONDS,
+                )
+                put_resp.raise_for_status()
+            except requests.RequestException as exc:
+                raise PolicyRetrievalError(f"Failed to update OPA waiver data: {exc}") from exc
+        else:
+            # Array is empty — remove the resource key entirely
+            try:
+                del_resp = requests.delete(resource_url, timeout=_OPA_TIMEOUT_SECONDS)
+                del_resp.raise_for_status()
+            except requests.RequestException as exc:
+                raise PolicyRetrievalError(f"Failed to delete OPA waiver resource: {exc}") from exc
+
+        logger.info("Removed waiver %s from OPA (%s/%s)", waiver_id, waiver_type, resource_id)

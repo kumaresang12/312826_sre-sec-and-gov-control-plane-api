@@ -240,3 +240,20 @@ def emit_waiver_rejected(
     except Exception as exc:
         logger.warning("Unexpected error in emit_waiver_rejected: %s", exc)
     return event
+
+
+def emit_waiver_cancelled(*, waiver_id, scope, previous_status,
+                           token_payload=None, tenant_id=None,
+                           trace_id=None, request_id=None):
+    event = build_event(
+        event_type=EVENT_WAIVER_CANCELLED, action="cancelled", waiver_id=waiver_id,
+        token_payload=token_payload, tenant_id=tenant_id,
+        payload={"scope": scope,
+                 "previous_status": previous_status, "status": "cancelled"},
+        trace_id=trace_id, request_id=request_id,
+    )
+    try:
+        _safe_publish(event, context="waiver.cancelled")
+    except Exception as exc:
+        logger.warning("Unexpected error in emit_waiver_cancelled: %s", exc)
+    return event

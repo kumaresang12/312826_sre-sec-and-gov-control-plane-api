@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
 from service.databaseService import DatabaseService, DatabaseServiceError
-from service.waiverAuditService import emit_waiver_requested, emit_waiver_approved, emit_waiver_rejected
+from service.waiverAuditService import emit_waiver_requested, emit_waiver_approved, emit_waiver_rejected, emit_waiver_cancelled
 from service.authorizationService import extract_realm_from_issuer
 from service.policyManagerService import PolicyManagerService, PolicyManagerServiceError
 from utils.waiverOpaMapper import build_opa_waiver_entry
@@ -95,6 +95,16 @@ class WaiverInvalidStatusError(WaiverServiceError):
         super().__init__(
             f"Waiver {waiver_id} is in status '{current_status}', expected '{expected_status}'",
             code="INVALID_STATUS",
+        )
+
+
+class WaiverCancelForbiddenError(WaiverServiceError):
+    """Caller is not the original requester."""
+
+    def __init__(self):
+        super().__init__(
+            "Only the original requester can cancel this waiver",
+            code="CANCEL_FORBIDDEN",
         )
 
 
@@ -597,4 +607,121 @@ async def reject_waiver(
         logger.warning("Failed to emit waiver.rejected audit event: %s", exc)
 
     # 5. Build response
+    return _row_to_response(row)
+
+
+async def cancel_waiver(
+    db: DatabaseService,
+    token_payload: Dict[str, Any],
+    waiver_id: str,
+    trace_id: Optional[str] = None,
+    request_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Cancel a waiver request.
+
+    Validation:
+    - Status must be 'requested' or 'approved'
+    - Caller must be the original requester (requested_by matches JWT sub)
+
+    If the waiver was approved, the OPA entry is removed.
+    If the waiver was requested, only the DB status is updated.
+    """
+    tenant_id = _extract_tenant_id(token_payload)
+    user_id = _extract_user_id(token_payload)
+
+    # Fetch waiver — allow both 'requested' and 'approved'
+    try:
+        waiver_uuid = uuid.UUID(waiver_id)
+    except ValueError:
+        raise WaiverServiceError(
+            f"Invalid waiver_id format: {waiver_id}",
+            code="INVALID_WAIVER_ID",
+        )
+
+    filters = [
+        {"field": "waiver_id", "value": waiver_uuid},
+        {"field": "tenant_id", "value": tenant_id},
+    ]
+
+    try:
+        rows = await db.find(table=WAIVERS_TABLE, filters=filters, limit=1)
+    except DatabaseServiceError as exc:
+        logger.error("Failed to fetch waiver %s: %s", waiver_id, exc)
+        raise WaiverServiceError("Failed to fetch waiver", code="INTERNAL_ERROR") from exc
+
+    if not rows:
+        raise WaiverNotFoundError(waiver_id)
+
+    row = rows[0]
+    current_status = row.get("status")
+
+    # Validate status — must be 'requested' or 'approved'
+    if current_status not in ("requested", "approved"):
+        raise WaiverInvalidStatusError(waiver_id, current_status, "requested or approved")
+
+    # Validate caller is the original requester
+    if str(row.get("requested_by")) != str(user_id):
+        raise WaiverCancelForbiddenError()
+
+    previous_status = current_status
+    now = datetime.now(timezone.utc)
+    updates = {
+        "status": "cancelled",
+        "cancelled_at": now,
+        "updated_at": now,
+    }
+
+    try:
+        await db.update(
+            table=WAIVERS_TABLE,
+            primary_key={"waiver_id": waiver_uuid, "tenant_id": tenant_id},
+            updates=updates,
+        )
+    except DatabaseServiceError as exc:
+        logger.error("Failed to cancel waiver %s: %s", waiver_id, exc)
+        raise WaiverServiceError(
+            "Failed to cancel waiver",
+            code="INTERNAL_ERROR",
+        ) from exc
+
+    row.update(updates)
+
+    # If the waiver was approved, remove it from OPA
+    if previous_status == "approved":
+        try:
+            policy_svc = PolicyManagerService()
+            await asyncio.to_thread(
+                policy_svc.remove_policy_waiver,
+                tenant=tenant_id,
+                waiver_type=row.get("scope_resource_type", "unknown"),
+                resource_id=row.get("scope_resource_id", "unknown"),
+                waiver_id=waiver_id,
+            )
+            logger.info("Waiver %s removed from OPA for tenant %s", waiver_id, tenant_id)
+        except (PolicyManagerServiceError, ValueError) as exc:
+            logger.warning("OPA removal failed for waiver %s (cancellation persisted): %s", waiver_id, exc)
+
+    scope = {
+        "resource_type": row.get("scope_resource_type"),
+        "resource_id": row.get("scope_resource_id"),
+        "action": row.get("scope_action"),
+    }
+    if row.get("scope_classification"):
+        scope["classification"] = row["scope_classification"]
+    if row.get("scope_region"):
+        scope["region"] = row["scope_region"]
+
+    try:
+        emit_waiver_cancelled(
+            waiver_id=waiver_id,
+            scope=scope,
+            previous_status=previous_status,
+            token_payload=token_payload,
+            tenant_id=tenant_id,
+            trace_id=trace_id,
+            request_id=request_id,
+        )
+    except Exception as exc:
+        logger.warning("Failed to emit waiver.cancelled audit event: %s", exc)
+
     return _row_to_response(row)

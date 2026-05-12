@@ -1,0 +1,28 @@
+meta {
+  name: TC-WVR-309-VerifyOPARemovalAfterCancel
+  type: http
+  seq: 9
+}
+
+get {
+  url: http://localhost:8181/v1/data/data/v1/tenants/tenant_a/waiver/connector_waiver/sfdc-connector-cancel-appr-test
+  body: none
+  auth: none
+}
+
+tests {
+  const body = res.getBody();
+  expect(res.getStatus()).to.equal(200);
+
+  // After cancellation the resource key should be removed or the array empty
+  if (body.result) {
+    // If result exists, the waiver_id should NOT be in it
+    const found = body.result.find(e => e.waiver_id === bru.getEnvVar("cancel_approved_waiver_id"));
+    expect(found).to.be.undefined;
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

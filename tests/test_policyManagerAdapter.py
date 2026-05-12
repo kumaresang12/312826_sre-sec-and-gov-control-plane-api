@@ -19,6 +19,15 @@ class ConcretePolicyManagerAdapter(PolicyManagerAdapter):
     ) -> dict:
         return {resource_id: [waiver_entry]}
 
+    def remove_policy_waiver(
+        self,
+        tenant: str,
+        waiver_type: str,
+        resource_id: str,
+        waiver_id: str,
+    ) -> None:
+        pass
+
 
 class MissingSyncPolicyWaiverAdapter(PolicyManagerAdapter):
     def get_policy(self, tenant_id: str, path: str) -> dict:
