@@ -621,7 +621,9 @@ async def cancel_waiver(
 
     Validation:
     - Status must be 'requested' or 'approved'
-    - Caller must be the original requester (requested_by matches JWT sub)
+    - Caller must be the original requester (requested_by matches the user
+      identity extracted from the JWT via _extract_user_id(token_payload),
+      which may use ``sub`` or a fallback claim such as ``preferred_username``)
 
     If the waiver was approved, the OPA entry is removed.
     If the waiver was requested, only the DB status is updated.
@@ -637,6 +639,9 @@ async def cancel_waiver(
             f"Invalid waiver_id format: {waiver_id}",
             code="INVALID_WAIVER_ID",
         )
+
+    # Normalize to canonical lowercase UUID string for all downstream usage
+    waiver_id = str(waiver_uuid)
 
     filters = [
         {"field": "waiver_id", "value": waiver_uuid},

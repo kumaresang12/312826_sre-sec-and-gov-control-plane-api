@@ -332,6 +332,11 @@ class OpaPolicyManagerAdapter(PolicyManagerAdapter):
         resource_url = f"{url}/{quote(safe_resource_id, safe='')}"
 
         # 1. Read existing entries
+        # NOTE: This uses a GET-filter-PUT pattern which is not fully atomic.
+        # OPA's Data API does not support JSON Patch removal by value.
+        # The risk of lost updates is minimal given low concurrency on waiver
+        # mutations per resource. If higher concurrency is required, consider
+        # a locking mechanism or an external store with atomic operations.
         try:
             response = requests.get(resource_url, timeout=_OPA_TIMEOUT_SECONDS)
         except requests.RequestException as exc:
@@ -351,6 +356,13 @@ class OpaPolicyManagerAdapter(PolicyManagerAdapter):
 
         # 2. Filter out the cancelled waiver
         updated_entries = [e for e in entries if str(e.get("waiver_id")) != str(waiver_id)]
+
+        if len(updated_entries) == len(entries):
+            logger.info(
+                "Waiver %s not found in OPA (%s/%s) — nothing to remove",
+                waiver_id, waiver_type, resource_id,
+            )
+            return
 
         # 3. Write back
         if updated_entries:
