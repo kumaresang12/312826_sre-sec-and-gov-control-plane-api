@@ -11,10 +11,17 @@ get {
 }
 
 tests {
+  const status = res.getStatus();
   const body = res.getBody();
-  expect(res.getStatus()).to.equal(200);
 
-  // After cancellation the resource key should be removed or the array empty
+  // After cancellation the resource key may be removed entirely (404)
+  // or still resolve with an empty/absent result (200).
+  expect([200, 404]).to.include(status);
+
+  if (status === 404) {
+    return;
+  }
+
   if (body.result) {
     // If result exists, the waiver_id should NOT be in it
     const found = body.result.find(e => e.waiver_id === bru.getEnvVar("cancel_approved_waiver_id"));

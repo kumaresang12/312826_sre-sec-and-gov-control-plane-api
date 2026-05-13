@@ -206,3 +206,122 @@ class TestOpaPolicyManagerAdapterSyncPolicyWaiver:
     ):
         with pytest.raises(ValueError, match=expected_message):
             adapter.sync_policy_waiver(tenant, waiver_type, resource_id, waiver_entry)
+
+
+# ---------------------------------------------------------------------------
+# remove_policy_waiver
+# ---------------------------------------------------------------------------
+
+
+class TestOpaPolicyManagerAdapterRemovePolicyWaiver:
+    """Tests for OpaPolicyManagerAdapter.remove_policy_waiver."""
+
+    def test_remove_filters_waiver_from_existing_array(self, adapter):
+        """When multiple waivers exist, only the target waiver_id is removed."""
+        existing = [
+            {"waiver_id": "w-keep", "approved_by": "u1"},
+            {"waiver_id": "w-remove", "approved_by": "u2"},
+        ]
+        get_resp = _response(200, {"result": existing})
+        put_resp = _response(200)
+
+        with patch("data.policyManagers.opa.opaPolicyManagerAdapter.requests") as mock_req:
+            mock_req.get.return_value = get_resp
+            mock_req.put.return_value = put_resp
+            mock_req.RequestException = requests.RequestException
+            adapter.remove_policy_waiver("tenant-1", "connector", "res-1", "w-remove")
+
+        mock_req.put.assert_called_once()
+        put_data = mock_req.put.call_args.kwargs.get("json") or mock_req.put.call_args[1].get("json")
+        assert len(put_data) == 1
+        assert put_data[0]["waiver_id"] == "w-keep"
+
+    def test_remove_deletes_key_when_array_becomes_empty(self, adapter):
+        """When the removed waiver was the only entry, DELETE the resource key."""
+        existing = [{"waiver_id": "w-only", "approved_by": "u1"}]
+        get_resp = _response(200, {"result": existing})
+        del_resp = _response(204)
+
+        with patch("data.policyManagers.opa.opaPolicyManagerAdapter.requests") as mock_req:
+            mock_req.get.return_value = get_resp
+            mock_req.delete.return_value = del_resp
+            mock_req.RequestException = requests.RequestException
+            adapter.remove_policy_waiver("tenant-1", "connector", "res-1", "w-only")
+
+        mock_req.delete.assert_called_once()
+        mock_req.put.assert_not_called()
+
+    def test_remove_noop_when_opa_returns_404(self, adapter):
+        """When OPA returns 404, there's nothing to remove — no error raised."""
+        get_resp = _response(404)
+
+        with patch("data.policyManagers.opa.opaPolicyManagerAdapter.requests") as mock_req:
+            mock_req.get.return_value = get_resp
+            mock_req.RequestException = requests.RequestException
+            adapter.remove_policy_waiver("tenant-1", "connector", "res-1", "w-1")
+
+        mock_req.put.assert_not_called()
+        mock_req.delete.assert_not_called()
+
+    def test_remove_noop_when_opa_returns_empty_result(self, adapter):
+        """When OPA returns 200 with empty/null result, nothing to remove."""
+        get_resp = _response(200, {"result": None})
+
+        with patch("data.policyManagers.opa.opaPolicyManagerAdapter.requests") as mock_req:
+            mock_req.get.return_value = get_resp
+            mock_req.RequestException = requests.RequestException
+            adapter.remove_policy_waiver("tenant-1", "connector", "res-1", "w-1")
+
+        mock_req.put.assert_not_called()
+        mock_req.delete.assert_not_called()
+
+    def test_remove_raises_on_get_network_failure(self, adapter):
+        """Network failure during GET raises PolicyRetrievalError."""
+        from data.policyManagers.opa.opaPolicyManagerAdapter import PolicyRetrievalError
+
+        with patch("data.policyManagers.opa.opaPolicyManagerAdapter.requests") as mock_req:
+            mock_req.get.side_effect = requests.RequestException("connection refused")
+            mock_req.RequestException = requests.RequestException
+            with pytest.raises(PolicyRetrievalError, match="Failed to read OPA waiver data"):
+                adapter.remove_policy_waiver("tenant-1", "connector", "res-1", "w-1")
+
+    def test_remove_raises_on_non_200_get_response(self, adapter):
+        """Non-200/non-404 GET response raises PolicyRetrievalError."""
+        from data.policyManagers.opa.opaPolicyManagerAdapter import PolicyRetrievalError
+
+        get_resp = _response(500)
+
+        with patch("data.policyManagers.opa.opaPolicyManagerAdapter.requests") as mock_req:
+            mock_req.get.return_value = get_resp
+            mock_req.RequestException = requests.RequestException
+            with pytest.raises(PolicyRetrievalError, match="OPA returned HTTP 500"):
+                adapter.remove_policy_waiver("tenant-1", "connector", "res-1", "w-1")
+
+    def test_remove_raises_on_put_network_failure(self, adapter):
+        """Network failure during PUT raises PolicyRetrievalError."""
+        from data.policyManagers.opa.opaPolicyManagerAdapter import PolicyRetrievalError
+
+        existing = [
+            {"waiver_id": "w-keep", "approved_by": "u1"},
+            {"waiver_id": "w-remove", "approved_by": "u2"},
+        ]
+        get_resp = _response(200, {"result": existing})
+
+        with patch("data.policyManagers.opa.opaPolicyManagerAdapter.requests") as mock_req:
+            mock_req.get.return_value = get_resp
+            mock_req.put.side_effect = requests.RequestException("timeout")
+            mock_req.RequestException = requests.RequestException
+            with pytest.raises(PolicyRetrievalError, match="Failed to update OPA waiver data"):
+                adapter.remove_policy_waiver("tenant-1", "connector", "res-1", "w-remove")
+
+    @pytest.mark.parametrize("tenant,waiver_type,resource_id,waiver_id", [
+        ("", "connector", "res-1", "w-1"),
+        ("t-1", "", "res-1", "w-1"),
+        ("t-1", "connector", "", "w-1"),
+        ("t-1", "connector", "res-1", ""),
+    ])
+    def test_remove_raises_value_error_for_missing_params(
+        self, adapter, tenant, waiver_type, resource_id, waiver_id
+    ):
+        with pytest.raises(ValueError):
+            adapter.remove_policy_waiver(tenant, waiver_type, resource_id, waiver_id)

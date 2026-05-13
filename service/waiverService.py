@@ -698,7 +698,7 @@ async def cancel_waiver(
                 waiver_id=waiver_id,
             )
             logger.info("Waiver %s removed from OPA for tenant %s", waiver_id, tenant_id)
-        except (PolicyManagerServiceError, ValueError) as exc:
+        except Exception as exc:
             logger.warning("OPA removal failed for waiver %s (cancellation persisted): %s", waiver_id, exc)
 
     scope = {
