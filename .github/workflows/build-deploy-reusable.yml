@@ -101,7 +101,7 @@ jobs:
       # TEST & LINT CONFIGURATION
       # ─────────────────────────────────────────────────────────────────────────
       # Python version for running tests and linting
-      python-version: '3.11'
+      python-version: '3.14'
 
       # Dependency installation method:
       #   - 'requirements': Install from requirements.txt (default)

@@ -172,7 +172,7 @@ class TestMainAPI:
             headers=trace_headers
         )
         
-        assert response.status_code == 403
+        assert response.status_code == 401
     
     def test_evaluate_authorization_invalid_token(self, client, sample_authorization_request, trace_headers):
         """Test authorization with invalid token."""
@@ -901,6 +901,7 @@ class TestInputValidation:
                     headers={**trace_headers, "Authorization": valid_token}
                 )
             assert resp.status_code == 200, f"Expected 200 for usage_type={usage_type}"
+
 class TestDocsEndpoints:
     """Test suite for /docs and /openapi.yaml endpoints."""
 
