@@ -3,15 +3,12 @@ Local development entry point
 Run with: python local_main.py
 Or with auto-reload: uvicorn local_main:app --reload --port 8003
 """
-import asyncio
 import os
 import socket
 
-# psycopg3 async mode is incompatible with the Windows ProactorEventLoop.
-# This must be set before uvicorn creates the event loop; setting it later
-# (e.g. inside connect()) has no effect on the already-running loop.
-if hasattr(asyncio, "WindowsSelectorEventLoopPolicy"):
-    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+# psycopg 3.2+ supports ProactorEventLoop natively on Windows; the
+# WindowsSelectorEventLoopPolicy workaround is no longer required and
+# those APIs are removed in Python 3.16.
 
 # Force Python to prefer IPv4 for 'localhost' resolution.
 # On Windows, 'localhost' may resolve to both ::1 (IPv6) and 127.0.0.1 (IPv4).
