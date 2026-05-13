@@ -33,11 +33,31 @@ script:pre-request {
 
 tests {
   const body = res.getBody();
+  const VALID_STATUSES = ["generating", "generated", "validating", "validated", "incomplete", "failed", "exported"];
 
   expect(res.getStatus()).to.equal(200);
   expect(body).to.have.property("pack_id");
-  expect(body).to.have.property("status");
+  expect(body.pack_id).to.be.a("string");
+  expect(body).to.have.property("tenant_id");
+  expect(body.tenant_id).to.be.a("string");
   expect(body).to.have.property("control_set");
+  expect(body.control_set).to.be.a("string");
+  expect(body).to.have.property("status");
+  expect(VALID_STATUSES).to.include(body.status);
+  expect(body).to.have.property("requested_by");
+  expect(body).to.have.property("requested_at");
+  expect(body).to.have.property("time_window");
+  expect(body.time_window).to.be.an("object");
+  expect(body.time_window).to.have.property("start");
+  expect(body.time_window).to.have.property("end");
+
+  if (body.status === "generating") {
+    expect(body).to.have.property("progress");
+    expect(body.progress).to.be.an("object");
+    expect(body.progress).to.have.property("controls_processed");
+    expect(body.progress).to.have.property("total_controls");
+    expect(body.progress).to.have.property("percentage");
+  }
 }
 
 settings {
