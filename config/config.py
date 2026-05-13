@@ -65,7 +65,8 @@ CONFIG = {
         }
     },
     "jobs": {
-        "waiverExpiryCronSchedule": os.getenv("WAIVER_EXPIRY_CRON_SCHEDULE", "0 0 * * *"),
+        "waiverExpiryCronSchedule": os.getenv("WAIVER_EXPIRY_CRON_SCHEDULE", "0 */6 * * *"),
+        "enableWaiverExpiryScheduler": os.getenv("ENABLE_WAIVER_EXPIRY_SCHEDULER", "false").lower() == "true",
     },
     "kafka": {
         "bootstrapServers": os.getenv("KAFKA_BOOTSTRAP_SERVERS", "127.0.0.1:9092"),

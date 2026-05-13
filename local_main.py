@@ -101,6 +101,11 @@ os.environ.setdefault("OTEL_LOGS_EXPORTER", "kafka")
 #AWS X-Ray log correlation (optional, only needed if using ADOT / CloudWatch Logs Insights for log consumption)
 os.environ.setdefault("OTEL_XRAY_LOG_CORRELATION", "true")
 
+#Enable cronJob for testing locally, default interval time is every 5 minutes
+os.environ.setdefault("WAIVER_EXPIRY_CRON_SCHEDULE", "*/5 * * * *")
+os.environ.setdefault("ENABLE_WAIVER_EXPIRY_SCHEDULER", "false")
+
+
 from app.main import app
 
 if __name__ == "__main__":

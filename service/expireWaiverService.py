@@ -1,18 +1,9 @@
 """
 Expire Waiver Service — core logic for the waiver expiry cron job.
 
-Responsibility:
-  1. Query PostgreSQL for waivers past their expiry date whose status is
-     still a non-terminal value (``approved`` or ``requested``).
-  2. For approved waivers, remove the entry from OPA (best-effort — the
-     waiver is already ignored by OPA at evaluation time once it has expired,
-     so a removal failure is not critical).
-  3. Update each expired waiver's status to ``expired`` in PostgreSQL.
-  4. Emit a ``waiver.expired`` audit event for each processed waiver.
-
-No rollback is performed: if OPA removal succeeds but the database update
-fails, the next run will find the waiver still in ``approved`` status,
-skip OPA (entry not found → idempotent), and retry the database update.
+Queries PostgreSQL for non-terminal waivers past their expiry date, removes
+approved waivers from OPA (best-effort), marks each as ``expired`` in the
+database, and emits a ``waiver.expired`` audit event.
 """
 from __future__ import annotations
 
@@ -59,7 +50,7 @@ async def _fetch_expired_waivers(db: DatabaseService) -> List[Dict[str, Any]]:
     their expiry date are returned, regardless of how large the waivers table
     grows.
     """
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     try:
         rows = await db.find(
             table=WAIVERS_TABLE,
@@ -134,7 +125,7 @@ async def _mark_expired_in_db(
     """
     waiver_id_raw = waiver.get("waiver_id")
     waiver_id: str = str(waiver_id_raw)
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
     try:
         updated = await db.update(
@@ -146,10 +137,10 @@ async def _mark_expired_in_db(
             logger.info("Marked waiver %s as expired in database", waiver_id)
         else:
             logger.warning(
-                "Waiver %s row not found during status update (already deleted?)",
+                "Waiver %s row not found during status update",
                 waiver_id,
             )
-        return True
+            return False
     except (DatabaseServiceError, ValueError) as exc:
         logger.error(
             "Failed to update waiver %s status to expired: %s — continuing",
