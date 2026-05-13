@@ -30,6 +30,7 @@ COPY middleware/ ./middleware/
 COPY schemas/ ./schemas/
 COPY service/ ./service/
 COPY utils/ ./utils/
+COPY api-spec.yaml ./
 
 # Create policies directory
 RUN mkdir -p policies

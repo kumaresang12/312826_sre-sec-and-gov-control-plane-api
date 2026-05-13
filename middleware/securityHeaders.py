@@ -18,6 +18,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         logger.info("Security headers middleware initialized")
     
     _DOCS_PATHS = {"/docs", "/openapi.yaml"}
+    _DOCS_PATH_PREFIXES = ("/swagger-static/",)
 
     # Headers that conflict with Swagger UI CDN assets or YAML content-type serving.
     # All other configured headers (HSTS, X-Frame-Options, X-Content-Type-Options, etc.)
@@ -31,7 +32,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
 
-        is_docs_path = request.url.path in self._DOCS_PATHS
+        is_docs_path = request.url.path in self._DOCS_PATHS or request.url.path.startswith(self._DOCS_PATH_PREFIXES)
 
         for header, value in self.headers.items():
             # On docs/spec paths, omit only the headers that break CDN assets or
