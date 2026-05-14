@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 import uuid
 from enum import Enum
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
@@ -210,7 +210,7 @@ class ValidationFindingResponse(BaseModel):
     rule_id: str
     severity: str
     message: str
-    control_id: str
+    control_id: Optional[str] = None
 
 
 class ValidationDetailsResponse(BaseModel):
@@ -257,6 +257,8 @@ class GenerateEvidencePackOptions(BaseModel):
         if v is None:
             return 1000
         return v
+    # Controls how much waiver context is included in generated audit-event CSVs.
+    waiver_detail_level: Literal["minimal", "expanded"] = "minimal"
     # Placeholder — test-detail inclusion is not yet implemented.
     include_test_details: bool = False
 

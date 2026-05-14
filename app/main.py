@@ -1062,6 +1062,7 @@ async def generate_evidence_pack(
             policy_manager=policy_manager,
             max_events_per_control=options.max_events_per_control if options else GenerateEvidencePackOptions.model_fields["max_events_per_control"].default,
             include_raw_events=True,  # hardcoded until selective raw-event inclusion is implemented
+            waiver_detail_level=options.waiver_detail_level if options else "minimal",
         )
     except EvidencePackGenerationError as exc:
         logger.error("EvidencePackGenerationError for pack %s: %s", pack_id, exc)

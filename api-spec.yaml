@@ -1186,6 +1186,7 @@ paths:
                   options:
                     include_raw_events: true
                     max_events_per_control: 20
+                    waiver_detail_level: expanded
               soc1NoOptions:
                 summary: SOC1 pack with no options
                 value:
@@ -3025,6 +3026,14 @@ components:
               default: 1000
               description: Maximum number of events to include per control
               example: 1000
+            waiver_detail_level:
+              type: string
+              enum:
+                - minimal
+                - expanded
+              default: minimal
+              description: Controls whether waiver metadata is omitted or fully expanded in generated audit-event CSVs
+              example: expanded
 
     GenerateEvidencePackResponse:
       type: object

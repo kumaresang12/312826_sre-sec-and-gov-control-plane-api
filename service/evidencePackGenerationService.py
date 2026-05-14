@@ -18,6 +18,7 @@ from collections import defaultdict
 from data.storage.s3 import S3StorageAdapter
 from service.policyManagerService import PolicyManagerService, PolicyManagerServiceError
 from utils.csv_converter import json_to_csv
+from utils.waiverOpaMapper import _to_json_value
 from service.databaseService import DatabaseService, DatabaseServiceError
 from service.evidencePackValidationService import EvidencePack, evidencePackValidationService
 
@@ -46,13 +47,177 @@ def _is_valid_uuid(value: str) -> bool:
     except (ValueError, AttributeError):
         return False
 
-# Column order matching the audit_events table definition
+# Column order matching the audit_events table definition.
+# Waiver enrichment columns are appended at the end as headers
 _AUDIT_EVENT_COLUMNS: list[str] = [
     "event_id", "event_type", "event_version", "tenant_id", "timestamp",
     "actor_id", "actor_roles", "resource_type", "resource_id", "action",
     "payload", "trace_id", "request_id", "service", "region",
     "previous_event_hash", "signature",
+    # Waiver enrichment columns added during evidence pack generation:
+    "waiver_ids",       # minimal + expanded: flat JSON array of waiver ID strings
+    "waiver_metadata",  # expanded only: omitted from minimal event dicts
 ]
+
+
+def _flatten_waivers_applied(waivers_applied: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """
+    Flatten the waivers_applied list from an OPA decision response.
+
+    Most entries are plain objects with a waiver_id. Agent-scope entries may
+    contain a nested 'waivers' list of sub-waiver objects (one per waiver scope).
+    When 'waivers' is present, replace the parent entry with its sub-entries so
+    that each sub-waiver is treated as an independent waiver entry.
+    """
+    flat: list[dict[str, Any]] = []
+    for entry in waivers_applied:
+        sub = entry.get("waivers")
+        if sub and isinstance(sub, list):
+            flat.extend(sub)
+        else:
+            flat.append(entry)
+    return flat
+
+
+def _build_waiver_metadata(
+    *,
+    waiver_id: str,
+    requested_by: Any,
+    approved_by: Any,
+    approved_at: Any,
+    waiver_override_timestamp: Any,
+    evidence_refs: Any,
+) -> dict[str, Any]:
+    """Build one waiver metadata object, omitting keys whose values are None."""
+    metadata = {
+        "waiver_id": waiver_id,
+        "waiver_override_timestamp": waiver_override_timestamp,
+    }
+    if requested_by is not None:
+        metadata["requested_by"] = str(requested_by)
+    if approved_by is not None:
+        metadata["approved_by"] = str(approved_by)
+    if approved_at is not None:
+        metadata["approved_at"] = _to_json_value(approved_at)
+    if evidence_refs is not None:
+        metadata["evidence_refs"] = evidence_refs
+    return metadata
+
+
+def _json_or_empty(values: list[Any]) -> str:
+    """Serialize a list to JSON, or return an empty string when the list is empty."""
+    return "" if not values else json.dumps(values)
+
+
+async def _enrich_events_with_waiver_data(
+    events: list[dict[str, Any]],
+    tenant_id: str,
+    waiver_detail_level: str,
+    db: "DatabaseService",
+) -> list[dict[str, Any]]:
+    """
+    Enrich each event dict with waiver metadata columns before CSV serialisation.
+
+    Reads waivers_applied from event["payload"]["response_payload"]["waivers_applied"].
+    Adds two new keys to each event dict (always present, value depends on mode):
+      waiver_ids       — flat JSON array of waiver ID strings (minimal + expanded)
+            waiver_metadata  — JSON array of self-describing waiver objects (expanded only)
+
+        In 'minimal' mode: waiver_ids is a JSON array string; waiver_metadata is omitted.
+    In 'expanded' mode: both keys are populated; waiver_metadata objects each carry
+      their own waiver_id so a reviewer can map metadata to identifier without any
+      cross-column index alignment.
+
+    Does not mutate the original event dicts — returns new enriched dicts.
+    """
+
+    # Collect all unique waiver_id strings across all events in this batch.
+    all_waiver_ids: set[str] = set()
+    per_event_flat: list[list[dict[str, Any]]] = []
+    for ev in events:
+        raw = ev.get("payload") or {}
+        if isinstance(raw, str):
+            try:
+                raw = json.loads(raw)
+            except (json.JSONDecodeError, ValueError):
+                raw = {}
+        if not isinstance(raw, dict):
+            raw = {}
+        resp = raw.get("response_payload") or {}
+        if not isinstance(resp, dict):
+            resp = {}
+        flat = _flatten_waivers_applied(resp.get("waivers_applied") or [])
+        per_event_flat.append(flat)
+        for entry in flat:
+            wid = entry.get("waiver_id")
+            if wid and _is_valid_uuid(str(wid)):
+                all_waiver_ids.add(str(wid))
+
+    # Minimal mode: only waiver_ids column.
+    if waiver_detail_level == "minimal":
+        enriched: list[dict[str, Any]] = []
+        for ev, flat in zip(events, per_event_flat):
+            ids_list = [str(e["waiver_id"]) for e in flat if e.get("waiver_id")]
+            enriched.append({**ev, "waiver_ids": _json_or_empty(ids_list)})
+        return enriched
+
+    # Expanded mode: batch-query waivers table and build self-describing objects.
+    waiver_lookup: dict[str, dict[str, Any]] = {}
+    if all_waiver_ids:
+        try:
+            rows = await db.find(
+                table="waivers",
+                filters=[
+                    {"field": "waiver_id", "operator": "in", "value": sorted(all_waiver_ids)},
+                    {"field": "tenant_id", "value": tenant_id},
+                ],
+            )
+            for row in rows:
+                waiver_lookup[str(row["waiver_id"])] = row
+        except Exception:
+            logger.warning(
+                "Waiver DB lookup failed during evidence pack generation for tenant=%s; "
+                "waiver_metadata will fall back to OPA log data.",
+                tenant_id,
+                exc_info=True,
+            )
+
+    enriched_expanded: list[dict[str, Any]] = []
+    for ev, flat in zip(events, per_event_flat):
+        ids_list: list[str] = []
+        metadata_list: list[dict[str, Any]] = []
+        waiver_override_timestamp = _to_json_value(ev.get("timestamp"))
+
+        for entry in flat:
+            wid = str(entry.get("waiver_id", ""))
+            if not wid:
+                continue
+            ids_list.append(wid)
+            db_row = waiver_lookup.get(wid)
+            source_row = db_row or {
+                "requested_by": None,
+                "approved_by": entry.get("approved_by"),
+                "approved_at": None,
+                "evidence_refs": [],
+            }
+            metadata_list.append(
+                _build_waiver_metadata(
+                    waiver_id=wid,
+                    requested_by=source_row.get("requested_by"),
+                    approved_by=source_row.get("approved_by"),
+                    approved_at=source_row.get("approved_at"),
+                    waiver_override_timestamp=waiver_override_timestamp,
+                    evidence_refs=source_row.get("evidence_refs"),
+                )
+            )
+
+        enriched_expanded.append({
+            **ev,
+            "waiver_ids": _json_or_empty(ids_list),
+            "waiver_metadata": _json_or_empty(metadata_list),
+        })
+
+    return enriched_expanded
 
 
 def _normalize_csv_filename(filename: str) -> str:
@@ -145,7 +310,11 @@ def _build_audit_event_filters(
                 filters.append({"field": f"payload.{key}", "value": str(value)})
     return filters
 
-def _events_to_csv(events: list[dict[str, Any]], include_raw_events: bool = True) -> bytes:
+def _events_to_csv(
+    events: list[dict[str, Any]],
+    include_raw_events: bool = True,
+    waiver_detail_level: str = "minimal",
+) -> bytes:
     """
     Serialise audit_events columns to CSV bytes via csv_converter.
     When include_raw_events is False the 'payload' column is omitted.
@@ -155,11 +324,11 @@ def _events_to_csv(events: list[dict[str, Any]], include_raw_events: bool = True
       - dict / list → proper JSON string (null preserved, not empty string)
     Returns UTF-8 encoded CSV content including a header row.
     """
-    columns = (
-        _AUDIT_EVENT_COLUMNS
-        if include_raw_events
-        else [col for col in _AUDIT_EVENT_COLUMNS if col != "payload"]
-    )
+    columns = list(_AUDIT_EVENT_COLUMNS)
+    if not include_raw_events:
+        columns = [col for col in columns if col != "payload"]
+    if waiver_detail_level == "minimal":
+        columns = [col for col in columns if col != "waiver_metadata"]
 
     # When the DB returns no events, pass a single null row so that json_to_csv
     # can still write the header row without raising ValueError on empty input.
@@ -259,6 +428,7 @@ async def _run_generation(
     policy_manager: PolicyManagerService | None = None,
     max_events_per_control: int | None = None,
     include_raw_events: bool = True,
+    waiver_detail_level: str = "minimal",
 ) -> None:
     """
     Fire-and-forget background task coordinating evidence collection and validation.
@@ -277,6 +447,7 @@ async def _run_generation(
             policy_manager=policy_manager,
             max_events_per_control=max_events_per_control,
             include_raw_events=include_raw_events,
+            waiver_detail_level=waiver_detail_level,
         )
     except Exception as exc:
         logger.exception(
@@ -306,6 +477,7 @@ async def _generate_pack_content(
     policy_manager: PolicyManagerService | None = None,
     max_events_per_control: int | None = None,
     include_raw_events: bool = True,
+    waiver_detail_level: str = "minimal",
 ) -> None:
     """
     Core generation logic:
@@ -396,8 +568,20 @@ async def _generate_pack_content(
                 limit=max_events_per_control,
             )
 
+            # Enrich events with waiver metadata columns before CSV serialisation.
+            events = await _enrich_events_with_waiver_data(
+                events=events,
+                tenant_id=tenant_id,
+                waiver_detail_level=waiver_detail_level,
+                db=db,
+            )
+
             # Serialise all audit_events columns to CSV and upload ----------
-            csv_bytes = _events_to_csv(events, include_raw_events=include_raw_events)
+            csv_bytes = _events_to_csv(
+                events,
+                include_raw_events=include_raw_events,
+                waiver_detail_level=waiver_detail_level,
+            )
             csv_filename = _normalize_csv_filename(filename)
             zip_path = f"control-{control_id}/{csv_filename}"
 
@@ -638,6 +822,7 @@ async def evidencePackGenerationService(
     policy_manager: PolicyManagerService | None = None,
     max_events_per_control: int | None = None,
     include_raw_events: bool = True,
+    waiver_detail_level: str = "minimal",
 ) -> dict[str, Any]:
     """
     Persist a new evidence pack (status='generating') and kick off background
@@ -681,6 +866,7 @@ async def evidencePackGenerationService(
             policy_manager=policy_manager,
             max_events_per_control=max_events_per_control,
             include_raw_events=include_raw_events,
+            waiver_detail_level=waiver_detail_level,
         )
     )
 
