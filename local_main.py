@@ -4,10 +4,15 @@ Run with: python local_main.py
 Or with auto-reload: uvicorn local_main:app --reload --port 8003
 """
 import os
-import sys
-import selectors
 import socket
 import asyncio
+
+# psycopg3 async mode is incompatible with the Windows ProactorEventLoop.
+# This must be set before uvicorn creates the event loop; setting it later
+# (e.g. inside connect()) has no effect on the already-running loop.
+if hasattr(asyncio, "WindowsSelectorEventLoopPolicy"):
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+
 
 # Force Python to prefer IPv4 for 'localhost' resolution.
 # On Windows, 'localhost' may resolve to both ::1 (IPv6) and 127.0.0.1 (IPv4).
@@ -117,15 +122,4 @@ if __name__ == "__main__":
     print("=" * 60)
     print("\nStarting server on http://0.0.0.0:8003")
     print("=" * 60)
-
-    config = uvicorn.Config(app, host="0.0.0.0", port=8003)
-    try:
-        # On Windows, psycopg requires SelectorEventLoop (ProactorEventLoop is incompatible).
-        # On Linux/macOS, let asyncio choose the optimal selector (epoll/kqueue).
-        loop_factory = None
-        if sys.platform == "win32":
-            loop_factory = lambda: asyncio.SelectorEventLoop(selectors.SelectSelector())
-        
-        asyncio.run(uvicorn.Server(config).serve(), loop_factory=loop_factory)
-    except KeyboardInterrupt:
-        pass  # Graceful shutdown on Ctrl+C
+    uvicorn.run(app, host="0.0.0.0", port=8003)
