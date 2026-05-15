@@ -4,7 +4,7 @@ Tests for POST /v1/waivers:search endpoint — backed by service.searchWaiverSer
 """
 import pytest
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from fastapi.testclient import TestClient
 from app.main import app, get_adapter, verify_token
 
@@ -52,6 +52,12 @@ def _mock_waiver_row():
 
 class TestSearchWaiversEndpoint:
     """Tests for POST /v1/waivers:search endpoint."""
+
+    @pytest.fixture(autouse=True)
+    def _bypass_opa_authz(self):
+        """Bypass the OPA authorize_request call for all endpoint tests."""
+        with patch("app.main.authorize_request", new_callable=AsyncMock):
+            yield
 
     @pytest.mark.asyncio
     async def test_should_return_paginated_results(self, mock_adapter, mock_token_payload):
