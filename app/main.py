@@ -55,6 +55,7 @@ from service.waiverService import (
     create_waiver,
     approve_waiver,
     reject_waiver,
+    cancel_waiver,
     WaiverServiceError,
     WaiverDuplicateError,
     WaiverForbiddenError,
@@ -63,6 +64,7 @@ from service.waiverService import (
     WaiverNotFoundError,
     WaiverSelfApprovalError,
     WaiverInvalidStatusError,
+    WaiverCancelForbiddenError,
 )
 
 logger = logging.getLogger(__name__)
@@ -1437,6 +1439,56 @@ async def reject_waiver_endpoint(
         raise HTTPException(status_code=500, detail=exc.message)
     except Exception as exc:
         logger.error("Unexpected error rejecting waiver %s: %s", waiver_id, exc)
+        raise HTTPException(status_code=500, detail="An unexpected server error occurred")
+
+
+@app.delete("/v1/waivers/{waiver_id}", response_model=WaiverResponseSchema)
+async def cancel_waiver_endpoint(
+    waiver_id: str,
+    request: Request,
+    response: Response,
+    x_trace_id: str = Header(..., alias="x-trace-id"),
+    x_request_id: str = Header(..., alias="x-request-id"),
+    token_payload: dict = Depends(verify_token),
+    adapter=Depends(get_adapter),
+):
+    """Cancel a waiver request.
+
+    Transitions the waiver from ``requested`` or ``approved`` to ``cancelled``.
+    Only the original requester can cancel the waiver.
+    If the waiver was approved, the OPA entry is removed.
+    Emits a ``waiver.cancelled`` audit event.
+
+    Required Roles: tenant-admin, tenant-developer
+    """
+    logger.info("DELETE /v1/waivers/%s - x-trace-id: %s", waiver_id, x_trace_id)
+    response.headers["x-trace-id"] = x_trace_id
+    response.headers["x-request-id"] = x_request_id
+
+    try:
+        result = await cancel_waiver(
+            db=adapter,
+            token_payload=token_payload,
+            waiver_id=waiver_id,
+            trace_id=x_trace_id,
+            request_id=x_request_id,
+        )
+        return result
+    except WaiverCancelForbiddenError as exc:
+        raise HTTPException(status_code=403, detail=exc.message)
+    except WaiverNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=exc.message)
+    except WaiverInvalidStatusError as exc:
+        raise HTTPException(status_code=409, detail=exc.message)
+    except WaiverServiceError as exc:
+        logger.error("WaiverServiceError cancelling waiver %s: %s", waiver_id, exc)
+        if getattr(exc, "code", None) == "UNAUTHORIZED":
+            raise HTTPException(status_code=401, detail=exc.message)
+        if getattr(exc, "code", None) == "INVALID_WAIVER_ID":
+            raise HTTPException(status_code=400, detail=exc.message)
+        raise HTTPException(status_code=500, detail=exc.message)
+    except Exception as exc:
+        logger.error("Unexpected error cancelling waiver %s: %s", waiver_id, exc)
         raise HTTPException(status_code=500, detail="An unexpected server error occurred")
 
 

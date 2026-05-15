@@ -2018,6 +2018,152 @@ paths:
                 timestamp: 1768905388315571000
 
   /v1/waivers/{waiver_id}:
+    delete:
+      tags:
+        - Waivers
+      summary: Cancel a waiver
+      description: |
+        Cancels a waiver request. Only the original requester can cancel.
+        The waiver must be in `requested` or `approved` status.
+
+        - If the waiver was in `requested` status, only the DB status is updated.
+        - If the waiver was in `approved` status, the OPA policy entry is also removed.
+
+        Emits a `waiver.cancelled` audit event.
+
+        **Required Roles:** tenant-admin, tenant-developer
+      operationId: cancelWaiver
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: waiver_id
+          in: path
+          required: true
+          description: Waiver unique identifier (UUID)
+          schema:
+            type: string
+            format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Waiver cancelled successfully
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaiverResponse'
+        '400':
+          description: Invalid waiver ID format
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Caller is not the original requester
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Waiver not found
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Waiver is not in a cancellable status
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     get:
       tags:
         - Waivers

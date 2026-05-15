@@ -240,3 +240,35 @@ def emit_waiver_rejected(
     except Exception as exc:
         logger.warning("Unexpected error in emit_waiver_rejected: %s", exc)
     return event
+
+
+def emit_waiver_cancelled(
+    *,
+    waiver_id: str,
+    scope: Dict[str, Any],
+    previous_status: str,
+    token_payload: Optional[Mapping[str, Any]] = None,
+    tenant_id: Optional[str] = None,
+    trace_id: Optional[str] = None,
+    request_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Emit ``waiver.cancelled`` when a waiver is cancelled by the requester."""
+    event = build_event(
+        event_type=EVENT_WAIVER_CANCELLED,
+        action="cancelled",
+        waiver_id=waiver_id,
+        token_payload=token_payload,
+        tenant_id=tenant_id,
+        payload={
+            "scope": scope,
+            "previous_status": previous_status,
+            "status": "cancelled",
+        },
+        trace_id=trace_id,
+        request_id=request_id,
+    )
+    try:
+        _safe_publish(event, context="waiver.cancelled")
+    except Exception as exc:
+        logger.warning("Unexpected error in emit_waiver_cancelled: %s", exc)
+    return event

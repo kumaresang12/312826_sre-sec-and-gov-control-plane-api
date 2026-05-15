@@ -1,0 +1,42 @@
+meta {
+  name: TC-WVR-312-CancelWaiverInvalidId
+  type: http
+  seq: 12
+}
+
+delete {
+  url: {{waiver_endpoint_url}}/not-a-valid-uuid
+  body: none
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{admin_token}}
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  expect(res.getStatus()).to.equal(400);
+  const body = res.getBody();
+  expect(body.error).to.equal("BAD_REQUEST");
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

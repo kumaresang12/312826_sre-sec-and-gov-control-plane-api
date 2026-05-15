@@ -407,6 +407,8 @@ CREATE TABLE IF NOT EXISTS waivers (
     rejected_by         UUID,
     rejected_at         TIMESTAMPTZ,
     rejection_reason    TEXT,
+    -- Cancellation tracking
+    cancelled_at        TIMESTAMPTZ,
     -- Evidence references
     evidence_refs       JSONB NOT NULL DEFAULT '[]'::jsonb,
     -- Renewal tracking
