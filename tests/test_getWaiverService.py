@@ -103,12 +103,11 @@ class TestGetWaiverEndpoint:
         app.dependency_overrides[verify_token] = lambda: mock_token_payload
         app.dependency_overrides[get_adapter] = _override_adapter
         try:
-            with patch("app.main.authorize_request", new_callable=AsyncMock):
-                client = TestClient(app)
-                response = client.get(
-                    f"/v1/waivers/{waiver_id}",
-                    headers={"x-trace-id": "test-trace-id", "x-request-id": "test-request-id"},
-                )
+            client = TestClient(app)
+            response = client.get(
+                f"/v1/waivers/{waiver_id}",
+                headers={"x-trace-id": "test-trace-id", "x-request-id": "test-request-id"},
+            )
         finally:
             app.dependency_overrides.pop(verify_token, None)
             app.dependency_overrides.pop(get_adapter, None)

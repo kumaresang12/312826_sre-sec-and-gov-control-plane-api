@@ -2105,7 +2105,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '403':
-          description: Caller is not the original requester
+          description: Forbidden — caller's role is not permitted by policy, or caller is not the original requester
           headers:
             x-trace-id:
               schema:
@@ -2221,6 +2221,12 @@ paths:
                 $ref: '#/components/schemas/WaiverResponse'
         '401':
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden — caller's role is not permitted by policy
           content:
             application/json:
               schema:
@@ -2367,6 +2373,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden — caller's role is not permitted by policy
           content:
             application/json:
               schema:
