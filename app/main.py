@@ -50,7 +50,7 @@ from service.evidencePackValidateService import (
 )
 from middleware.requestLogging import RequestLoggingMiddleware
 from middleware.auditLogging import AuditLoggingMiddleware
-from schemas.waivers import CreateWaiverRequest as CreateWaiverRequestSchema, WaiverResponse as WaiverResponseSchema, SearchWaiversRequest, SearchWaiversResponse, ApproveWaiverRequest, RejectWaiverRequest
+from schemas.waivers import CreateWaiverRequest as CreateWaiverRequestSchema, WaiverResponse as WaiverResponseSchema, SearchWaiversRequest, SearchWaiversResponse, ApproveWaiverRequest, RejectWaiverRequest, ActiveWaiversResponse
 from service.waiverService import (
     create_waiver,
     approve_waiver,
@@ -1331,6 +1331,65 @@ async def search_waivers_endpoint(
         raise HTTPException(status_code=500, detail=exc.message)
     except Exception as exc:
         logger.error("Unexpected error searching waivers: %s", exc)
+        raise HTTPException(status_code=500, detail="An unexpected server error occurred")
+
+
+# Note: :active must be registered before {waiver_id} to prevent routing conflict
+@app.get("/v1/waivers:active", response_model=ActiveWaiversResponse)
+async def get_active_waivers_endpoint(
+    request: Request,
+    response: Response,
+    x_trace_id: str = Header(..., alias="x-trace-id"),
+    x_request_id: str = Header(..., alias="x-request-id"),
+    modified_since: Optional[datetime] = Query(
+        None,
+        description=(
+            "ISO 8601 UTC timestamp for incremental sync. "
+            "When provided, only waivers with approved_time at or after this value are returned. "
+            "Allows a polling consumer to fetch only changes since its last pull."
+        ),
+        example="2025-01-01T00:00:00Z",
+    ),
+    token_payload: dict = Depends(verify_token),
+):
+    """Retrieve all currently active (non-expired) waivers for the caller's tenant from OPA.
+
+    Tenant is derived from the JWT — no tenant parameter.
+    Required Roles: security-admin, platform-admin, audit-viewer, service-account
+    """
+    logger.info(
+        "GET /v1/waivers:active - modified_since=%s x-trace-id: %s, x-request-id: %s",
+        modified_since, x_trace_id, x_request_id,
+    )
+    response.headers["x-trace-id"] = x_trace_id
+    response.headers["x-request-id"] = x_request_id
+    response.headers["Cache-Control"] = "max-age=60, private"
+
+    # await authorize_request(
+    #     request,
+    #     "/waivers:active",
+    #     "GET",
+    #     {"x-trace-id": x_trace_id, "x-request-id": x_request_id or ""},
+    # )
+
+    try:
+        from service.activeWaiversService import get_active_waivers
+        result = await get_active_waivers(
+            token_payload=token_payload,
+            modified_since=modified_since,
+        )
+        return result
+    except WaiverServiceError as exc:
+        if getattr(exc, "code", None) == "UNAUTHORIZED":
+            logger.warning("Unauthorized active waivers request: %s", exc.message)
+            raise HTTPException(status_code=401, detail=exc.message)
+        if getattr(exc, "code", None) == "OPA_UNAVAILABLE":
+            logger.error("OPA unavailable when fetching active waivers: %s", exc.message)
+            raise HTTPException(status_code=503, detail="OPA service unavailable")
+        logger.error("WaiverServiceError fetching active waivers: %s", exc)
+        raise HTTPException(status_code=500, detail=exc.message)
+    except Exception as exc:
+        logger.error("Unexpected error fetching active waivers: %s", exc)
         raise HTTPException(status_code=500, detail="An unexpected server error occurred")
 
 

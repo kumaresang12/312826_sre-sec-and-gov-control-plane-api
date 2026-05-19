@@ -69,15 +69,18 @@ def _build_opa_waiver_url(
     opa_url: str,
     tenant: str,
     waiver_type: str,
+    resource_id: str,
 ) -> str:
     safe_tenant = _validate_opa_path_segment(tenant, "tenant")
     safe_waiver_type = _validate_opa_path_segment(waiver_type, "waiver_type")
     rule_name = _waiver_rule_name(safe_waiver_type)
     safe_rule_name = _validate_opa_path_segment(rule_name, "waiver_type")
+    safe_resource_id = _validate_opa_path_segment(resource_id, "resource_id")
 
     return (
         f"{opa_url}/{_BASE_PATH_PREFIX}"
         f"{quote(safe_tenant, safe='')}/waiver/{quote(safe_rule_name, safe='')}"
+        f"/{quote(safe_resource_id, safe='')}"
     )
 
 
@@ -232,7 +235,7 @@ class OpaPolicyManagerAdapter(PolicyManagerAdapter):
             )
 
         safe_resource_id = _validate_opa_path_segment(resource_id, "resource_id")
-        url = _build_opa_waiver_url(self._opa_url, tenant, waiver_type)
+        url = _build_opa_waiver_url(self._opa_url, tenant, waiver_type, resource_id)
 
         normalized_entry = dict(waiver_entry)
         normalized_entry["expires_at"] = _normalize_utc_iso8601(
@@ -244,11 +247,7 @@ class OpaPolicyManagerAdapter(PolicyManagerAdapter):
             )
 
         append_patch = [
-            {"op": "add", "path": f"/{safe_resource_id}/-", "value": normalized_entry}
-        ]
-
-        init_patch = [
-            {"op": "add", "path": f"/{safe_resource_id}", "value": [normalized_entry]}
+            {"op": "add", "path": "/-", "value": normalized_entry}
         ]
 
         patch_headers = {"Content-Type": "application/json-patch+json"}
@@ -257,7 +256,7 @@ class OpaPolicyManagerAdapter(PolicyManagerAdapter):
 
         for attempt in range(_MAX_SYNC_ATTEMPTS):
             try:
-                # --- Try append first; fall back to init when the array is absent ---
+                # Step 1: PATCH /- — append to existing array
                 patch_response = requests.patch(
                     url,
                     json=append_patch,
@@ -273,26 +272,30 @@ class OpaPolicyManagerAdapter(PolicyManagerAdapter):
                     _sleep_before_retry(attempt)
                     continue
 
-                if patch_response.status_code >= 400:
-                    if patch_response.status_code in {400, 404}:
-                        patch_response = requests.patch(
-                            url,
-                            json=init_patch,
-                            headers=patch_headers,
-                            timeout=_OPA_TIMEOUT_SECONDS,
+                if patch_response.ok:
+                    return normalized_entry
+
+                # Step 2: Array missing — PUT creates it (OPA creates intermediate nodes)
+                if patch_response.status_code in {400, 404}:
+                    put_response = requests.put(
+                        url,
+                        json=[normalized_entry],
+                        headers={"Content-Type": "application/json"},
+                        timeout=_OPA_TIMEOUT_SECONDS,
+                    )
+
+                    if _is_retryable_response(put_response):
+                        last_exc = requests.HTTPError(
+                            f"OPA returned HTTP {put_response.status_code} for PUT {url}",
+                            response=put_response,
                         )
+                        _sleep_before_retry(attempt)
+                        continue
 
-                        if _is_retryable_response(patch_response):
-                            last_exc = requests.HTTPError(
-                                f"OPA returned HTTP {patch_response.status_code} for PATCH {url}",
-                                response=patch_response,
-                            )
-                            _sleep_before_retry(attempt)
-                            continue
+                    put_response.raise_for_status()
+                    return normalized_entry
 
-                    patch_response.raise_for_status()
-
-                return normalized_entry
+                patch_response.raise_for_status()
 
             except requests.HTTPError:
                 raise

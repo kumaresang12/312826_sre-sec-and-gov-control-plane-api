@@ -16,6 +16,7 @@ from data.policyManagers.opa.opaPolicyManagerAdapter import (
 def _response(status_code: int, json_body: dict | None = None) -> MagicMock:
     response = MagicMock()
     response.status_code = status_code
+    response.ok = status_code < 400
     response.json.return_value = json_body or {}
     response.raise_for_status.return_value = None
     if status_code >= 400:
@@ -92,38 +93,60 @@ class TestOpaPolicyManagerAdapterSyncPolicyWaiver:
             "approved_time": "2026-04-30T09:00:00Z",
         }
         assert result == expected_entry
-        url = "http://opa.test:8181/v1/data/data/v1/tenants/tenant-1/waiver/asset_waiver"
+        url = "http://opa.test:8181/v1/data/data/v1/tenants/tenant-1/waiver/asset_waiver/asset-123"
         patch_request.assert_called_once_with(
             url,
-            json=[{"op": "add", "path": "/asset-123/-", "value": expected_entry}],
+            json=[{"op": "add", "path": "/-", "value": expected_entry}],
             headers={"Content-Type": "application/json-patch+json"},
             timeout=30,
         )
 
-    def test_sync_policy_waiver_falls_back_to_init_patch_when_array_missing(self, adapter):
+    def test_sync_policy_waiver_falls_back_to_put_when_array_missing(self, adapter):
+        """PATCH /- fails (array absent) → PUT [entry] creates the array at the resource URL."""
         entry = {
             "waiver_id": "waiver-1",
             "expires_at": "2026-05-01T00:00:00Z",
             "approved_by": "approver@example.com",
         }
 
-        append_response = _response(404)
-        init_response = _response(200)
+        put_response = _response(204)
+        put_response.raise_for_status.side_effect = None
 
         with patch(
             "data.policyManagers.opa.opaPolicyManagerAdapter.requests.patch",
-            side_effect=[append_response, init_response],
-        ) as patch_request:
+            return_value=_response(404),
+        ), patch(
+            "data.policyManagers.opa.opaPolicyManagerAdapter.requests.put",
+            return_value=put_response,
+        ) as put_request:
             result = adapter.sync_policy_waiver("tenant-1", "asset", "asset-123", entry)
 
         assert result["waiver_id"] == "waiver-1"
-        assert patch_request.call_count == 2
-        assert patch_request.call_args_list[0].kwargs["json"] == [
-            {"op": "add", "path": "/asset-123/-", "value": result}
-        ]
-        assert patch_request.call_args_list[1].kwargs["json"] == [
-            {"op": "add", "path": "/asset-123", "value": [result]}
-        ]
+        url = "http://opa.test:8181/v1/data/data/v1/tenants/tenant-1/waiver/asset_waiver/asset-123"
+        put_request.assert_called_once_with(
+            url,
+            json=[result],
+            headers={"Content-Type": "application/json"},
+            timeout=30,
+        )
+
+    def test_sync_policy_waiver_with_retryable_put_exhausted_raises_runtime_error(self, adapter):
+        """PATCH 404 on every attempt, PUT always 503 → RuntimeError after all retries."""
+        entry = {
+            "waiver_id": "waiver-1",
+            "expires_at": "2026-05-01T00:00:00Z",
+            "approved_by": "approver@example.com",
+        }
+
+        with patch(
+            "data.policyManagers.opa.opaPolicyManagerAdapter.requests.patch",
+            return_value=_response(404),
+        ), patch(
+            "data.policyManagers.opa.opaPolicyManagerAdapter.requests.put",
+            return_value=_response(503),
+        ), patch("data.policyManagers.opa.opaPolicyManagerAdapter.time.sleep"):
+            with pytest.raises(RuntimeError, match="OPA waiver sync failed after 3 attempts"):
+                adapter.sync_policy_waiver("tenant-1", "asset", "asset-123", entry)
 
     def test_sync_policy_waiver_with_retryable_patch_exhausted_raises_runtime_error(self, adapter):
         entry = {

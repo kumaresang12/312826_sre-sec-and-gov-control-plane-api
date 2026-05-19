@@ -420,3 +420,31 @@ class SearchWaiversResponse(BaseModel):
     """
     waivers: List[WaiverSummary]
     pagination: WaiverPagination
+
+
+# ---------------------------------------------------------------------------
+# Active waivers response models (GET /v1/waivers:active)
+# ---------------------------------------------------------------------------
+
+class ActiveWaiverScope(BaseModel):
+    """Minimal scope included in active-waiver response."""
+    tenant_id: str
+    resource_type: str
+    resource_id: str
+    action: Optional[str] = None
+    classification: Optional[str] = None
+    region: Optional[str] = None
+
+
+class ActiveWaiverItem(BaseModel):
+    """Single active waiver entry — minimal payload."""
+    waiver_id: str
+    scope: ActiveWaiverScope
+    expires_at: datetime
+
+
+class ActiveWaiversResponse(BaseModel):
+    """Response body for GET /v1/waivers:active."""
+    waivers: List[ActiveWaiverItem]
+    count: int
+    sync_timestamp: datetime

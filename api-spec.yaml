@@ -2244,6 +2244,114 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /v1/waivers:active:
+    get:
+      tags:
+        - Waivers
+      summary: Get active waivers for caller tenant
+      description: |
+        Returns all active, non-expired waivers for the caller's tenant.
+        Tenant context is derived from the JWT; no tenant query parameter is used.
+        Supports incremental sync via `modified_since`.
+      operationId: getActiveWaivers
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: modified_since
+          in: query
+          required: false
+          description: |
+            ISO 8601 UTC timestamp for incremental sync. When provided,
+            only waivers with approved_time at or after this value are returned.
+          schema:
+            type: string
+            format: date-time
+          example: "2025-01-01T00:00:00Z"
+      responses:
+        '200':
+          description: Active waivers returned successfully
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActiveWaiversResponse'
+              example:
+                waivers:
+                  - waiver_id: "waiver-agent-001"
+                    scope:
+                      tenant_id: "tenant_a"
+                      resource_type: "agent"
+                      resource_id: "canvas-design-assistant"
+                      action: null
+                      classification: null
+                      region: "eu-west-1"
+                    expires_at: "2027-06-01T00:00:00Z"
+                count: 13
+                sync_timestamp: "2026-05-08T12:25:44.294624Z"
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '400':
+          description: Bad request — invalid request headers or query parameters
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "BAD_REQUEST"
+                message: "query.modified_since: Input should be a valid datetime"
+                timestamp: 1768905388315571000
+        '503':
+          description: OPA service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "INTERNAL_SERVER_ERROR"
+                message: "An unexpected server error occurred"
+                timestamp: 1768905388315571000
+
   /v1/waivers:search:
     post:
       tags:
@@ -4506,6 +4614,79 @@ components:
             $ref: '#/components/schemas/WaiverSummary'
         pagination:
           $ref: '#/components/schemas/Pagination'
+
+    ActiveWaiverScope:
+      type: object
+      required:
+        - tenant_id
+        - resource_type
+        - resource_id
+      properties:
+        tenant_id:
+          type: string
+          description: Tenant identifier derived from the caller's JWT
+          example: "tenant_a"
+        resource_type:
+          type: string
+          description: Type of resource the waiver applies to
+          example: "connector"
+        resource_id:
+          type: string
+          description: Specific resource identifier
+          example: "connector-restricted-source"
+        action:
+          type: string
+          nullable: true
+          description: Waived action, when present
+          example: "write"
+        classification:
+          type: string
+          nullable: true
+          description: Waiver classification, when present in OPA
+          example: "restricted"
+        region:
+          type: string
+          nullable: true
+          description: Waiver region, when present in OPA
+          example: "us-west-2"
+
+    ActiveWaiverItem:
+      type: object
+      required:
+        - waiver_id
+        - scope
+        - expires_at
+      properties:
+        waiver_id:
+          type: string
+          format: uuid
+          description: Unique waiver identifier
+        scope:
+          $ref: '#/components/schemas/ActiveWaiverScope'
+        expires_at:
+          type: string
+          format: date-time
+          description: When the waiver expires
+
+    ActiveWaiversResponse:
+      type: object
+      required:
+        - waivers
+        - count
+        - sync_timestamp
+      properties:
+        waivers:
+          type: array
+          items:
+            $ref: '#/components/schemas/ActiveWaiverItem'
+        count:
+          type: integer
+          minimum: 0
+          description: Number of active waivers returned
+        sync_timestamp:
+          type: string
+          format: date-time
+          description: Timestamp when the active waiver snapshot was generated
 
   examples:
     JWTTokenExample:

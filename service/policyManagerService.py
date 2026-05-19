@@ -95,6 +95,10 @@ class PolicyManagerService:
         waiver_entry: dict,
     ) -> dict:
         """Sync an approved waiver entry to the configured policy manager."""
+        logger.info(
+            "Syncing waiver to OPA for tenant '%s' resource '%s' waiver type '%s'",
+            tenant, resource_id, waiver_type
+        )
         try:
             return self._adapter.sync_policy_waiver(
                 tenant=tenant,
