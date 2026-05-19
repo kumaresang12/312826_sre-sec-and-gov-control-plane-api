@@ -1237,11 +1237,8 @@ async def create_waiver_endpoint(
     response.headers["x-trace-id"] = x_trace_id
     response.headers["x-request-id"] = x_request_id
 
-    # Authorize via Decision API
-    # await authorize_request(
-    #     request, "/waivers", "POST",
-    #     {"x-trace-id": x_trace_id, "x-request-id": x_request_id or ""},
-    # )
+    # Authorize via OPA Decision API
+    await authorize_request(request, "/waivers", "POST", {"x-trace-id": x_trace_id, "x-request-id": x_request_id})
 
     # Build scope dict from validated Pydantic model
     scope = request_body.scope.model_dump(exclude_none=True)
@@ -1295,6 +1292,9 @@ async def search_waivers_endpoint(
     logger.info("POST /v1/waivers:search - x-trace-id: %s, x-request-id: %s", x_trace_id, x_request_id)
     response.headers["x-trace-id"] = x_trace_id
     response.headers["x-request-id"] = x_request_id
+
+    # Authorize via OPA Decision API
+    await authorize_request(request, "/waivers:search", "POST", {"x-trace-id": x_trace_id, "x-request-id": x_request_id})
 
     filters_dict = request_body.filters.model_dump(exclude_none=True)
     if "status" in filters_dict and filters_dict["status"]:
@@ -1358,7 +1358,7 @@ async def approve_waiver_endpoint(
     response.headers["x-request-id"] = x_request_id
 
     # Authorize via OPA Decision API
-    # await authorize_request(request, f"/waivers/{waiver_id}:approve", "POST", {"x-trace-id": x_trace_id, "x-request-id": x_request_id})
+    await authorize_request(request, f"/waivers/{waiver_id}:approve", "POST", {"x-trace-id": x_trace_id, "x-request-id": x_request_id})
 
     try:
         result = await approve_waiver(
@@ -1413,7 +1413,7 @@ async def reject_waiver_endpoint(
     response.headers["x-request-id"] = x_request_id
 
     # Authorize via OPA Decision API
-    # await authorize_request(request, f"/waivers/{waiver_id}:reject", "POST", {"x-trace-id": x_trace_id, "x-request-id": x_request_id})
+    await authorize_request(request, f"/waivers/{waiver_id}:reject", "POST", {"x-trace-id": x_trace_id, "x-request-id": x_request_id})
 
     try:
         result = await reject_waiver(
@@ -1465,6 +1465,9 @@ async def cancel_waiver_endpoint(
     response.headers["x-trace-id"] = x_trace_id
     response.headers["x-request-id"] = x_request_id
 
+    # Authorize via OPA Decision API
+    await authorize_request(request, f"/waivers/{waiver_id}", "DELETE", {"x-trace-id": x_trace_id, "x-request-id": x_request_id})
+
     try:
         result = await cancel_waiver(
             db=adapter,
@@ -1508,6 +1511,9 @@ async def get_waiver_endpoint(
     logger.info("GET /v1/waivers/%s include_audit_trail=%s - x-trace-id: %s, x-request-id: %s", waiver_id, include_audit_trail, x_trace_id, x_request_id)
     response.headers["x-trace-id"] = x_trace_id
     response.headers["x-request-id"] = x_request_id
+
+    # Authorize via OPA Decision API
+    await authorize_request(request, f"/waivers/{waiver_id}", "GET", {"x-trace-id": x_trace_id, "x-request-id": x_request_id})
 
     try:
         from service.getWaiverService import get_waiver_by_id
