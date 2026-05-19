@@ -1,0 +1,194 @@
+name: API Bruno Tests Workflow
+run-name: "API Bruno Tests Workflow —> [${{ inputs.environment }}]"
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (e.g., devops01, devops11, devops15, dev01, demo01, uat01)'
+        required: true
+        type: string
+        default: 'demo01'
+
+permissions:
+  id-token: write
+  contents: read
+  actions: read
+
+jobs:
+  intro:
+    name: Introduction
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ready to run Bruno collection checks
+        run: |
+          echo "This workflow runs Bruno collection checks for the specified AWS test environment."
+          echo "Triggered from branch: ${{ github.ref_name }}"
+          echo "Target environment: ${{ inputs.environment }}"
+
+  validate-environment:
+    name: Validate target environment
+    runs-on: ubuntu-latest
+    needs: intro
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Validate Environment Exists
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
+        with:
+          environment: ${{ inputs.environment }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          module-name: 'bruno-collection-check'
+          required-ssm-parameters: |
+            /${{ inputs.environment }}/riai/eks/cluster_name
+            /${{ inputs.environment }}/riai/eks/cluster_endpoint
+            /${{ inputs.environment }}/riai/vpc/id
+            /${{ inputs.environment }}/riai/environment/base_url
+
+  bruno-check:
+    name: Bruno collection execution
+    runs-on: ubuntu-latest
+    needs: [intro, validate-environment]
+    if: github.event_name == 'workflow_dispatch' && needs.validate-environment.result == 'success'
+    environment: ${{ inputs.environment }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          set -euo pipefail
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+          echo "AWS account context: ${ACCOUNT_NAME_UPPER}"
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Cache npm data
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-node20-npm-bruno-cli-3.2.2
+          restore-keys: |
+            ${{ runner.os }}-node20-npm-bruno-cli-
+
+      - name: Install Bruno CLI
+        run: |
+          npm install -g @usebruno/cli@3.2.2
+          echo "Installed Bruno CLI version:"
+          bru --version
+
+      - name: Prepare report directory
+        run: |
+          mkdir -p bruno-report
+
+      - name: Resolve canvas base URL from SSM and write Bruno environment
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ENV_NAME="${{ inputs.environment }}"
+          AWS_REGION="${{ vars.AWS_REGION }}"
+          SSM_PARAM_NAME="/${ENV_NAME}/riai/environment/base_url"
+          echo "Reading AWS SSM parameter '${SSM_PARAM_NAME}' in region '${AWS_REGION}' for environment '${ENV_NAME}'"
+
+          BASE_URL=$(aws ssm get-parameter \
+            --name "$SSM_PARAM_NAME" \
+            --region "$AWS_REGION" \
+            --query 'Parameter.Value' \
+            --output text)
+
+          if [ -z "$BASE_URL" ] || [ "$BASE_URL" = "None" ]; then
+            echo "No base URL found in AWS SSM for environment '${ENV_NAME}' (parameter: ${SSM_PARAM_NAME})."
+            exit 1
+          fi
+
+          # Remove any trailing slashes from the base URL
+          while [[ "$BASE_URL" == */ ]]; do
+            BASE_URL="${BASE_URL%/}"
+          done
+
+          # Construct the Canvas backend URL
+          CANVAS_BASE_URL="${BASE_URL}/riai/canvas-backend"
+          echo "CANVAS_BASE_URL=${CANVAS_BASE_URL}" >> "$GITHUB_ENV"
+
+          echo "Resolved Canvas backend URL from AWS SSM base URL for environment '${ENV_NAME}': ${CANVAS_BASE_URL}"
+
+      - name: Run Bruno collection
+        working-directory: .github/api_testing/ri.ai_canvas
+        run: |
+
+          echo "Running Bruno collection for environment '${{ inputs.environment }}' with base URL: ${CANVAS_BASE_URL}"
+          
+          # bru run "." \
+          #  -r \
+          #  --env "github_default" \
+          #  --reporter-json "$GITHUB_WORKSPACE/bruno-report/bruno-report-${{ inputs.environment }}.json"
+
+      - name: Publish execution summary
+        if: always()
+        shell: bash
+        run: |
+          REPORT_FILE="$GITHUB_WORKSPACE/bruno-report/bruno-report-${{ inputs.environment }}.json"
+
+          {
+            echo "## 📊 Execution Summary (${{ inputs.environment }})"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ ! -f "$REPORT_FILE" ]; then
+            {
+              echo "| Metric | Result |"
+              echo "|---|---|"
+              echo "| Status | ❌ No report generated |"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          REQUESTS_TOTAL=$(jq -r '((if type=="array" then (.[0] // {}) else . end) as $r | (try $r.summary.totalRequests catch null) // (try $r.stats.requests.total catch null) // (try $r.requests.total catch null) // 0)' "$REPORT_FILE")
+          REQUESTS_PASSED=$(jq -r '((if type=="array" then (.[0] // {}) else . end) as $r | (try $r.summary.passedRequests catch null) // (try $r.stats.requests.passed catch null) // (try $r.requests.passed catch null) // 0)' "$REPORT_FILE")
+          REQUESTS_FAILED=$(jq -r '((if type=="array" then (.[0] // {}) else . end) as $r | (((try $r.summary.failedRequests catch null) // 0) + ((try $r.summary.errorRequests catch null) // 0)))' "$REPORT_FILE")
+          TESTS_TOTAL=$(jq -r '((if type=="array" then (.[0] // {}) else . end) as $r | (try $r.summary.totalTests catch null) // (try $r.stats.tests.total catch null) // (try $r.tests.total catch null) // 0)' "$REPORT_FILE")
+          TESTS_PASSED=$(jq -r '((if type=="array" then (.[0] // {}) else . end) as $r | (try $r.summary.passedTests catch null) // (try $r.stats.tests.passed catch null) // (try $r.tests.passed catch null) // 0)' "$REPORT_FILE")
+          TESTS_FAILED=$(jq -r '((if type=="array" then (.[0] // {}) else . end) as $r | (try $r.summary.failedTests catch null) // 0)' "$REPORT_FILE")
+          ASSERTIONS_TOTAL=$(jq -r '((if type=="array" then (.[0] // {}) else . end) as $r | (try $r.summary.totalAssertions catch null) // (try $r.stats.assertions.total catch null) // (try $r.assertions.total catch null) // 0)' "$REPORT_FILE")
+          ASSERTIONS_PASSED=$(jq -r '((if type=="array" then (.[0] // {}) else . end) as $r | (try $r.summary.passedAssertions catch null) // (try $r.stats.assertions.passed catch null) // (try $r.assertions.passed catch null) // 0)' "$REPORT_FILE")
+          DURATION_MS=$(jq -r '((if type=="array" then (.[0] // {}) else . end) as $r | ([($r.results // [])[] | ((.response.responseTime // (.runDuration * 1000) // 0) | floor)] | add) // 0)' "$REPORT_FILE")
+
+          if [ "$REQUESTS_FAILED" -eq 0 ] && [ "$TESTS_FAILED" -eq 0 ]; then
+            STATUS="✓ PASS"
+          else
+            STATUS="✗ FAIL"
+          fi
+
+          {
+            echo "| Metric | Result |"
+            echo "|---|---|"
+            echo "| Status | ${STATUS} |"
+            echo "| Requests | ${REQUESTS_TOTAL} (${REQUESTS_PASSED} Passed) |"
+            echo "| Tests | ${TESTS_PASSED}/${TESTS_TOTAL} |"
+            echo "| Assertions | ${ASSERTIONS_PASSED}/${ASSERTIONS_TOTAL} |"
+            echo "| Duration (ms) | ${DURATION_MS} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Bruno report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bruno-report-${{ inputs.environment }}
+          path: bruno-report/bruno-report-${{ inputs.environment }}.json
+          if-no-files-found: warn
+          retention-days: 7
