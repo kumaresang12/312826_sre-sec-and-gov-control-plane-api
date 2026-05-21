@@ -63,6 +63,18 @@ def _valid_scope():
     }
 
 
+def _valid_agent_model_scope():
+    return {
+        "resource_type": "agent",
+        "resource_id": "canvas-design-assistant",
+        "action": "embeddings",
+        "model_id": "gpt-4o",
+        "usage_type": "embeddings",
+        "classification": "restricted",
+        "region": "us-east-1",
+    }
+
+
 
 
 
@@ -279,6 +291,17 @@ class TestDuplicateCheckWithRefinements:
         assert "scope_classification" in fields
         assert "scope_region" in fields
 
+    @pytest.mark.asyncio
+    async def test_duplicate_check_with_model_scope_fields(self):
+        from service.waiverService import check_duplicate_waiver
+        mock_db = AsyncMock()
+        mock_db.find = AsyncMock(return_value=[])
+        await check_duplicate_waiver(mock_db, "tenant-x", _valid_agent_model_scope())
+        call_kwargs = mock_db.find.call_args[1]
+        fields = [f["field"] for f in call_kwargs["filters"]]
+        assert "scope_model_id" in fields
+        assert "scope_usage_type" in fields
+
 
 class TestNaiveDatetime:
     """Cover naive datetime normalization (line 185)."""
@@ -302,3 +325,28 @@ class TestNaiveDatetime:
                 expires_at=expires,
             )
         assert result["status"] == "requested"
+
+    @pytest.mark.asyncio
+    async def test_create_waiver_persists_model_scope_fields(self):
+        from service.waiverService import create_waiver
+        mock_db = AsyncMock()
+        mock_db.find = AsyncMock(return_value=[])
+        mock_db.insert = AsyncMock()
+        token = _make_token()
+        expires = datetime.now(timezone.utc) + timedelta(days=30)
+
+        with patch("service.waiverService.emit_waiver_requested"):
+            result = await create_waiver(
+                db=mock_db,
+                token_payload=token,
+                scope=_valid_agent_model_scope(),
+                justification="Business critical need that requires model scoped waiver handling.",
+                expires_at=expires,
+            )
+
+        inserted_row = mock_db.insert.call_args[1]["row"]
+        assert inserted_row["scope_model_id"] == "gpt-4o"
+        assert inserted_row["scope_usage_type"] == "embeddings"
+        assert inserted_row["scope_action"] == "embeddings"
+        assert result["scope"]["model_id"] == "gpt-4o"
+        assert result["scope"]["usage_type"] == "embeddings"

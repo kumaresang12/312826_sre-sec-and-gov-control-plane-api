@@ -34,6 +34,8 @@ def _mock_waiver_row():
         "scope_resource_type": "connector",
         "scope_resource_id": "sfdc-connector-v2",
         "scope_action": "execute",
+        "scope_model_id": None,
+        "scope_usage_type": None,
         "scope_classification": "restricted",
         "scope_region": "us-west-2",
         "justification": "Business-critical integration for Q1 reporting",
@@ -396,3 +398,46 @@ class TestSearchWaiversEndpoint:
 
         # Verify the returned waiver carries the parent_waiver_id
         assert body["waivers"][0]["parent_waiver_id"] == parent_id
+
+    @pytest.mark.asyncio
+    async def test_should_filter_by_model_scope_fields(self, mock_adapter, mock_token_payload):
+        row = {
+            **_mock_waiver_row(),
+            "scope_resource_type": "agent",
+            "scope_resource_id": "canvas-design-assistant",
+            "scope_action": "embeddings",
+            "scope_model_id": "gpt-4o",
+            "scope_usage_type": "embeddings",
+        }
+        mock_adapter.find = AsyncMock(return_value=[row])
+        mock_adapter.count = AsyncMock(return_value=1)
+
+        async def _override_adapter():
+            return mock_adapter
+
+        app.dependency_overrides[verify_token] = lambda: mock_token_payload
+        app.dependency_overrides[get_adapter] = _override_adapter
+        try:
+            client = TestClient(app)
+            response = client.post(
+                "/v1/waivers:search",
+                json={
+                    "filters": {"model_id": "gpt-4o", "usage_type": "embeddings"},
+                    "pagination": {"page": 1, "page_size": 25},
+                },
+                headers={"x-trace-id": "test-trace-id", "x-request-id": "test-request-id"},
+            )
+        finally:
+            app.dependency_overrides.pop(verify_token, None)
+            app.dependency_overrides.pop(get_adapter, None)
+
+        assert response.status_code == 200
+        waiver = response.json()["waivers"][0]
+        assert waiver["scope"]["model_id"] == "gpt-4o"
+        assert waiver["scope"]["usage_type"] == "embeddings"
+
+        find_call_filters = mock_adapter.find.call_args[1]["filters"]
+        model_filter = next((f for f in find_call_filters if f.get("field") == "scope_model_id"), None)
+        usage_filter = next((f for f in find_call_filters if f.get("field") == "scope_usage_type"), None)
+        assert model_filter is not None and model_filter["value"] == "gpt-4o"
+        assert usage_filter is not None and usage_filter["value"] == "embeddings"

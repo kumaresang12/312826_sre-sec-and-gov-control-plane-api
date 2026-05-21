@@ -54,6 +54,46 @@ async def test_get_active_waivers_maps_tenant_and_opa_scope_fields():
     assert item.scope.region == "us-west-2"
 
 
+@pytest.mark.asyncio
+async def test_get_active_waivers_normalizes_product_model_scope():
+    opa_response = {
+        "result": {
+            "waiver": {
+                "product_waiver": {
+                    "hub": [
+                        {
+                            "waiver_id": "waiver-product-model-001",
+                            "expires_at": "2099-04-01T00:00:00Z",
+                            "approved_time": "2025-01-15T00:00:00Z",
+                            "scope_resource_type": "product_model",
+                            "model_id": "gpt-4o",
+                            "usage_type": "chat",
+                            "classification": "internal",
+                            "region": "us-east-1",
+                        }
+                    ]
+                }
+            }
+        }
+    }
+
+    fake_policy_service = MagicMock()
+    fake_policy_service.get_policy.return_value = opa_response
+
+    with patch("service.activeWaiversService.PolicyManagerService", return_value=fake_policy_service):
+        result = await get_active_waivers(
+            {"iss": "https://keycloak.example.com/realms/tenant-123"},
+            modified_since=datetime(2025, 1, 1, tzinfo=timezone.utc),
+        )
+
+    assert result.count == 1
+    item = result.waivers[0]
+    assert item.scope.resource_type == "product"
+    assert item.scope.resource_id == "hub"
+    assert item.scope.model_id == "gpt-4o"
+    assert item.scope.usage_type == "chat"
+
+
 class TestParseDt:
     def test_parse_dt_with_utc_zulu_string_returns_aware_datetime(self):
         result = _parse_dt("2026-05-01T00:00:00Z")

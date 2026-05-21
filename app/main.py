@@ -1335,7 +1335,7 @@ async def search_waivers_endpoint(
 
 
 # Note: :active must be registered before {waiver_id} to prevent routing conflict
-@app.get("/v1/waivers:active", response_model=ActiveWaiversResponse)
+@app.get("/v1/waivers:active", response_model=ActiveWaiversResponse, response_model_exclude_none=True)
 async def get_active_waivers_endpoint(
     request: Request,
     response: Response,

@@ -43,6 +43,14 @@ def _collect_waiver_entries(node: object, resource_id_hint: str | None = None) -
     return []
 
 
+def _normalize_resource_type(scope_resource_type: str) -> str:
+    if scope_resource_type == "agent_model":
+        return "agent"
+    if scope_resource_type == "product_model":
+        return "product"
+    return scope_resource_type
+
+
 async def get_active_waivers(
     token_payload: dict,
     modified_since: Optional[datetime] = None,
@@ -113,9 +121,11 @@ async def get_active_waivers(
                     waiver_id=waiver_id,
                     scope=ActiveWaiverScope(
                         tenant_id=tenant_id,
-                        resource_type=entry.get("scope_resource_type", ""),
+                        resource_type=_normalize_resource_type(entry.get("scope_resource_type", "")),
                         resource_id=resource_id,
                         action=entry.get("action"),
+                        model_id=entry.get("model_id"),
+                        usage_type=entry.get("usage_type"),
                         classification=entry.get("classification"),
                         region=entry.get("region"),
                     ),

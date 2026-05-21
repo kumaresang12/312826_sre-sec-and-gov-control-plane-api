@@ -71,12 +71,16 @@ class TestMainAPI:
     @pytest.fixture
     def client(self):
         """Create test client with mocked dependencies."""
-        with patch('app.main.fetch_realm_public_key') as mock_key, \
+        with patch('app.config.get_config') as mock_app_config, \
+             patch('app.main.fetch_realm_public_key') as mock_key, \
              patch('config.config.get_config') as mock_config, \
              patch('app.main.validate_issuer') as mock_validate:
             
             mock_key.return_value = "-----BEGIN PUBLIC KEY-----\nMOCK_KEY\n-----END PUBLIC KEY-----"
             mock_validate.return_value = True  # Always allow issuer in tests
+            mock_app_config.return_value = {
+                'postgres': {'tables': {'waivers': 'waivers'}},
+            }
             mock_config.return_value = {
                 'logLevel': 'INFO',
                 'cors': {'origins': ['*']},
@@ -378,11 +382,15 @@ class TestInputValidation:
     @pytest.fixture
     def client(self):
         """Create test client with mocked dependencies."""
-        with patch('app.main.fetch_realm_public_key') as mock_key, \
+        with patch('app.config.get_config') as mock_app_config, \
+             patch('app.main.fetch_realm_public_key') as mock_key, \
              patch('config.config.get_config') as mock_config, \
              patch('app.main.validate_issuer') as mock_validate:
             mock_key.return_value = "-----BEGIN PUBLIC KEY-----\nMOCK_KEY\n-----END PUBLIC KEY-----"
             mock_validate.return_value = True
+            mock_app_config.return_value = {
+                'postgres': {'tables': {'waivers': 'waivers'}},
+            }
             mock_config.return_value = {
                 'logLevel': 'INFO',
                 'cors': {'origins': ['*']},
@@ -703,6 +711,51 @@ class TestInputValidation:
         result = resp.json()["result"]
         assert "waivers_applied" in result
         assert isinstance(result["waivers_applied"], list)
+
+    def test_active_waivers_response_omits_null_scope_fields(self, client, valid_token, trace_headers, authed_decode):
+        """GET /v1/waivers:active should not serialize null scope fields."""
+        from datetime import datetime, timezone
+        from schemas.waivers import ActiveWaiverItem, ActiveWaiverScope, ActiveWaiversResponse
+
+        with patch('jwt.decode') as mock_decode, \
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate, \
+             patch('service.activeWaiversService.get_active_waivers') as mock_service:
+            mock_validate.return_value = True
+            mock_header.return_value = {"alg": "RS256"}
+            mock_decode.return_value = authed_decode
+            mock_service.return_value = ActiveWaiversResponse(
+                waivers=[
+                    ActiveWaiverItem(
+                        waiver_id="waiver-1",
+                        scope=ActiveWaiverScope(
+                            tenant_id="tenant_a",
+                            resource_type="connector",
+                            resource_id="sfdc-connector-v2",
+                            action="execute",
+                            model_id=None,
+                            usage_type=None,
+                            classification=None,
+                            region=None,
+                        ),
+                        expires_at=datetime(2099, 4, 1, tzinfo=timezone.utc),
+                    )
+                ],
+                count=1,
+                sync_timestamp=datetime(2099, 4, 1, tzinfo=timezone.utc),
+            )
+
+            resp = client.get(
+                "/v1/waivers:active",
+                headers={**trace_headers, "Authorization": valid_token},
+            )
+
+        assert resp.status_code == 200
+        scope = resp.json()["waivers"][0]["scope"]
+        assert "model_id" not in scope
+        assert "usage_type" not in scope
+        assert "classification" not in scope
+        assert "region" not in scope
 
     # ── Resource validation ──────────────────────────────────────────────────
 

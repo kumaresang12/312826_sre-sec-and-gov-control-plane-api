@@ -234,7 +234,6 @@ class OpaPolicyManagerAdapter(PolicyManagerAdapter):
                 f"waiver_entry missing required fields: {', '.join(missing_fields)}"
             )
 
-        safe_resource_id = _validate_opa_path_segment(resource_id, "resource_id")
         url = _build_opa_waiver_url(self._opa_url, tenant, waiver_type, resource_id)
 
         normalized_entry = dict(waiver_entry)
@@ -330,9 +329,7 @@ class OpaPolicyManagerAdapter(PolicyManagerAdapter):
         if not waiver_id:
             raise ValueError("waiver_id is required")
 
-        safe_resource_id = _validate_opa_path_segment(resource_id, "resource_id")
-        url = _build_opa_waiver_url(self._opa_url, tenant, waiver_type)
-        resource_url = f"{url}/{quote(safe_resource_id, safe='')}"
+        resource_url = _build_opa_waiver_url(self._opa_url, tenant, waiver_type, resource_id=resource_id)
 
         # 1. Read existing entries
         # NOTE: This uses a GET-filter-PUT pattern which is not fully atomic.

@@ -67,6 +67,10 @@ async def search_waivers(
         db_filters.append({"field": "scope_resource_id", "value": filters["resource_id"]})
     if filters.get("action"):
         db_filters.append({"field": "scope_action", "value": filters["action"]})
+    if filters.get("model_id"):
+        db_filters.append({"field": "scope_model_id", "value": filters["model_id"]})
+    if filters.get("usage_type"):
+        db_filters.append({"field": "scope_usage_type", "value": filters["usage_type"]})
     if filters.get("classification"):
         db_filters.append({"field": "scope_classification", "value": filters["classification"]})
     if filters.get("region"):

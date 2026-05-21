@@ -390,6 +390,8 @@ CREATE TABLE IF NOT EXISTS waivers (
     scope_resource_type VARCHAR(100) NOT NULL,
     scope_resource_id   VARCHAR(255) NOT NULL,
     scope_action        VARCHAR(100) NOT NULL,
+    scope_model_id      VARCHAR(255),
+    scope_usage_type    VARCHAR(100),
     scope_classification VARCHAR(50),
     scope_region        VARCHAR(50),
     -- Lifecycle
@@ -449,6 +451,7 @@ execute_sql "SET search_path TO $DB_SCHEMA; CREATE INDEX IF NOT EXISTS idx_waive
 execute_sql "SET search_path TO $DB_SCHEMA; CREATE INDEX IF NOT EXISTS idx_waivers_status ON waivers(status);" "Creating index idx_waivers_status"
 execute_sql "SET search_path TO $DB_SCHEMA; CREATE INDEX IF NOT EXISTS idx_waivers_expires ON waivers(expires_at) WHERE status = 'approved';" "Creating partial index idx_waivers_expires"
 execute_sql "SET search_path TO $DB_SCHEMA; CREATE INDEX IF NOT EXISTS idx_waivers_scope_lookup ON waivers(tenant_id, scope_resource_type, scope_resource_id, scope_action, status) WHERE status = 'approved';" "Creating partial composite index idx_waivers_scope_lookup"
+execute_sql "SET search_path TO $DB_SCHEMA; CREATE INDEX IF NOT EXISTS idx_waivers_scope_model_lookup ON waivers(tenant_id, scope_resource_type, scope_resource_id, scope_model_id, scope_usage_type, status) WHERE status = 'approved';" "Creating partial composite index idx_waivers_scope_model_lookup"
 execute_sql "SET search_path TO $DB_SCHEMA; CREATE INDEX IF NOT EXISTS idx_waivers_requested_by ON waivers(requested_by);" "Creating index idx_waivers_requested_by"
 execute_sql "SET search_path TO $DB_SCHEMA; CREATE INDEX IF NOT EXISTS idx_waivers_parent ON waivers(parent_waiver_id) WHERE parent_waiver_id IS NOT NULL;" "Creating index idx_waivers_parent"
 

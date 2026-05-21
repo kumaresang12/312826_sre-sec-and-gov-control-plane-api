@@ -87,22 +87,61 @@ class WaiverScope(BaseModel):
         None,
         description="Data classification level. Optional.",
     )
+    model_id: Optional[str] = Field(
+        None,
+        min_length=1,
+        max_length=255,
+        description="Optional model identifier for model-scoped product/agent waivers.",
+    )
+    usage_type: Optional[str] = Field(
+        None,
+        min_length=1,
+        max_length=100,
+        description="Optional usage type for model-scoped waivers.",
+    )
     region: Optional[str] = Field(
         None,
         max_length=50,
         description="Region identifier. Optional.",
     )
 
-    @field_validator("resource_id", "action")
+    @field_validator("resource_id", "action", "model_id", "usage_type")
     @classmethod
-    def _no_wildcards(cls, v: str) -> str:
+    def _no_wildcards(cls, v: Optional[str]) -> Optional[str]:
         """MVP: no wildcard scopes."""
+        if v is None:
+            return None
         v = v.strip()
         if not v:
             raise ValueError("Value must not be blank")
         if "*" in v:
             raise ValueError("Wildcard scopes ('*') are not permitted in MVP")
         return v
+
+    @model_validator(mode="after")
+    def _validate_scope_shape(self) -> "WaiverScope":
+        # model_id is only supported for product/agent
+        if self.model_id and self.resource_type not in (ResourceType.product, ResourceType.agent):
+            raise ValueError(
+                "model_id is only supported when resource_type is 'product' or 'agent'"
+            )
+
+        # usage_type is only supported for model, product, agent
+        if self.usage_type and self.resource_type not in (
+            ResourceType.model,
+            ResourceType.product,
+            ResourceType.agent,
+        ):
+            raise ValueError(
+                "usage_type is only supported when resource_type is 'model', 'product', or 'agent'"
+            )
+
+        # For product/agent, usage_type requires model_id
+        if self.resource_type in (ResourceType.product, ResourceType.agent):
+            if self.usage_type and not self.model_id:
+                raise ValueError("model_id is required when usage_type is provided for product/agent waivers")
+
+        return self
 
 
 class ApprovalChainEntry(BaseModel):
@@ -356,6 +395,8 @@ class WaiverSearchFilters(BaseModel):
     resource_type: Optional[ResourceType] = None
     resource_id: Optional[str] = Field(None, max_length=255)
     action: Optional[str] = Field(None, max_length=100)
+    model_id: Optional[str] = Field(None, max_length=255)
+    usage_type: Optional[str] = Field(None, max_length=100)
     classification: Optional[Classification] = None
     region: Optional[str] = Field(None, max_length=50)
     requested_by: Optional[str] = None
@@ -432,6 +473,8 @@ class ActiveWaiverScope(BaseModel):
     resource_type: str
     resource_id: str
     action: Optional[str] = None
+    model_id: Optional[str] = None
+    usage_type: Optional[str] = None
     classification: Optional[str] = None
     region: Optional[str] = None
 

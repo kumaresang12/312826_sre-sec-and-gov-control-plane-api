@@ -37,6 +37,8 @@ def _mock_waiver_row():
         "scope_resource_type": "connector",
         "scope_resource_id": "sfdc-connector-v2",
         "scope_action": "execute",
+        "scope_model_id": None,
+        "scope_usage_type": None,
         "scope_classification": "restricted",
         "scope_region": "us-west-2",
         "justification": "Business-critical integration for Q1 reporting",
@@ -90,6 +92,40 @@ class TestGetWaiverEndpoint:
         assert body["waiver_id"] == waiver_id
         assert body["tenant_id"] == "tenant-123"
         assert body["scope"]["resource_type"] == "connector"
+
+    @pytest.mark.asyncio
+    async def test_should_return_model_scope_fields_when_present(self, mock_adapter, mock_token_payload):
+        waiver_id = "550e8400-e29b-41d4-a716-446655440000"
+        row = {
+            **_mock_waiver_row(),
+            "scope_resource_type": "product",
+            "scope_resource_id": "hub",
+            "scope_action": "chat",
+            "scope_model_id": "gpt-4o",
+            "scope_usage_type": "chat",
+        }
+        mock_adapter.find = AsyncMock(return_value=[row])
+
+        async def _override_adapter():
+            return mock_adapter
+
+        app.dependency_overrides[verify_token] = lambda: mock_token_payload
+        app.dependency_overrides[get_adapter] = _override_adapter
+        try:
+            client = TestClient(app)
+            response = client.get(
+                f"/v1/waivers/{waiver_id}",
+                headers={"x-trace-id": "test-trace-id", "x-request-id": "test-request-id"},
+            )
+        finally:
+            app.dependency_overrides.pop(verify_token, None)
+            app.dependency_overrides.pop(get_adapter, None)
+
+        assert response.status_code == 200
+        scope = response.json()["scope"]
+        assert scope["resource_type"] == "product"
+        assert scope["model_id"] == "gpt-4o"
+        assert scope["usage_type"] == "chat"
 
     @pytest.mark.asyncio
     async def test_should_return_404_when_not_found(self, mock_adapter, mock_token_payload):

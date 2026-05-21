@@ -123,6 +123,10 @@ def _row_to_response(row: dict) -> dict:
         scope["classification"] = row["scope_classification"]
     if row.get("scope_region"):
         scope["region"] = row["scope_region"]
+    if row.get("scope_model_id"):
+        scope["model_id"] = row["scope_model_id"]
+    if row.get("scope_usage_type"):
+        scope["usage_type"] = row["scope_usage_type"]
 
     def _str(v: object) -> str | None:
         return str(v) if v is not None else None
@@ -210,6 +214,10 @@ async def check_duplicate_waiver(
         filters.append({"field": "scope_classification", "value": scope["classification"]})
     if scope.get("region"):
         filters.append({"field": "scope_region", "value": scope["region"]})
+    if scope.get("model_id"):
+        filters.append({"field": "scope_model_id", "value": scope["model_id"]})
+    if scope.get("usage_type"):
+        filters.append({"field": "scope_usage_type", "value": scope["usage_type"]})
 
     try:
         existing = await db.find(table=WAIVERS_TABLE, filters=filters, limit=10)
@@ -286,6 +294,8 @@ async def create_waiver(
         "scope_action": scope["action"],
         "scope_classification": scope.get("classification"),
         "scope_region": scope.get("region"),
+        "scope_model_id": scope.get("model_id"),
+        "scope_usage_type": scope.get("usage_type"),
         "justification": justification,
         "status": "requested",
         "requested_by": user_id,
@@ -488,6 +498,10 @@ async def approve_waiver(
         scope["classification"] = row["scope_classification"]
     if row.get("scope_region"):
         scope["region"] = row["scope_region"]
+    if row.get("scope_model_id"):
+        scope["model_id"] = row["scope_model_id"]
+    if row.get("scope_usage_type"):
+        scope["usage_type"] = row["scope_usage_type"]
 
     try:
         emit_waiver_approved(
@@ -590,6 +604,10 @@ async def reject_waiver(
         scope["classification"] = row["scope_classification"]
     if row.get("scope_region"):
         scope["region"] = row["scope_region"]
+    if row.get("scope_model_id"):
+        scope["model_id"] = row["scope_model_id"]
+    if row.get("scope_usage_type"):
+        scope["usage_type"] = row["scope_usage_type"]
 
     try:
         emit_waiver_rejected(
