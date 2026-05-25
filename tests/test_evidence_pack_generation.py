@@ -344,10 +344,10 @@ class TestGenerateEndpointSuccess:
 class TestGenerateEndpointRequestValidation:
     """Ensure Pydantic schema and header constraints are enforced."""
 
-    def test_returns_422_when_body_is_absent(self, authed_client):
-        """No body → 422 Unprocessable Entity."""
+    def test_returns_400_when_body_is_absent(self, authed_client):
+        """No body → 400 Unprocessable Entity."""
         response = authed_client.post("/v1/evidence-packs:generate")
-        assert response.status_code == 422
+        assert response.status_code == 400
 
     def test_returns_202_when_body_has_no_tenant_id(self, authed_client):
         """A body without tenant_id is accepted — tenant comes from the JWT."""
@@ -366,28 +366,28 @@ class TestGenerateEndpointRequestValidation:
             response = authed_client.post("/v1/evidence-packs:generate", json=body)
         assert response.status_code == 202
 
-    def test_returns_422_when_time_window_missing(self, authed_client):
+    def test_returns_400_when_time_window_missing(self, authed_client):
         """time_window is required."""
         body = {"control_set": "SOC2"}
-        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 422
+        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 400
 
-    def test_returns_422_when_time_window_start_missing(self, authed_client):
+    def test_returns_400_when_time_window_start_missing(self, authed_client):
         """time_window.start is required."""
         body = {
             "control_set": "SOC2",
             "time_window": {"end": "2025-03-31T23:59:59Z"},
         }
-        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 422
+        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 400
 
-    def test_returns_422_when_time_window_end_missing(self, authed_client):
+    def test_returns_400_when_time_window_end_missing(self, authed_client):
         """time_window.end is required."""
         body = {
             "control_set": "SOC2",
             "time_window": {"start": "2025-01-01T00:00:00Z"},
         }
-        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 422
+        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 400
 
-    def test_returns_422_when_end_before_start(self, authed_client):
+    def test_returns_400_when_end_before_start(self, authed_client):
         """end must not precede start."""
         body = {
             "control_set": "SOC2",
@@ -396,22 +396,22 @@ class TestGenerateEndpointRequestValidation:
                 "end": "2025-01-01T00:00:00Z",
             },
         }
-        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 422
+        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 400
 
-    def test_returns_422_when_control_set_is_blank(self, authed_client):
+    def test_returns_400_when_control_set_is_blank(self, authed_client):
         """Blank control_set is rejected by the schema validator."""
         body = {**_VALID_BODY, "control_set": ""}
-        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 422
+        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 400
 
-    def test_returns_422_when_max_events_less_than_one(self, authed_client):
+    def test_returns_400_when_max_events_less_than_one(self, authed_client):
         """max_events_per_control must be >= 1."""
         body = {**_VALID_BODY, "options": {"max_events_per_control": 0}}
-        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 422
+        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 400
 
-    def test_returns_422_when_max_events_exceeds_10000(self, authed_client):
+    def test_returns_400_when_max_events_exceeds_10000(self, authed_client):
         """max_events_per_control must be <= 10000."""
         body = {**_VALID_BODY, "options": {"max_events_per_control": 10001}}
-        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 422
+        assert authed_client.post("/v1/evidence-packs:generate", json=body).status_code == 400
 
     def test_returns_202_when_max_events_is_exactly_10000(self, authed_client):
         """max_events_per_control == 10000 is the valid upper boundary."""
@@ -472,7 +472,7 @@ class TestGenerateEndpointRequestValidation:
         app.dependency_overrides.pop(verify_token, None)
         app.dependency_overrides.pop(get_adapter, None)
 
-        assert response.status_code in (400, 422)
+        assert response.status_code in (400, 400)
 
     def test_accepts_iso8601_z_suffix_in_time_window(self, authed_client):
         """'Z' suffix is accepted and treated as UTC."""
@@ -632,6 +632,8 @@ class TestEvidencePackGenerationServiceEntry:
                 result = await evidencePackGenerationService(
                     pack_id=PACK_ID,
                     tenant_id=TENANT_ID,
+                    x_trace_id="",
+                    x_request_id="",
                     control_set="SOC2",
                     time_start=_TIME_START,
                     time_end=_TIME_END,
@@ -655,6 +657,8 @@ class TestEvidencePackGenerationServiceEntry:
                 result = await evidencePackGenerationService(
                     pack_id=PACK_ID,
                     tenant_id=TENANT_ID,
+                    x_trace_id="",
+                    x_request_id="",
                     control_set="SOC2",
                     time_start=_TIME_START,
                     time_end=_TIME_END,
@@ -678,6 +682,8 @@ class TestEvidencePackGenerationServiceEntry:
                 result = await evidencePackGenerationService(
                     pack_id=PACK_ID,
                     tenant_id=TENANT_ID,
+                    x_trace_id="",
+                    x_request_id="",
                     control_set="SOC2",
                     time_start=_TIME_START,
                     time_end=_TIME_END,
@@ -701,6 +707,8 @@ class TestEvidencePackGenerationServiceEntry:
                 result = await evidencePackGenerationService(
                     pack_id=PACK_ID,
                     tenant_id=TENANT_ID,
+                    x_trace_id="",
+                    x_request_id="",
                     control_set="SOC2",
                     time_start=_TIME_START,
                     time_end=_TIME_END,
@@ -722,6 +730,8 @@ class TestEvidencePackGenerationServiceEntry:
             await evidencePackGenerationService(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -741,6 +751,8 @@ class TestEvidencePackGenerationServiceEntry:
             await evidencePackGenerationService(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -762,6 +774,8 @@ class TestEvidencePackGenerationServiceEntry:
                 await evidencePackGenerationService(
                     pack_id=PACK_ID,
                     tenant_id=TENANT_ID,
+                    x_trace_id="",
+                    x_request_id="",
                     control_set="SOC2",
                     time_start=_TIME_START,
                     time_end=_TIME_END,
@@ -785,6 +799,8 @@ class TestEvidencePackGenerationServiceEntry:
                 await evidencePackGenerationService(
                     pack_id=PACK_ID,
                     tenant_id=TENANT_ID,
+                    x_trace_id="",
+                    x_request_id="",
                     control_set="SOC2",
                     time_start=_TIME_START,
                     time_end=_TIME_END,
@@ -808,6 +824,8 @@ class TestEvidencePackGenerationServiceEntry:
                 await evidencePackGenerationService(
                     pack_id=PACK_ID,
                     tenant_id=TENANT_ID,
+                    x_trace_id="",
+                    x_request_id="",
                     control_set="SOC2",
                     time_start=_TIME_START,
                     time_end=_TIME_END,
@@ -832,6 +850,8 @@ class TestEvidencePackGenerationServiceEntry:
                 await evidencePackGenerationService(
                     pack_id=PACK_ID,
                     tenant_id=TENANT_ID,
+                    x_trace_id="",
+                    x_request_id="",
                     control_set="SOC2",
                     time_start=_TIME_START,
                     time_end=_TIME_END,
@@ -867,6 +887,8 @@ class TestRunGenerationBackgroundTask:
             await _run_generation(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -895,6 +917,8 @@ class TestRunGenerationBackgroundTask:
             await _run_generation(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -918,6 +942,8 @@ class TestRunGenerationBackgroundTask:
             await _run_generation(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1447,6 +1473,8 @@ class TestRunGenerationInnerException:
             await _run_generation(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1558,6 +1586,8 @@ class TestGeneratePackContent:
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1574,10 +1604,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1599,10 +1632,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1631,10 +1667,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1661,6 +1700,8 @@ class TestGeneratePackContent:
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1692,6 +1733,8 @@ class TestGeneratePackContent:
         await _generate_pack_content(
             pack_id=PACK_ID,
             tenant_id=TENANT_ID,
+            x_trace_id="",
+            x_request_id="",
             control_set="SOC2",
             time_start=_TIME_START,
             time_end=_TIME_END,
@@ -1708,10 +1751,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1730,10 +1776,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1759,10 +1808,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1792,10 +1844,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1835,10 +1890,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1888,10 +1946,13 @@ class TestGeneratePackContent:
         ), patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1931,10 +1992,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -1967,10 +2031,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -2002,10 +2069,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -2038,11 +2108,14 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             # Must not raise
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -2070,10 +2143,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -2102,10 +2178,13 @@ class TestGeneratePackContent:
         with patch(
             "service.evidencePackGenerationService.evidencePackValidationService",
             new_callable=AsyncMock,
+            return_value={},
         ):
             await _generate_pack_content(
                 pack_id=PACK_ID,
                 tenant_id=TENANT_ID,
+                x_trace_id="",
+                x_request_id="",
                 control_set="SOC2",
                 time_start=_TIME_START,
                 time_end=_TIME_END,
@@ -2120,3 +2199,142 @@ class TestGeneratePackContent:
             if len(c.args) > 1 and c.args[1] == "policy_version.json"
         ]
         assert policy_version_uploads == []
+
+
+# ===========================================================================
+# Audit emit coverage for generation lifecycle events
+# ===========================================================================
+
+
+class TestGenerationAuditEmits:
+    """Verify emit_generating / emit_generated are called correctly."""
+
+    @pytest.mark.asyncio
+    async def test_emit_generating_called_on_entry(self, mock_adapter, mock_storage):
+        """evidencePackGenerationService emits 'generating' with correct args."""
+        with patch(
+            "service.evidencePackGenerationService.emit_generating"
+        ) as mock_emit, \
+             patch(
+            "service.evidencePackGenerationService.asyncio.create_task"
+        ):
+            await evidencePackGenerationService(
+                pack_id=PACK_ID,
+                tenant_id=TENANT_ID,
+                control_set="SOC2",
+                time_start=_TIME_START,
+                time_end=_TIME_END,
+                generated_by=USER_SUB,
+                requested_at=datetime.now(timezone.utc),
+                db=mock_adapter,
+                storage=mock_storage,
+                actor_context=MOCK_TOKEN_PAYLOAD,
+                trace_id="trace-gen-001",
+                request_id="req-gen-001",
+                audit_parameters={"control_set": "SOC2"},
+            )
+
+        mock_emit.assert_called_once_with(
+            pack_id=PACK_ID,
+            parameters={"control_set": "SOC2"},
+            token_payload=MOCK_TOKEN_PAYLOAD,
+            tenant_id=TENANT_ID,
+            trace_id="trace-gen-001",
+            request_id="req-gen-001",
+        )
+
+    @pytest.mark.asyncio
+    async def test_emit_generating_failure_does_not_break_response(self, mock_adapter, mock_storage):
+        """If emit_generating raises, the service still returns successfully."""
+        with patch(
+            "service.evidencePackGenerationService.emit_generating",
+            side_effect=RuntimeError("kafka down"),
+        ), \
+             patch(
+            "service.evidencePackGenerationService.asyncio.create_task"
+        ):
+            result = await evidencePackGenerationService(
+                pack_id=PACK_ID,
+                tenant_id=TENANT_ID,
+                control_set="SOC2",
+                time_start=_TIME_START,
+                time_end=_TIME_END,
+                generated_by=USER_SUB,
+                requested_at=datetime.now(timezone.utc),
+                db=mock_adapter,
+                storage=mock_storage,
+            )
+
+        assert result["pack_id"] == PACK_ID
+        assert result["status"] == "in_progress"
+
+    @pytest.mark.asyncio
+    async def test_emit_generated_called_on_success(self, mock_storage):
+        """_generate_pack_content emits 'generated' after completing successfully."""
+        mock_db = _make_db_for_full_generation()
+
+        with patch(
+            "service.evidencePackGenerationService.evidencePackValidationService",
+            new_callable=AsyncMock,
+            return_value={},
+        ), \
+             patch(
+            "service.evidencePackGenerationService.emit_generated"
+        ) as mock_emit:
+            await _generate_pack_content(
+                pack_id=PACK_ID,
+                tenant_id=TENANT_ID,
+                control_set="SOC2",
+                time_start=_TIME_START,
+                time_end=_TIME_END,
+                db=mock_db,
+                storage=mock_storage,
+                generation_start=0.0,
+                actor_context=MOCK_TOKEN_PAYLOAD,
+                trace_id="trace-001",
+                request_id="req-001",
+            )
+
+        mock_emit.assert_called_once_with(
+            pack_id=PACK_ID,
+            token_payload=MOCK_TOKEN_PAYLOAD,
+            tenant_id=TENANT_ID,
+            trace_id="trace-001",
+            request_id="req-001",
+        )
+
+    @pytest.mark.asyncio
+    async def test_emit_generated_failure_does_not_break_generation(self, mock_storage):
+        """If emit_generated raises, generation still completes successfully."""
+        mock_db = _make_db_for_full_generation()
+
+        with patch(
+            "service.evidencePackGenerationService.evidencePackValidationService",
+            new_callable=AsyncMock,
+            return_value={},
+        ), \
+             patch(
+            "service.evidencePackGenerationService.emit_generated",
+            side_effect=RuntimeError("kafka down"),
+        ):
+            # Should not raise
+            await _generate_pack_content(
+                pack_id=PACK_ID,
+                tenant_id=TENANT_ID,
+                control_set="SOC2",
+                time_start=_TIME_START,
+                time_end=_TIME_END,
+                db=mock_db,
+                storage=mock_storage,
+                generation_start=0.0,
+            )
+
+        # Verify generation still completed (status updated to "generated")
+        generated_update = next(
+            (
+                c for c in mock_db.update.call_args_list
+                if c.kwargs.get("updates", {}).get("status") == "generated"
+            ),
+            None,
+        )
+        assert generated_update is not None

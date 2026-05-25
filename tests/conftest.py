@@ -12,7 +12,7 @@ from typing import Dict, Any
 @pytest.fixture(scope='session', autouse=True)
 def mock_external_dependencies():
     """Mock external dependencies at session level before any imports."""
-    with patch('app.config.get_config') as mock_config, \
+    with patch('config.config.get_config') as mock_config, \
          patch('requests.get') as mock_get:
         
         # Mock get_config to return full test configuration
@@ -79,6 +79,13 @@ def reset_env_vars():
     os.environ.update(original_env)
 
 
+@pytest.fixture(autouse=True)
+def mock_audit_publish():
+    """Prevent actual Kafka publishing via audit middleware during tests."""
+    with patch('middleware.auditLogging._publish_audit_event'):
+        yield
+
+
 @pytest.fixture
 def sample_jwt_payload() -> Dict[str, Any]:
     """Sample JWT payload for testing with client-specific roles."""
@@ -137,6 +144,7 @@ def sample_opa_response() -> Dict[str, Any]:
     return {
         "decision": "allow",
         "reasons": [],
+        "waivers_applied": [],
         "tenant_id": "tenant_a",
         "policy_version": "v1.0.0",
         "timestamp": 1738604399000000000

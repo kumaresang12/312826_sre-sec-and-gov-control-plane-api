@@ -43,9 +43,12 @@ script:pre-request {
 }
 
 tests {
-  const result = res.getBody().result;
-  
-  expect(result.decision).to.equal("deny");
+  test("should return HTTP 403 deny", function() {
+    expect(res.getStatus()).to.equal(403);
+    const result = res.getBody().result;
+    expect(result.decision).to.equal("deny");
+    expect(result.reasons).to.be.an("array").that.is.not.empty;
+  });
 }
 
 settings {

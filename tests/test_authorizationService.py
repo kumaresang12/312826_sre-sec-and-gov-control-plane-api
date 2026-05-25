@@ -2,8 +2,10 @@
 Tests for service.authorizationService module.
 """
 import pytest
-from unittest.mock import patch, MagicMock
+import asyncio
+from unittest.mock import patch, MagicMock, AsyncMock, call
 import time
+import uuid
 
 
 class TestAuthorizationService:
@@ -169,7 +171,7 @@ class TestAuthorizationService:
     
     def test_evaluate_authorization_service_deny(self, sample_jwt_payload, sample_authorization_request):
         """Test authorization denial."""
-        with patch('data.opaAdapter.evaluate_policy') as mock_eval:
+        with patch('service.authorizationService.evaluate_policy') as mock_eval:
             mock_eval.return_value = {
                 "decision": "deny",
                 "reasons": [{"code": "ACCESS_DENIED", "message": "Access denied"}],
@@ -199,7 +201,7 @@ class TestAuthorizationService:
     
     def test_evaluate_authorization_service_opa_failure(self, sample_jwt_payload, sample_authorization_request):
         """Test authorization when OPA evaluation fails."""
-        with patch('data.opaAdapter.evaluate_policy') as mock_eval:
+        with patch('service.authorizationService.evaluate_policy') as mock_eval:
             mock_eval.return_value = None
             
             from service.authorizationService import evaluate_authorization_service
@@ -210,7 +212,7 @@ class TestAuthorizationService:
     
     def test_evaluate_authorization_service_exception(self, sample_jwt_payload, sample_authorization_request):
         """Test authorization with exception during evaluation."""
-        with patch('data.opaAdapter.evaluate_policy') as mock_eval:
+        with patch('service.authorizationService.evaluate_policy') as mock_eval:
             mock_eval.side_effect = Exception("OPA connection error")
             
             from service.authorizationService import evaluate_authorization_service
@@ -341,7 +343,7 @@ class TestAuthorizationService:
     
     def test_evaluate_authorization_service_with_deny_and_no_reasons(self, sample_jwt_payload, sample_authorization_request):
         """Test authorization denial without reasons in OPA response."""
-        with patch('data.opaAdapter.evaluate_policy') as mock_eval:
+        with patch('service.authorizationService.evaluate_policy') as mock_eval:
             mock_eval.return_value = {
                 "decision": "deny",
                 # No reasons field at all
@@ -358,7 +360,7 @@ class TestAuthorizationService:
     
     def test_evaluate_authorization_service_with_empty_reasons(self, sample_jwt_payload, sample_authorization_request):
         """Test authorization denial with empty reasons list."""
-        with patch('data.opaAdapter.evaluate_policy') as mock_eval:
+        with patch('service.authorizationService.evaluate_policy') as mock_eval:
             mock_eval.return_value = {
                 "decision": "deny",
                 "reasons": [],  # Empty list
@@ -464,3 +466,641 @@ class TestAuthorizationService:
         # aud should not be in result if it was None/missing
         if 'aud' in result['jwt']:
             assert result['jwt']['aud'] is not None
+
+    def test_build_opa_input_with_agent_context(self):
+        """Test building OPA input with agent context data."""
+        from service.authorizationService import map_jwt_claims, build_opa_input
+
+        jwt_payload = {
+            "azp": "canvas-web-core",
+            "aud": "canvas-backend-core",
+            "iss": "https://test.com/realms/tenant_a",
+            "region": "us-east-1",
+            "preferred_username": "admin_role_user",
+            "resource_access": {
+                "canvas-web-core": {"roles": ["admin"]}
+            }
+        }
+
+        request_data = {
+            "data": {
+                "region": "us-east-1",
+                "agent": {
+                    "agent_id": "canvas-design-assistant",
+                    "tools": ["tool-image-gen", "tool-color-palette"],
+                    "connectors": ["connector-asset-store"]
+                }
+            }
+        }
+
+        headers = {"x-trace-id": "trace-123", "x-request-id": "req-456"}
+
+        mapped = map_jwt_claims(jwt_payload)
+        result = build_opa_input(mapped, request_data, headers)
+
+        assert 'agent' in result
+        assert result['agent']['agent_id'] == 'canvas-design-assistant'
+        assert result['agent']['tools'] == ['tool-image-gen', 'tool-color-palette']
+        assert result['agent']['connectors'] == ['connector-asset-store']
+        assert result['region'] == 'us-east-1'
+
+    def test_build_opa_input_with_connector_context(self):
+        """Test building OPA input with connector context data."""
+        from service.authorizationService import map_jwt_claims, build_opa_input
+
+        jwt_payload = {
+            "azp": "canvas-web-core",
+            "iss": "https://test.com/realms/tenant_a",
+            "preferred_username": "admin_role_user",
+            "resource_access": {
+                "canvas-web-core": {"roles": ["admin"]}
+            }
+        }
+
+        request_data = {
+            "data": {
+                "region": "us-east-1",
+                "connector": {
+                    "connector_id": "connector-asset-store",
+                    "action": "read"
+                },
+                "classification_context": {
+                    "data_class": "confidential"
+                }
+            }
+        }
+
+        headers = {"x-trace-id": "trace-123", "x-request-id": "req-456"}
+
+        mapped = map_jwt_claims(jwt_payload)
+        result = build_opa_input(mapped, request_data, headers)
+
+        assert 'connector' in result
+        assert result['connector']['connector_id'] == 'connector-asset-store'
+        assert result['connector']['action'] == 'read'
+        assert result['classification_context']['data_class'] == 'confidential'
+
+    def test_build_opa_input_with_tool_context(self):
+        """Test building OPA input with tool context data."""
+        from service.authorizationService import map_jwt_claims, build_opa_input
+
+        jwt_payload = {
+            "azp": "canvas-web-core",
+            "iss": "https://test.com/realms/tenant_a",
+            "preferred_username": "admin_role_user",
+            "resource_access": {
+                "canvas-web-core": {"roles": ["admin"]}
+            }
+        }
+
+        request_data = {
+            "data": {
+                "region": "us-east-1",
+                "tool": {
+                    "tool_id": "tool-image-gen",
+                    "action": "execute"
+                },
+                "classification_context": {
+                    "data_class": "public"
+                }
+            }
+        }
+
+        headers = {"x-trace-id": "trace-123", "x-request-id": "req-456"}
+
+        mapped = map_jwt_claims(jwt_payload)
+        result = build_opa_input(mapped, request_data, headers)
+
+        assert 'tool' in result
+        assert result['tool']['tool_id'] == 'tool-image-gen'
+        assert result['tool']['action'] == 'execute'
+
+    def test_build_opa_input_fallback_with_agent(self):
+        """Test fallback OPA input building includes agent context."""
+        from service.authorizationService import build_opa_input
+
+        mapped_claims = {
+            "tenant_id": "tenant_a",
+            "roles": ["admin"],
+            "azp": "canvas-web-core",
+            "sub": "user-123"
+        }
+
+        request_data = {
+            "data": {
+                "agent": {
+                    "agent_id": "canvas-design-assistant",
+                    "source_agent_id": "orchestrator",
+                    "tools": ["tool-a"],
+                    "connectors": ["conn-a"]
+                }
+            }
+        }
+
+        with patch('service.authorizationService.load_jwt_mapper', return_value=None):
+            result = build_opa_input(mapped_claims, request_data, {})
+
+        assert 'agent' in result
+        assert result['agent']['agent_id'] == 'canvas-design-assistant'
+        assert result['agent']['source_agent_id'] == 'orchestrator'
+        assert result['agent']['tools'] == ['tool-a']
+        assert result['agent']['connectors'] == ['conn-a']
+
+    def test_build_opa_input_fallback_with_connector(self):
+        """Test fallback OPA input building includes connector context."""
+        from service.authorizationService import build_opa_input
+
+        mapped_claims = {
+            "tenant_id": "tenant_a",
+            "roles": ["admin"],
+            "azp": "canvas-web-core",
+            "sub": "user-123"
+        }
+
+        request_data = {
+            "data": {
+                "connector": {
+                    "connector_id": "connector-asset-store",
+                    "action": "write"
+                }
+            }
+        }
+
+        with patch('service.authorizationService.load_jwt_mapper', return_value=None):
+            result = build_opa_input(mapped_claims, request_data, {})
+
+        assert 'connector' in result
+        assert result['connector']['connector_id'] == 'connector-asset-store'
+        assert result['connector']['action'] == 'write'
+
+    def test_build_opa_input_fallback_with_tool(self):
+        """Test fallback OPA input building includes tool context."""
+        from service.authorizationService import build_opa_input
+
+        mapped_claims = {
+            "tenant_id": "tenant_a",
+            "roles": ["admin"],
+            "azp": "canvas-web-core",
+            "sub": "user-123"
+        }
+
+        request_data = {
+            "data": {
+                "tool": {
+                    "tool_id": "tool-image-gen",
+                    "action": "execute"
+                }
+            }
+        }
+
+        with patch('service.authorizationService.load_jwt_mapper', return_value=None):
+            result = build_opa_input(mapped_claims, request_data, {})
+
+        assert 'tool' in result
+        assert result['tool']['tool_id'] == 'tool-image-gen'
+        assert result['tool']['action'] == 'execute'
+
+    def test_build_opa_input_fallback_with_classification_context(self):
+        """Test fallback OPA input building includes classification_context."""
+        from service.authorizationService import build_opa_input
+
+        mapped_claims = {
+            "tenant_id": "tenant_a",
+            "roles": ["admin"],
+            "azp": "marketplace-web-core",
+            "sub": "user-123"
+        }
+
+        request_data = {
+            "data": {
+                "api": {
+                    "uri": "/api/v1/marketplace/products/create",
+                    "verb": "POST"
+                },
+                "classification_context": {
+                    "data_class": "restricted"
+                }
+            }
+        }
+
+        with patch('service.authorizationService.load_jwt_mapper', return_value=None):
+            result = build_opa_input(mapped_claims, request_data, {})
+
+        assert 'classification_context' in result
+        assert result['classification_context']['data_class'] == 'restricted'
+
+    def test_build_opa_input_fallback_with_resource(self):
+        """Test fallback OPA input building includes resource context."""
+        from service.authorizationService import build_opa_input
+
+        mapped_claims = {
+            "tenant_id": "tenant_a",
+            "roles": ["admin"],
+            "azp": "marketplace-web-core",
+            "sub": "user-123"
+        }
+
+        request_data = {
+            "data": {
+                "api": {
+                    "uri": "/api/v1/marketplace/products/create",
+                    "verb": "POST"
+                },
+                "classification_context": {
+                    "data_class": "confidential"
+                },
+                "resource": {
+                    "target_region": "us-east-1"
+                }
+            }
+        }
+
+        with patch('service.authorizationService.load_jwt_mapper', return_value=None):
+            result = build_opa_input(mapped_claims, request_data, {})
+
+        assert 'resource' in result
+        assert result['resource']['target_region'] == 'us-east-1'
+        assert 'classification_context' in result
+        assert result['classification_context']['data_class'] == 'confidential'
+
+    def test_build_opa_input_with_model_context(self):
+        """Test building OPA input with model context data."""
+        from service.authorizationService import map_jwt_claims, build_opa_input
+
+        jwt_payload = {
+            "azp": "canvas-web-core",
+            "iss": "https://test.com/realms/tenant_a",
+            "preferred_username": "admin_role_user",
+            "resource_access": {
+                "canvas-web-core": {"roles": ["admin"]}
+            }
+        }
+
+        request_data = {
+            "data": {
+                "region": "us-east-1",
+                "model": {
+                    "model_id": "gpt-4o",
+                    "usage_type": "chat"
+                },
+                "classification_context": {
+                    "data_class": "confidential"
+                }
+            }
+        }
+
+        headers = {"x-trace-id": "trace-123", "x-request-id": "req-456"}
+
+        mapped = map_jwt_claims(jwt_payload)
+        result = build_opa_input(mapped, request_data, headers)
+
+        assert 'model' in result
+        assert result['model']['model_id'] == 'gpt-4o'
+        assert result['model']['usage_type'] == 'chat'
+
+    def test_build_opa_input_fallback_with_model(self):
+        """Test fallback OPA input building includes model context."""
+        from service.authorizationService import build_opa_input
+
+        mapped_claims = {
+            "tenant_id": "tenant_a",
+            "roles": ["admin"],
+            "azp": "canvas-web-core",
+            "sub": "user-123"
+        }
+
+        request_data = {
+            "data": {
+                "model": {
+                    "model_id": "gpt-5-1",
+                    "usage_type": "summarization"
+                }
+            }
+        }
+
+        with patch('service.authorizationService.load_jwt_mapper', return_value=None):
+            result = build_opa_input(mapped_claims, request_data, {})
+
+        assert 'model' in result
+        assert result['model']['model_id'] == 'gpt-5-1'
+        assert result['model']['usage_type'] == 'summarization'
+
+    def test_build_opa_input_model_without_usage_type(self):
+        """Test model context without optional usage_type field."""
+        from service.authorizationService import build_opa_input
+
+        mapped_claims = {
+            "tenant_id": "tenant_a",
+            "roles": ["admin"],
+            "azp": "canvas-web-core",
+            "sub": "user-123"
+        }
+
+        request_data = {
+            "data": {
+                "model": {
+                    "model_id": "gpt-4o"
+                }
+            }
+        }
+
+        with patch('service.authorizationService.load_jwt_mapper', return_value=None):
+            result = build_opa_input(mapped_claims, request_data, {})
+
+        assert 'model' in result
+        assert result['model']['model_id'] == 'gpt-4o'
+
+
+class TestBuildAuditEvent:
+    """Test suite for _build_audit_event helper."""
+
+    def test_build_audit_event_all_fields(self, sample_jwt_payload, sample_authorization_request, trace_headers):
+        """Audit event should contain all schema-aligned fields."""
+        from service.authorizationService import map_jwt_claims, _build_audit_event
+
+        mapped = map_jwt_claims(sample_jwt_payload)
+        response = {
+            "decision": "allow",
+            "reasons": [],
+            "tenant_id": "riai-poc",
+            "policy_version": "v1.0.0",
+            "timestamp": int(time.time_ns()),
+        }
+
+        event = _build_audit_event(mapped, sample_authorization_request, response, trace_headers, evaluation_time_ms=12)
+
+        # Envelope
+        assert uuid.UUID(event["event_id"])
+        assert event["event_type"] == "policy.decision.made.allow"
+        assert event["event_version"] == "1.0"
+        assert event["tenant_id"] == "riai-poc"
+        assert event["timestamp"] is not None
+        # Tracing
+        assert event["trace_id"] == trace_headers["x-trace-id"]
+        assert event["request_id"] == trace_headers["x-request-id"]
+        # Actor
+        assert event["actor_id"] == "test.user@example.com"
+        assert event["actor_roles"] == ["admin", "user"]
+        # Resource
+        assert event["resource_type"] == "api"
+        assert event["resource_id"] == "/api/assets/123"
+        assert event["action"] == "GET"
+        # Provenance
+        assert event["service"] == "decision-service"
+        assert event["region"] is not None
+        # Integrity (MVP)
+        assert event["previous_event_hash"] is None
+        assert event["signature"] is None
+        # Decision context (top-level)
+        assert uuid.UUID(event["decision_id"])
+        assert event["decision"] == "allow"
+        assert event["policy_version"] == "v1.0.0"
+        assert event["evaluation_time_ms"] == 12
+        assert event["client_azp"] == "decision-api"
+        assert event["api_uri"] == "/api/assets/123"
+        assert event["api_verb"] == "GET"
+        assert event["waivers_applied"] == []
+        assert event["denial_reasons"] == []
+        # Payload (request/response only)
+        payload = event["payload"]
+        assert payload["request_payload"] == sample_authorization_request
+        assert payload["response_payload"] == response
+
+    def test_build_audit_event_deny_with_reasons(self, sample_jwt_payload, sample_authorization_request):
+        """Audit event should capture denial_reasons in payload."""
+        from service.authorizationService import map_jwt_claims, _build_audit_event
+
+        mapped = map_jwt_claims(sample_jwt_payload)
+        reasons = [{"code": "API_ACCESS_DENIED", "message": "denied", "source": "api_access"}]
+        response = {
+            "decision": "deny",
+            "reasons": reasons,
+            "tenant_id": "riai-poc",
+            "policy_version": "v1.0.0",
+            "timestamp": int(time.time_ns()),
+        }
+
+        event = _build_audit_event(mapped, sample_authorization_request, response)
+
+        assert event["event_type"] == "policy.decision.made.denied"
+        assert event["decision"] == "deny"
+        assert event["denial_reasons"] == reasons
+
+    def test_build_audit_event_allow_waived(self, sample_jwt_payload, sample_authorization_request):
+        """Audit event should have event_type .allow.waived when waivers are present."""
+        from service.authorizationService import map_jwt_claims, _build_audit_event
+
+        mapped = map_jwt_claims(sample_jwt_payload)
+        response = {
+            "decision": "allow",
+            "reasons": [],
+            "policy_version": "v1.0.0",
+        }
+        opa_result = {
+            "decision": "allow",
+            "waivers_applied": [{"waiver_id": "w1", "reason": "emergency"}],
+        }
+
+        event = _build_audit_event(mapped, sample_authorization_request, response, opa_result=opa_result)
+
+        assert event["event_type"] == "policy.decision.made.allow.waived"
+        assert event["waivers_applied"] == opa_result["waivers_applied"]
+
+    def test_build_audit_event_graphql_request(self, sample_jwt_payload):
+        """Audit event should populate graphql fields and set resource_type to graphql."""
+        from service.authorizationService import map_jwt_claims, _build_audit_event
+
+        mapped = map_jwt_claims(sample_jwt_payload)
+        request_data = {
+            "data": {
+                "graphql": {
+                    "type": "mutation",
+                    "operation": "createProduct"
+                }
+            }
+        }
+        response = {"decision": "allow", "reasons": [], "policy_version": "v1.0.0"}
+
+        event = _build_audit_event(mapped, request_data, response)
+
+        assert event["resource_type"] == "graphql"
+        assert event["resource_id"] == "createProduct"
+        assert event["action"] == "mutation"
+        assert event["graphql_type"] == "mutation"
+        assert event["graphql_operation"] == "createProduct"
+        assert event["api_uri"] is None
+        assert event["api_verb"] is None
+
+    def test_build_audit_event_no_headers(self, sample_jwt_payload, sample_authorization_request):
+        """Audit event should handle missing headers gracefully."""
+        from service.authorizationService import map_jwt_claims, _build_audit_event
+
+        mapped = map_jwt_claims(sample_jwt_payload)
+        response = {"decision": "allow", "reasons": [], "policy_version": "v1.0.0"}
+
+        event = _build_audit_event(mapped, sample_authorization_request, response, headers=None)
+
+        assert event["trace_id"] is None
+        assert event["request_id"] is None
+
+    def test_build_audit_event_classification_and_region(self, sample_jwt_payload):
+        """Audit event should capture data_class, target_region in payload and region in envelope."""
+        from service.authorizationService import map_jwt_claims, _build_audit_event
+
+        mapped = map_jwt_claims(sample_jwt_payload)
+        request_data = {
+            "data": {
+                "region": "eu-west-1",
+                "api": {"uri": "/api/v1/data/export", "verb": "GET"},
+                "classification_context": {"data_class": "restricted"},
+                "resource": {"target_region": "us-west-6"},
+            }
+        }
+        response = {"decision": "deny", "reasons": [], "policy_version": "v1.0.0"}
+
+        event = _build_audit_event(mapped, request_data, response)
+
+        assert event["data_class"] == "restricted"
+        assert event["target_region"] == "us-west-6"
+        assert event["region"] == "eu-west-1"  # request body region takes precedence
+
+    def test_build_audit_event_region_falls_back_to_jwt(self, sample_jwt_payload):
+        """region should fall back to JWT region when request body has no region."""
+        from service.authorizationService import map_jwt_claims, _build_audit_event
+
+        mapped = map_jwt_claims(sample_jwt_payload)
+        request_data = {"data": {"api": {"uri": "/api/test", "verb": "GET"}}}
+        response = {"decision": "allow", "reasons": [], "policy_version": "v1.0.0"}
+
+        event = _build_audit_event(mapped, request_data, response)
+
+        assert event["region"] == "us-east-1"  # from JWT
+
+    def test_build_audit_event_empty_claims(self):
+        """Audit event with empty mapped claims should use defaults."""
+        from service.authorizationService import _build_audit_event
+
+        event = _build_audit_event(
+            mapped_claims={},
+            request_data={"data": {}},
+            response_payload={"decision": "deny", "reasons": [{"code": "INTERNAL_SERVER_ERROR"}]},
+        )
+
+        assert event["tenant_id"] == "unknown"
+        assert event["actor_id"] is None
+        assert event["actor_roles"] == []
+        assert event["client_azp"] is None
+        assert event["event_type"] == "policy.decision.made.denied"
+        assert event["resource_type"] == "unknown"
+        assert event["service"] == "decision-service"
+
+
+class TestEvaluateAuthorizationServiceAudit:
+    """Test that evaluate_authorization_service populates audit_sink on every path."""
+
+    def test_audit_set_on_success(self, sample_jwt_payload, sample_authorization_request):
+        """A successful allow decision should set audit_event on audit_sink."""
+        with patch('service.authorizationService.evaluate_policy') as mock_eval:
+            mock_eval.return_value = {
+                "decision": "allow",
+                "reasons": [],
+                "policy_version": "v1.0.0",
+                "timestamp": int(time.time_ns()),
+            }
+
+            audit_sink = MagicMock()
+            from service.authorizationService import evaluate_authorization_service
+            result = evaluate_authorization_service(sample_jwt_payload, sample_authorization_request, audit_sink=audit_sink)
+
+            assert result["decision"] == "allow"
+            assert hasattr(audit_sink, 'audit_event')
+            audit_event = audit_sink.audit_event
+            assert audit_event["decision"] == "allow"
+            assert audit_event["evaluation_time_ms"] >= 0
+
+    def test_audit_set_on_deny(self, sample_jwt_payload, sample_authorization_request):
+        """A deny decision should set audit_event with denial_reasons."""
+        deny_reasons = [{"code": "API_ACCESS_DENIED", "message": "denied", "source": "api_access"}]
+        with patch('service.authorizationService.evaluate_policy') as mock_eval:
+            mock_eval.return_value = {
+                "decision": "deny",
+                "reasons": deny_reasons,
+                "policy_version": "v1.0.0",
+                "timestamp": int(time.time_ns()),
+            }
+
+            audit_sink = MagicMock()
+            from service.authorizationService import evaluate_authorization_service
+            result = evaluate_authorization_service(sample_jwt_payload, sample_authorization_request, audit_sink=audit_sink)
+
+            assert result["decision"] == "deny"
+            audit_event = audit_sink.audit_event
+            assert audit_event["decision"] == "deny"
+            assert audit_event["denial_reasons"] == deny_reasons
+
+    def test_audit_set_on_missing_claims(self, sample_authorization_request):
+        """Missing required claims should still set audit_event."""
+        jwt_payload = {"sub": "user123", "iss": "https://test.com/realms/test"}
+
+        audit_sink = MagicMock()
+        from service.authorizationService import evaluate_authorization_service
+        result = evaluate_authorization_service(jwt_payload, sample_authorization_request, audit_sink=audit_sink)
+
+        assert result["decision"] == "deny"
+        audit_event = audit_sink.audit_event
+        assert audit_event["evaluation_time_ms"] == 0
+
+    def test_audit_set_on_opa_failure(self, sample_jwt_payload, sample_authorization_request):
+        """OPA returning None should still set audit_event."""
+        with patch('service.authorizationService.evaluate_policy', return_value=None):
+            audit_sink = MagicMock()
+            from service.authorizationService import evaluate_authorization_service
+            result = evaluate_authorization_service(sample_jwt_payload, sample_authorization_request, audit_sink=audit_sink)
+
+            assert result["decision"] == "deny"
+            audit_event = audit_sink.audit_event
+            assert audit_event["evaluation_time_ms"] >= 0
+
+    def test_audit_set_on_exception(self, sample_jwt_payload, sample_authorization_request):
+        """An unexpected exception should still set audit_event."""
+        with patch('service.authorizationService.evaluate_policy', side_effect=Exception("boom")):
+            audit_sink = MagicMock()
+            from service.authorizationService import evaluate_authorization_service
+            result = evaluate_authorization_service(sample_jwt_payload, sample_authorization_request, audit_sink=audit_sink)
+
+            assert result["decision"] == "deny"
+            audit_event = audit_sink.audit_event
+            assert audit_event["evaluation_time_ms"] == 0
+
+    def test_no_audit_sink_does_not_fail(self, sample_jwt_payload, sample_authorization_request):
+        """Calling without audit_sink (default None) should not raise."""
+        with patch('service.authorizationService.evaluate_policy') as mock_eval:
+            mock_eval.return_value = {
+                "decision": "allow",
+                "reasons": [],
+                "policy_version": "v1.0.0",
+                "timestamp": int(time.time_ns()),
+            }
+
+            from service.authorizationService import evaluate_authorization_service
+            result = evaluate_authorization_service(sample_jwt_payload, sample_authorization_request)
+
+            assert result["decision"] == "allow"
+
+    def test_audit_event_has_trace_headers(self, sample_jwt_payload, sample_authorization_request, trace_headers):
+        """Audit event should include trace_id and request_id from headers."""
+        with patch('service.authorizationService.evaluate_policy') as mock_eval:
+            mock_eval.return_value = {
+                "decision": "allow",
+                "reasons": [],
+                "policy_version": "v1.0.0",
+                "timestamp": int(time.time_ns()),
+            }
+
+            audit_sink = MagicMock()
+            from service.authorizationService import evaluate_authorization_service
+            evaluate_authorization_service(sample_jwt_payload, sample_authorization_request, trace_headers, audit_sink=audit_sink)
+
+            audit_event = audit_sink.audit_event
+            assert audit_event["trace_id"] == trace_headers["x-trace-id"]
+            assert audit_event["request_id"] == trace_headers["x-request-id"]

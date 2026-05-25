@@ -80,13 +80,13 @@ class TestValidateEndpointValidation:
         assert response.status_code == 400
         assert response.json()["error"] == "BAD_REQUEST"
 
-    def test_invalid_body_returns_422(self, client):
+    def test_invalid_body_returns_400(self, client):
         response = client.post(
             _url(),
             json={"unexpected": True},
             headers=DEFAULT_HEADERS,
         )
-        assert response.status_code == 422
+        assert response.status_code == 400
 
 
 class TestValidateEndpointErrors:
@@ -301,3 +301,136 @@ class TestEvidencePackValidateService:
         second_call = db.update.await_args_list[1].kwargs
         assert first_call["updates"] == {"status": "validating"}
         assert second_call["updates"] == {"status": "validated"}
+
+
+# ===========================================================================
+# Audit emit coverage for validation lifecycle events
+# ===========================================================================
+
+_VALIDATE_TOKEN = {
+    "sub": "test-user",
+    "tenant_id": "tenant-001",
+    "iss": "https://keycloak.example.com/realms/tenant-001",
+}
+
+_VALIDATION_SUCCESS_RESULT = {
+    "validation_status": "validated",
+    "validation_details": {
+        "rules_evaluated": 5,
+        "rules_passed": 5,
+        "rules_warning": 0,
+        "rules_failed": 0,
+        "findings": [],
+    },
+    "completed_at": "2026-04-06T12:00:00+00:00",
+}
+
+
+class TestValidateAuditEmits:
+    """Verify emit_validating / emit_validation_outcome are invoked correctly."""
+
+    @pytest.mark.asyncio
+    async def test_emit_validating_called_before_engine(self):
+        db = MagicMock()
+        db.find = AsyncMock(return_value=[_make_pack_row()])
+        db.update = AsyncMock(return_value=1)
+
+        with patch(
+            "service.evidencePackValidateService.validation_engine.evidencePackValidationService",
+            new=AsyncMock(return_value=_VALIDATION_SUCCESS_RESULT),
+        ), \
+             patch(
+            "service.evidencePackValidateService.emit_validating"
+        ) as mock_emit:
+            await EvidencePackValidateService(db, storage=MagicMock()).validate(
+                VALID_PACK_ID,
+                token_payload=_VALIDATE_TOKEN,
+                trace_id="trace-v-001",
+                request_id="req-v-001",
+            )
+
+        mock_emit.assert_called_once_with(
+            pack_id=VALID_PACK_ID,
+            token_payload=_VALIDATE_TOKEN,
+            tenant_id="tenant-001",
+            trace_id="trace-v-001",
+            request_id="req-v-001",
+        )
+
+    @pytest.mark.asyncio
+    async def test_emit_validation_outcome_called_after_engine(self):
+        db = MagicMock()
+        db.find = AsyncMock(return_value=[_make_pack_row()])
+        db.update = AsyncMock(return_value=1)
+
+        with patch(
+            "service.evidencePackValidateService.validation_engine.evidencePackValidationService",
+            new=AsyncMock(return_value=_VALIDATION_SUCCESS_RESULT),
+        ), \
+             patch(
+            "service.evidencePackValidateService.emit_validation_outcome"
+        ) as mock_emit:
+            await EvidencePackValidateService(db, storage=MagicMock()).validate(
+                VALID_PACK_ID,
+                token_payload=_VALIDATE_TOKEN,
+                trace_id="trace-v-001",
+                request_id="req-v-001",
+            )
+
+        mock_emit.assert_called_once_with(
+            pack_id=VALID_PACK_ID,
+            validation_status="validated",
+            token_payload=_VALIDATE_TOKEN,
+            tenant_id="tenant-001",
+            trace_id="trace-v-001",
+            request_id="req-v-001",
+        )
+
+    @pytest.mark.asyncio
+    async def test_emit_validating_failure_does_not_break_validate(self):
+        """If emit_validating raises, validation still proceeds."""
+        db = MagicMock()
+        db.find = AsyncMock(return_value=[_make_pack_row()])
+        db.update = AsyncMock(return_value=1)
+
+        with patch(
+            "service.evidencePackValidateService.validation_engine.evidencePackValidationService",
+            new=AsyncMock(return_value=_VALIDATION_SUCCESS_RESULT),
+        ), \
+             patch(
+            "service.evidencePackValidateService.emit_validating",
+            side_effect=RuntimeError("kafka down"),
+        ):
+            result = await EvidencePackValidateService(db, storage=MagicMock()).validate(
+                VALID_PACK_ID,
+                token_payload=_VALIDATE_TOKEN,
+                trace_id="trace-v-001",
+                request_id="req-v-001",
+            )
+
+        assert result["new_validation_status"] == "validated"
+
+    @pytest.mark.asyncio
+    async def test_emit_validation_outcome_failure_does_not_break_response(self):
+        """If emit_validation_outcome raises, the response is still returned."""
+        db = MagicMock()
+        db.find = AsyncMock(return_value=[_make_pack_row()])
+        db.update = AsyncMock(return_value=1)
+
+        with patch(
+            "service.evidencePackValidateService.validation_engine.evidencePackValidationService",
+            new=AsyncMock(return_value=_VALIDATION_SUCCESS_RESULT),
+        ), \
+             patch(
+            "service.evidencePackValidateService.emit_validation_outcome",
+            side_effect=RuntimeError("kafka down"),
+        ):
+            result = await EvidencePackValidateService(db, storage=MagicMock()).validate(
+                VALID_PACK_ID,
+                token_payload=_VALIDATE_TOKEN,
+                trace_id="trace-v-001",
+                request_id="req-v-001",
+            )
+
+        assert result["pack_id"] == VALID_PACK_ID
+        assert result["new_validation_status"] == "validated"

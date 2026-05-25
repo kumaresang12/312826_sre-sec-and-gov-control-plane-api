@@ -210,7 +210,7 @@ class ValidationFindingResponse(BaseModel):
     rule_id: str
     severity: str
     message: str
-    control_id: str
+    control_id: Optional[str] = None
 
 
 class ValidationDetailsResponse(BaseModel):

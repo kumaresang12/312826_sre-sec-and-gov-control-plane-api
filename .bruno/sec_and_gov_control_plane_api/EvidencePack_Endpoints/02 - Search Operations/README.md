@@ -35,7 +35,7 @@ The Evidence Packs Search API allows authenticated users to search for complianc
 | TC-EP-108 | Pagination | Test pagination with custom page size |
 | TC-EP-109 | NoResultsMatch | Verify empty results when no packs match filters |
 
-### Validation Errors (422 Unprocessable Entity)
+### Validation Errors (400 Unprocessable Entity)
 
 | Test ID | Name | Description |
 |---------|------|-------------|
@@ -228,7 +228,7 @@ The Bruno collection covers:
 - ✅ All filter combinations (control_set, status, time_range)
 - ✅ Sorting (all fields, both directions)
 - ✅ Pagination (various page sizes)
-- ✅ Validation errors (422)
+- ✅ Validation errors (400)
 - ✅ Authentication (401)
 - ✅ Empty results
 - ✅ Tenant isolation
@@ -249,7 +249,7 @@ The Bruno collection covers:
 - Check Keycloak is running on port 8080
 - Verify realm exists in Keycloak
 
-**422 Validation Error:**
+**400 Validation Error:**
 - Check request body matches schema
 - Verify enum values (status, sort fields)
 - Ensure page_size ≤ 100
