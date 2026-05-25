@@ -977,7 +977,8 @@ class TestDocsEndpoints:
         assert response.status_code == 200
         assert "text/html" in response.headers["content-type"]
         assert "swagger-ui" in response.text.lower()
-        assert "/openapi.yaml" in response.text
+        assert "openapi.yaml" in response.text
+        assert "swagger-static/swagger-ui.css" in response.text
 
     def test_docs_contains_swagger_ui_bundle(self, client, tmp_path, monkeypatch):
         """GET /docs response includes the Swagger UI bundle script tag and does
@@ -991,7 +992,7 @@ class TestDocsEndpoints:
 
         response = client.get("/docs")
 
-        assert "swagger-ui-bundle.js" in response.text
+        assert "swagger-static/swagger-ui-bundle.js" in response.text
         # The standalone preset script is not loaded, so it must not be referenced
         # in the JS config either — referencing it without the script causes a
         # runtime ReferenceError and breaks /docs in the browser.

@@ -152,8 +152,7 @@ JWT_MAPPER = {
     "requiredClaims": [
         "roles",
         "azp",
-        "iss",
-        "region"
+        "iss"
     ],
     "defaultValues": {
         "tenant_id": "unknown"
