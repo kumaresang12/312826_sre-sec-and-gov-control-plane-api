@@ -1,0 +1,46 @@
+meta {
+  name: TC-API-103-ExportEvidencePackNotFound
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{evidence_pack_endpoint_url}}/00000000-0000-0000-0000-000000000404:export
+  body: none
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  const body = res.getBody();
+
+  expect(res.getStatus()).to.equal(404);
+  expect(body).to.have.property("error");
+  expect(body.error).to.equal("PACK_NOT_FOUND");
+  expect(body).to.have.property("message");
+  expect(body.message).to.be.a("string");
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
