@@ -44,7 +44,7 @@ script:pre-request {
 tests {
   const body = res.getBody();
 
-  expect(res.getStatus()).to.equal(422);
+  expect(res.getStatus()).to.equal(400);
   const detailStr = JSON.stringify(body);
   expect(detailStr.toLowerCase()).to.satisfy(msg =>
     msg.includes("page_size") || msg.includes("less than or equal to 100")
