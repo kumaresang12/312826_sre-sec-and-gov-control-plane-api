@@ -43,10 +43,11 @@ script:pre-request {
 tests {
   const body = res.getBody();
 
-  expect(res.getStatus()).to.equal(422);
-  expect(body).to.have.property("detail");
-  const detailStr = JSON.stringify(body.detail);
-  expect(detailStr).to.include("control_set");
+  expect(res.getStatus()).to.equal(400);
+  expect(body).to.have.property("error");
+  expect(body.error).to.equal("BAD_REQUEST");
+  expect(body).to.have.property("message");
+  expect(body.message).to.include("control_set");
 }
 
 settings {
