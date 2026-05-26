@@ -24,9 +24,13 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy application code
 COPY app/ ./app/
+COPY config/ ./config/
 COPY data/ ./data/
 COPY middleware/ ./middleware/
+COPY schemas/ ./schemas/
 COPY service/ ./service/
+COPY utils/ ./utils/
+COPY api-spec.yaml ./
 
 # Create policies directory
 RUN mkdir -p policies

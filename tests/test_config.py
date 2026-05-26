@@ -133,9 +133,10 @@ class TestConfig:
         assert 'roles' in required
         assert 'azp' in required
         assert 'iss' in required
-        # Required claims must include the minimum identity fields. Tests do
-        # not assert on 'region' presence because different deployments may
-        # require it or provide it from request payloads.
+        # 'region' is no longer required — it is provided via data.region in the
+        # request body for agent/connector/tool access, and optionally via JWT
+        # claim for API/GraphQL requests using hardcoded Keycloak client mappers.
+        assert 'region' not in required
         # Note: 'aud' is optional, not in requiredClaims
     
     def test_get_jwt_mapper_default_values(self):
@@ -154,7 +155,7 @@ class TestConfig:
         
         mapper = get_jwt_mapper()
         opa_mapping = mapper['opaRequestMapping']
-        
+         
         assert 'input' in opa_mapping
         assert 'tenant_id' in opa_mapping['input']
         assert 'identity' in opa_mapping['input']

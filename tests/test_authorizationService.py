@@ -500,6 +500,315 @@ class TestAuthorizationService:
 
         assert 'agent' in result
         assert result['agent']['agent_id'] == 'canvas-design-assistant'
+        assert result['agent']['tools'] == ['tool-image-gen', 'tool-color-palette']
+        assert result['agent']['connectors'] == ['connector-asset-store']
+        assert result['region'] == 'us-east-1'
+
+    def test_build_opa_input_with_connector_context(self):
+        """Test building OPA input with connector context data."""
+        from service.authorizationService import map_jwt_claims, build_opa_input
+
+        jwt_payload = {
+            "azp": "canvas-web-core",
+            "iss": "https://test.com/realms/tenant_a",
+            "preferred_username": "admin_role_user",
+            "resource_access": {
+                "canvas-web-core": {"roles": ["admin"]}
+            }
+        }
+
+        request_data = {
+            "data": {
+                "region": "us-east-1",
+                "connector": {
+                    "connector_id": "connector-asset-store",
+                    "action": "read"
+                },
+                "classification_context": {
+                    "data_class": "confidential"
+                }
+            }
+        }
+
+        headers = {"x-trace-id": "trace-123", "x-request-id": "req-456"}
+
+        mapped = map_jwt_claims(jwt_payload)
+        result = build_opa_input(mapped, request_data, headers)
+
+        assert 'connector' in result
+        assert result['connector']['connector_id'] == 'connector-asset-store'
+        assert result['connector']['action'] == 'read'
+        assert result['classification_context']['data_class'] == 'confidential'
+
+    def test_build_opa_input_with_tool_context(self):
+        """Test building OPA input with tool context data."""
+        from service.authorizationService import map_jwt_claims, build_opa_input
+
+        jwt_payload = {
+            "azp": "canvas-web-core",
+            "iss": "https://test.com/realms/tenant_a",
+            "preferred_username": "admin_role_user",
+            "resource_access": {
+                "canvas-web-core": {"roles": ["admin"]}
+            }
+        }
+
+        request_data = {
+            "data": {
+                "region": "us-east-1",
+                "tool": {
+                    "tool_id": "tool-image-gen",
+                    "action": "execute"
+                },
+                "classification_context": {
+                    "data_class": "public"
+                }
+            }
+        }
+
+        headers = {"x-trace-id": "trace-123", "x-request-id": "req-456"}
+
+        mapped = map_jwt_claims(jwt_payload)
+        result = build_opa_input(mapped, request_data, headers)
+
+        assert 'tool' in result
+        assert result['tool']['tool_id'] == 'tool-image-gen'
+        assert result['tool']['action'] == 'execute'
+
+    def test_build_opa_input_fallback_with_agent(self):
+        """Test fallback OPA input building includes agent context."""
+        from service.authorizationService import build_opa_input
+
+        mapped_claims = {
+            "tenant_id": "tenant_a",
+            "roles": ["admin"],
+            "azp": "canvas-web-core",
+            "sub": "user-123"
+        }
+
+        request_data = {
+            "data": {
+                "agent": {
+                    "agent_id": "canvas-design-assistant",
+                    "source_agent_id": "orchestrator",
+                    "tools": ["tool-a"],
+                    "connectors": ["conn-a"]
+                }
+            }
+        }
+
+        with patch('service.authorizationService.load_jwt_mapper', return_value=None):
+            result = build_opa_input(mapped_claims, request_data, {})
+
+        assert 'agent' in result
+        assert result['agent']['agent_id'] == 'canvas-design-assistant'
+        assert result['agent']['source_agent_id'] == 'orchestrator'
+        assert result['agent']['tools'] == ['tool-a']
+        assert result['agent']['connectors'] == ['conn-a']
+
+    def test_build_opa_input_fallback_with_connector(self):
+        """Test fallback OPA input building includes connector context."""
+        from service.authorizationService import build_opa_input
+
+        mapped_claims = {
+            "tenant_id": "tenant_a",
+            "roles": ["admin"],
+            "azp": "canvas-web-core",
+            "sub": "user-123"
+        }
+
+        request_data = {
+            "data": {
+                "connector": {
+                    "connector_id": "connector-asset-store",
+                    "action": "write"
+                }
+            }
+        }
+
+        with patch('service.authorizationService.load_jwt_mapper', return_value=None):
+            result = build_opa_input(mapped_claims, request_data, {})
+
+        assert 'connector' in result
+        assert result['connector']['connector_id'] == 'connector-asset-store'
+        assert result['connector']['action'] == 'write'
+
+    def test_build_opa_input_fallback_with_tool(self):
+        """Test fallback OPA input building includes tool context."""
+        from service.authorizationService import build_opa_input
+
+        mapped_claims = {
+            "tenant_id": "tenant_a",
+            "roles": ["admin"],
+            "azp": "canvas-web-core",
+            "sub": "user-123"
+        }
+
+        request_data = {
+            "data": {
+                "tool": {
+                    "tool_id": "tool-image-gen",
+                    "action": "execute"
+                }
+            }
+        }
+
+        with patch('service.authorizationService.load_jwt_mapper', return_value=None):
+            result = build_opa_input(mapped_claims, request_data, {})
+
+        assert 'tool' in result
+        assert result['tool']['tool_id'] == 'tool-image-gen'
+        assert result['tool']['action'] == 'execute'
+
+    def test_build_opa_input_fallback_with_classification_context(self):
+        """Test fallback OPA input building includes classification_context."""
+        from service.authorizationService import build_opa_input
+
+        mapped_claims = {
+            "tenant_id": "tenant_a",
+            "roles": ["admin"],
+            "azp": "marketplace-web-core",
+            "sub": "user-123"
+        }
+
+        request_data = {
+            "data": {
+                "api": {
+                    "uri": "/api/v1/marketplace/products/create",
+                    "verb": "POST"
+                },
+                "classification_context": {
+                    "data_class": "restricted"
+                }
+            }
+        }
+
+        with patch('service.authorizationService.load_jwt_mapper', return_value=None):
+            result = build_opa_input(mapped_claims, request_data, {})
+
+        assert 'classification_context' in result
+        assert result['classification_context']['data_class'] == 'restricted'
+
+    def test_build_opa_input_fallback_with_resource(self):
+        """Test fallback OPA input building includes resource context."""
+        from service.authorizationService import build_opa_input
+
+        mapped_claims = {
+            "tenant_id": "tenant_a",
+            "roles": ["admin"],
+            "azp": "marketplace-web-core",
+            "sub": "user-123"
+        }
+
+        request_data = {
+            "data": {
+                "api": {
+                    "uri": "/api/v1/marketplace/products/create",
+                    "verb": "POST"
+                },
+                "classification_context": {
+                    "data_class": "confidential"
+                },
+                "resource": {
+                    "target_region": "us-east-1"
+                }
+            }
+        }
+
+        with patch('service.authorizationService.load_jwt_mapper', return_value=None):
+            result = build_opa_input(mapped_claims, request_data, {})
+
+        assert 'resource' in result
+        assert result['resource']['target_region'] == 'us-east-1'
+        assert 'classification_context' in result
+        assert result['classification_context']['data_class'] == 'confidential'
+
+    def test_build_opa_input_with_model_context(self):
+        """Test building OPA input with model context data."""
+        from service.authorizationService import map_jwt_claims, build_opa_input
+
+        jwt_payload = {
+            "azp": "canvas-web-core",
+            "iss": "https://test.com/realms/tenant_a",
+            "preferred_username": "admin_role_user",
+            "resource_access": {
+                "canvas-web-core": {"roles": ["admin"]}
+            }
+        }
+
+        request_data = {
+            "data": {
+                "region": "us-east-1",
+                "model": {
+                    "model_id": "gpt-4o",
+                    "usage_type": "chat"
+                },
+                "classification_context": {
+                    "data_class": "confidential"
+                }
+            }
+        }
+
+        headers = {"x-trace-id": "trace-123", "x-request-id": "req-456"}
+
+        mapped = map_jwt_claims(jwt_payload)
+        result = build_opa_input(mapped, request_data, headers)
+
+        assert 'model' in result
+        assert result['model']['model_id'] == 'gpt-4o'
+        assert result['model']['usage_type'] == 'chat'
+
+    def test_build_opa_input_fallback_with_model(self):
+        """Test fallback OPA input building includes model context."""
+        from service.authorizationService import build_opa_input
+
+        mapped_claims = {
+            "tenant_id": "tenant_a",
+            "roles": ["admin"],
+            "azp": "canvas-web-core",
+            "sub": "user-123"
+        }
+
+        request_data = {
+            "data": {
+                "model": {
+                    "model_id": "gpt-5-1",
+                    "usage_type": "summarization"
+                }
+            }
+        }
+
+        with patch('service.authorizationService.load_jwt_mapper', return_value=None):
+            result = build_opa_input(mapped_claims, request_data, {})
+
+        assert 'model' in result
+        assert result['model']['model_id'] == 'gpt-5-1'
+        assert result['model']['usage_type'] == 'summarization'
+
+    def test_build_opa_input_model_without_usage_type(self):
+        """Test model context without optional usage_type field."""
+        from service.authorizationService import build_opa_input
+
+        mapped_claims = {
+            "tenant_id": "tenant_a",
+            "roles": ["admin"],
+            "azp": "canvas-web-core",
+            "sub": "user-123"
+        }
+
+        request_data = {
+            "data": {
+                "model": {
+                    "model_id": "gpt-4o"
+                }
+            }
+        }
+
+        with patch('service.authorizationService.load_jwt_mapper', return_value=None):
+            result = build_opa_input(mapped_claims, request_data, {})
+
+        assert 'model' in result
+        assert result['model']['model_id'] == 'gpt-4o'
 
 
 class TestBuildAuditEvent:
