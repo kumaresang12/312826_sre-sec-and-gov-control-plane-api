@@ -66,18 +66,10 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Derive AWS Account ID
-        id: aws-vars
-        run: |
-          set -euo pipefail
-          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
-          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
-          echo "AWS account context: ${ACCOUNT_NAME_UPPER}"
-
       - name: Configure AWS Credentials (OIDC)
         uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
-          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-account-id: ${{ vars.AWS_ACCOUNT_ID }}
           aws-region: ${{ vars.AWS_REGION }}
           environment: ${{ inputs.environment }}
 
