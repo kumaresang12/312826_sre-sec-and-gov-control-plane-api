@@ -47,6 +47,12 @@ class TestMainModule:
             with pytest.raises(Exception) as exc_info:
                 validate_metadata_block(metadata)
 
+        from fastapi import HTTPException
+        assert isinstance(exc_info.value, HTTPException)
+        assert exc_info.value.status_code == 400
+        assert "attribute count" in exc_info.value.detail.lower()
+        assert "2" in exc_info.value.detail
+
     def test_validate_metadata_block_does_not_count_array_members_toward_attribute_limit(self):
         """Objects nested inside arrays should still validate but should not increase attribute count."""
         from app.main import validate_metadata_block

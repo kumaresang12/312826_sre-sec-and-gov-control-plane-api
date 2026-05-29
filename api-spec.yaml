@@ -2019,6 +2019,9 @@ components:
                 - maximum attribute name length defaults to 32 characters
                 - maximum string value length defaults to 2048 characters
                 - supported value types are string, number, date string, object, and array
+                - **boolean and null values are not supported** — use the strings `"true"`/`"false"` for
+                  booleans, or integers `1`/`0`; omit null values entirely. Sending `true`, `false`, or
+                  `null` as a metadata value will result in a `400 Bad Request`.
                 - date-like fields must be ISO 8601 datetimes with timezone
                 - array members are recursively type-checked but do not contribute to the attribute count
               additionalProperties: true
