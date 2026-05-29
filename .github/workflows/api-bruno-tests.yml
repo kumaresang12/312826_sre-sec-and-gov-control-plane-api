@@ -339,6 +339,9 @@ jobs:
           BRUNO_SECRET_tenant_canvas_backend_core_client_secret: ${{ env.CBC_CLIENT_SECRET }}
           BRUNO_SECRET_tenant_secgov_client_secret: ${{ env.SECGOV_CLIENT_SECRET }}
         run: |
+          # Strip UTF-8 BOM from .bru files (Bruno CLI cannot parse BOM)
+          find . -name '*.bru' -exec sed -i '1s/^\xEF\xBB\xBF//' {} +
+
           echo "Running Bruno collection for environment '${{ inputs.environment }}'"
           echo "Keycloak URL: ${KEYCLOAK_URL}"
           echo "Security Governance API URL: ${SECGOV_API_URL}"
