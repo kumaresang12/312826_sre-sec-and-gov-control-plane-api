@@ -22,6 +22,11 @@ CONFIG = {
         "policyVersion": os.getenv("OPA_POLICY_VERSION", "v1.0.0")
     },
     "decision_api_url": os.getenv("DECISION_API_URL", "http://localhost:8003"),
+    "metadataValidation": {
+        "maxAttributes": int(os.getenv("DECISION_METADATA_MAX_ATTRIBUTES", "50")),
+        "maxAttributeNameLength": int(os.getenv("DECISION_METADATA_MAX_ATTRIBUTE_NAME_LENGTH", "32")),
+        "maxStringLength": int(os.getenv("DECISION_METADATA_MAX_STRING_LENGTH", "2048")),
+    },
     "postgres": {
         # Set POSTGRES_DSN to a full DSN string to override individual params.
         "dsn": os.getenv("POSTGRES_DSN"),
@@ -189,6 +194,9 @@ JWT_MAPPER = {
             "model": {
                 "model_id": "{{request.data.model.model_id}}",
                 "usage_type": "{{request.data.model.usage_type}}"
+            },
+            "jsonRequest": {
+                "data": "{{request.data.metadata}}"
             },
             "classification_context": "{{request.data.classification_context}}",
             "resource": "{{request.data.resource}}",

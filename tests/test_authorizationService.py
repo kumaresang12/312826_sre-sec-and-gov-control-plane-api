@@ -151,6 +151,55 @@ class TestAuthorizationService:
         
         assert 'region' in result
         assert result['region'] == 'us-east-1'
+
+    def test_build_opa_input_projects_metadata_to_json_request(self, sample_jwt_payload):
+        """Validated request metadata should be projected to input.jsonRequest.data."""
+        from service.authorizationService import map_jwt_claims, build_opa_input
+
+        request_data = {
+            "data": {
+                "api": {
+                    "uri": "/api/v1/marketplace/orders/create",
+                    "verb": "POST"
+                },
+                "metadata": {
+                    "customer": {
+                        "userId": "user-789"
+                    },
+                    "tenantId": "tenant_a",
+                    "amount": 99.99
+                }
+            }
+        }
+
+        mapped = map_jwt_claims(sample_jwt_payload)
+        result = build_opa_input(mapped, request_data)
+
+        assert result["jsonRequest"]["data"] == request_data["data"]["metadata"]
+
+    def test_build_opa_input_fallback_projects_metadata_to_json_request(self):
+        """Fallback OPA input builder should also project metadata into jsonRequest.data."""
+        from service.authorizationService import build_opa_input
+
+        mapped_claims = {
+            "tenant_id": "tenant_a",
+            "roles": ["admin"],
+            "azp": "canvas-web-core",
+            "sub": "user-123"
+        }
+        request_data = {
+            "data": {
+                "metadata": {
+                    "orderId": "ord-123",
+                    "items": [{"sku": "sku-1", "qty": 1}]
+                }
+            }
+        }
+
+        with patch('service.authorizationService.load_jwt_mapper', return_value=None):
+            result = build_opa_input(mapped_claims, request_data, {})
+
+        assert result["jsonRequest"]["data"] == request_data["data"]["metadata"]
     
     def test_evaluate_authorization_service_success(self, sample_jwt_payload, sample_authorization_request):
         """Test successful authorization evaluation."""

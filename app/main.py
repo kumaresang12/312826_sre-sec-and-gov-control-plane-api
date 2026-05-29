@@ -7,12 +7,14 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
-from typing import Annotated, List, Optional, TypeVar
+from typing import Annotated, Any, Dict, List, Optional, TypeVar
 import jwt
 import logging
 import time
 import uuid
 from datetime import datetime, timezone
+import math
+import re
 from pathlib import Path as FilePath
 from swagger_ui_bundle import swagger_ui_path
 
@@ -251,6 +253,123 @@ config = setup_app()
 
 class AuthorizationRequest(BaseModel):
     data: dict
+
+
+_ISO_DATETIME_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}T")
+
+
+def _get_metadata_validation_limits() -> Dict[str, int]:
+    validation_cfg = get_config().get("metadataValidation", {})
+    return {
+        "max_attributes": int(validation_cfg.get("maxAttributes", 50)),
+        "max_attribute_name_length": int(validation_cfg.get("maxAttributeNameLength", 32)),
+        "max_string_length": int(validation_cfg.get("maxStringLength", 2048)),
+    }
+
+
+def _metadata_value_kind(value: Any) -> str:
+    if isinstance(value, bool) or value is None:
+        return "unsupported"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, (int, float)):
+        return "number"
+    if isinstance(value, dict):
+        return "object"
+    if isinstance(value, list):
+        return "array"
+    return "unsupported"
+
+
+def _parse_iso_datetime(value: str) -> Optional[datetime]:
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def _is_iso8601_datetime_string(value: str) -> bool:
+    return bool(_ISO_DATETIME_PREFIX.match(value))
+
+
+def validate_metadata_block(metadata: Any) -> Dict[str, Any]:
+    """
+    Validate caller-provided metadata before projecting it to input.jsonRequest.data.
+
+    The validator is intentionally structural: it enforces safe types, size limits,
+    and recursion rules without applying product-specific business semantics.
+    It fails fast on the first invalid value instead of collecting all issues.
+    """
+    limits = _get_metadata_validation_limits()
+    attribute_count = 0
+
+    def fail(issue: str) -> None:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "message": "Metadata validation failed",
+                "issue": issue,
+            }
+        )
+
+    if not isinstance(metadata, dict):
+        fail("Invalid format: data.metadata must be an object")
+
+    def walk(value: Any, path: str, count_attributes: bool = True) -> None:
+        nonlocal attribute_count
+
+        value_kind = _metadata_value_kind(value)
+        if value_kind == "unsupported":
+            fail(f"Unsupported value type at {path}: allowed types are string, number, date string, object, and array")
+
+        if value_kind == "string":
+            if len(value) > limits["max_string_length"]:
+                fail(f"String value too long at {path}: maximum length is {limits['max_string_length']}")
+            if _is_iso8601_datetime_string(value):
+                parsed_datetime = _parse_iso_datetime(value)
+                if parsed_datetime is None or (
+                    parsed_datetime.tzinfo is None or parsed_datetime.utcoffset() is None
+                ):
+                    fail(
+                        f"Invalid date value at {path}: expected ISO 8601 datetime with timezone, for example 2025-03-15T00:00:00Z"
+                    )
+            return
+
+        if value_kind == "number":
+            if isinstance(value, float) and not math.isfinite(value):
+                fail(f"Invalid number at {path}: NaN and Infinity are not supported")
+            return
+
+        if value_kind == "object":
+            for key, nested_value in value.items():
+                if count_attributes:
+                    attribute_count += 1
+                child_path = f"{path}.{key}"
+
+                if count_attributes and attribute_count > limits["max_attributes"]:
+                    fail(f"Metadata attribute count exceeds maximum of {limits['max_attributes']}")
+
+                if not isinstance(key, str):
+                    fail(f"Invalid attribute name at {child_path}: attribute names must be strings")
+
+                if len(key) > limits["max_attribute_name_length"]:
+                    fail(f"Attribute name too long at {child_path}: maximum length is {limits['max_attribute_name_length']}")
+
+                walk(nested_value, child_path, count_attributes)
+            return
+
+        for index, item in enumerate(value):
+            item_kind = _metadata_value_kind(item)
+            item_path = f"{path}[{index}]"
+
+            if item_kind == "unsupported":
+                fail(f"Unsupported array item type at {item_path}: allowed types are string, number, date string, object, and array")
+
+            walk(item, item_path, count_attributes=False)
+
+    walk(metadata, "data.metadata")
+
+    return metadata
 
 class AuthorizationResponse(BaseModel):
     decision: str
@@ -634,6 +753,10 @@ def evaluate_authorization(
                     status_code=400,
                     detail="Invalid value: data.resource.target_region must be a non-empty string"
                 )
+
+    request_payload = auth_request.dict()
+    if "metadata" in request_payload["data"]:
+        request_payload["data"]["metadata"] = validate_metadata_block(request_payload["data"]["metadata"])
     
     # Build headers dict for trace context
     headers = {
@@ -641,7 +764,7 @@ def evaluate_authorization(
         "x-request-id": x_request_id
     }
     
-    result = authorizationService.evaluate_authorization_service(token_payload, auth_request.dict(), headers, audit_sink=request.state)
+    result = authorizationService.evaluate_authorization_service(token_payload, request_payload, headers, audit_sink=request.state)
     
     # Set response headers
     response.headers["x-trace-id"] = x_trace_id

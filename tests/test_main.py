@@ -9,7 +9,60 @@ import jwt as pyjwt
 
 class TestMainModule:
     """Test suite for main module functions."""
-    
+
+    def test_validate_metadata_block_accepts_nested_metadata(self):
+        """Metadata validation should accept nested objects and mixed arrays."""
+        from app.main import validate_metadata_block
+
+        metadata = {
+            "customer": {
+                "firstName": "John",
+                "userId": "user-789"
+            },
+            "orderDate": "2025-03-15T00:00:00Z",
+            "approvedAt": "2025-03-15T08:00:00+08:00",
+            "amount": 99.99,
+            "items": [
+                {"productId": "P001", "qty": 1},
+                "note"
+            ]
+        }
+
+        result = validate_metadata_block(metadata)
+
+        assert result == metadata
+
+    def test_validate_metadata_block_rejects_attribute_count_overflow(self):
+        """Nested object members outside arrays should count toward the metadata attribute limit."""
+        from app.main import validate_metadata_block
+
+        metadata = {
+            "parent": {
+                "a": 1,
+                "b": 2,
+            }
+        }
+
+        with patch("app.main.get_config", return_value={"metadataValidation": {"maxAttributes": 2}}):
+            with pytest.raises(Exception) as exc_info:
+                validate_metadata_block(metadata)
+
+    def test_validate_metadata_block_does_not_count_array_members_toward_attribute_limit(self):
+        """Objects nested inside arrays should still validate but should not increase attribute count."""
+        from app.main import validate_metadata_block
+
+        metadata = {
+            "items": [
+                {"productId": "P001", "qty": 1},
+                {"productId": "P002", "qty": 2},
+            ]
+        }
+
+        with patch("app.main.get_config", return_value={"metadataValidation": {"maxAttributes": 1}}):
+            result = validate_metadata_block(metadata)
+
+        assert result == metadata
+
     def test_get_public_key_for_realm(self):
         """Test getting Keycloak public key for a specific realm."""
         with patch('requests.get') as mock_get:
