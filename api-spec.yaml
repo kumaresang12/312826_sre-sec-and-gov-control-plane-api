@@ -2704,6 +2704,122 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /v1/waivers/{waiver_id}:renew:
+    post:
+      tags:
+        - Waivers
+      summary: Request renewal of an approved waiver
+      description: |
+        Creates a renewal request for an existing *approved* waiver.
+        A new waiver row is created with `status: requested`, linked to the
+        original via `parent_waiver_id`, and with `renewal_count` incremented by 1.
+        The original waiver remains `approved` throughout the renewal workflow.
+
+        Renewal is only permitted within ±30 days of the original waiver’s `expires_at`.
+        The new `expires_at` must be in the future and ≤ 90 days from now.
+        Emits a `waiver.renewal_requested` audit event.
+
+        **Constraints:**
+        - Only `tenant-admin` role may submit renewal requests.
+        - Original waiver must be in `approved` status.
+        - Request must be within ±30 days of the original waiver’s expiry date.
+        - New `expires_at` must be in the future and ≤ 90 days from now.
+      operationId: renewWaiver
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: waiver_id
+          in: path
+          description: UUID of the approved waiver to renew
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenewWaiverRequest'
+            examples:
+              renewWithJustification:
+                summary: Renew with full justification and evidence
+                value:
+                  justification: "Continuing Q4 programme delivery — permanent solution delivery delayed to Q1 next year."
+                  expires_at: "2026-09-01T00:00:00Z"
+                  evidence_refs:
+                    - "https://jira.example.com/RISK-RENEW-001"
+                    - "https://confluence.example.com/q4-remediation-plan"
+              minimalRenewal:
+                summary: Renew with justification only
+                value:
+                  justification: "Extended timeline for remediation approved by security team in Q4 planning."
+                  expires_at: "2026-08-15T00:00:00Z"
+      responses:
+        '201':
+          description: Renewal request created successfully
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaiverResponse'
+        '400':
+          description: |
+            Invalid request — bad waiver_id format, validation failure, or renewal
+            requested outside the ±30-day window around the original expiry date.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden — caller lacks required role
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Waiver not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Original waiver is not in ``approved`` status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
   securitySchemes:
     BearerAuth:
@@ -4256,6 +4372,39 @@ components:
           items:
             type: string
           description: Optional evidence references from the approver
+
+    RenewWaiverRequest:
+      type: object
+      required:
+        - justification
+        - expires_at
+      additionalProperties: false
+      description: |
+        Request body for POST /v1/waivers/{waiver_id}:renew.
+        Creates a renewal request for an existing *approved* waiver.
+        The new waiver enters `requested` status and must be approved
+        before it becomes active.
+      properties:
+        justification:
+          type: string
+          minLength: 20
+          maxLength: 5000
+          description: Business justification for the renewal request (20-5000 chars)
+          example: "Continuing Q4 programme delivery — permanent solution delivery delayed to Q1 next year."
+        expires_at:
+          type: string
+          format: date-time
+          description: New expiration date (ISO 8601). Must be in the future and ≤ 90 days from now.
+          example: "2026-09-01T00:00:00Z"
+        evidence_refs:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 2048
+          description: Links to evidence supporting the renewal (risk assessments, tickets, etc.)
+          example:
+            - "https://jira.example.com/RISK-RENEW-001"
 
     ApproveWaiverRequest:
       type: object

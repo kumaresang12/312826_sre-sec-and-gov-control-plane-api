@@ -7,6 +7,7 @@ Covers:
   - WaiverErrorResponse    — structured error envelope
   - ApprovalChainEntry     — single approval record
   - WaiverAuditTrailEntry  — immutable audit record
+  - RenewWaiverRequest     — POST /v1/waivers/{waiver_id}:renew body
 """
 
 from __future__ import annotations
@@ -339,6 +340,77 @@ class RejectWaiverRequest(BaseModel):
         max_length=2000,
         description="Optional additional notes from the reviewer",
     )
+
+
+class RenewWaiverRequest(BaseModel):
+    """POST /v1/waivers/{waiver_id}:renew request body.
+
+    Creates a renewal request for an existing approved waiver.
+    The original waiver remains approved while the renewal goes through
+    the standard approval workflow.
+
+    Security: Only callers with the tenant-admin or equivalent role may
+    submit renewal requests.  The expiration must be in the future and
+    no more than 90 days from now (enforced here so the error surfaces
+    before the request reaches the service layer).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    justification: str = Field(
+        ...,
+        min_length=20,
+        max_length=5000,
+        description="Business justification for the renewal request (20-5000 chars)",
+    )
+    expires_at: datetime = Field(
+        ...,
+        description="New expiration date (ISO 8601). Must be in the future and ≤ 90 days from now.",
+    )
+    evidence_refs: Optional[List[str]] = Field(
+        None,
+        max_length=20,
+        description="Links to evidence supporting the renewal (max 20 items)",
+    )
+
+    @field_validator("expires_at", mode="before")
+    @classmethod
+    def _coerce_z_suffix(cls, v: object) -> object:
+        """Accept ISO-8601 strings with a literal 'Z' suffix."""
+        if isinstance(v, str):
+            text = v.strip()
+            if text.endswith("Z"):
+                text = text[:-1] + "+00:00"
+            return datetime.fromisoformat(text)
+        return v
+
+    @model_validator(mode="after")
+    def _validate_expiration(self) -> "RenewWaiverRequest":
+        """Ensure expires_at is in the future and ≤ 90 days from now."""
+        now = datetime.now(timezone.utc)
+        exp = self.expires_at
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        else:
+            exp = exp.astimezone(timezone.utc)
+        if exp <= now:
+            raise ValueError("expires_at must be in the future")
+        if exp > now + timedelta(days=90):
+            raise ValueError("expires_at must be no more than 90 days from now")
+        return self
+
+    @field_validator("evidence_refs")
+    @classmethod
+    def _validate_evidence_refs(cls, v: Optional[List[str]]) -> Optional[List[str]]:
+        """Validate each evidence reference URL does not exceed 2 048 characters."""
+        if v is not None:
+            for ref in v:
+                if len(ref) > 2048:
+                    raise ValueError("Each evidence_ref must be ≤ 2048 characters")
+                if not ref.strip():
+                    raise ValueError("evidence_refs must not contain blank entries")
+        return v
+
 
 # ---------------------------------------------------------------------------
 # Summary schema (search results — no justification, no audit_trail)

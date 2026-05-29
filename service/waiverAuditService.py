@@ -272,3 +272,47 @@ def emit_waiver_cancelled(
     except Exception as exc:
         logger.warning("Unexpected error in emit_waiver_cancelled: %s", exc)
     return event
+
+
+# Renew Waiver
+def emit_waiver_renewal_requested(
+    *,
+    waiver_id: str,
+    scope: Dict[str, Any],
+    parent_waiver_id: str,
+    justification: str,
+    expires_at: str,
+    evidence_refs: Optional[list[str]] = None,
+    token_payload: Optional[Mapping[str, Any]] = None,
+    tenant_id: Optional[str] = None,
+    trace_id: Optional[str] = None,
+    request_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Emit ``waiver.renewal_requested`` when a renewal is submitted for an approved waiver.
+
+    The new (child) waiver ``waiver_id`` is recorded in the event.  The
+    ``parent_waiver_id`` field links it to the original approved waiver being
+    renewed, enabling full renewal chain traceability in audit logs.
+    """
+    event = build_event(
+        event_type=EVENT_WAIVER_RENEWAL_REQUESTED,
+        action="renewal_requested",
+        waiver_id=waiver_id,
+        token_payload=token_payload,
+        tenant_id=tenant_id,
+        payload={
+            "scope": scope,
+            "parent_waiver_id": parent_waiver_id,
+            "justification": justification,
+            "expires_at": expires_at,
+            "evidence_refs": evidence_refs or [],
+            "status": "requested",
+        },
+        trace_id=trace_id,
+        request_id=request_id,
+    )
+    try:
+        _safe_publish(event, context="waiver.renewal_requested")
+    except Exception as exc:
+        logger.warning("Unexpected error in emit_waiver_renewal_requested: %s", exc)
+    return event

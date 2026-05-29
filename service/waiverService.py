@@ -10,11 +10,17 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional
 
 from service.databaseService import DatabaseService, DatabaseServiceError
-from service.waiverAuditService import emit_waiver_requested, emit_waiver_approved, emit_waiver_rejected, emit_waiver_cancelled
+from service.waiverAuditService import (
+    emit_waiver_requested,
+    emit_waiver_approved,
+    emit_waiver_rejected,
+    emit_waiver_cancelled,
+    emit_waiver_renewal_requested,
+)
 from service.authorizationService import extract_realm_from_issuer
 from service.policyManagerService import PolicyManagerService, PolicyManagerServiceError
 from utils.waiverOpaMapper import build_opa_waiver_entry
@@ -24,6 +30,9 @@ logger = logging.getLogger(__name__)
 
 # Table name — configurable via POSTGRES_TABLE_WAIVERS env var
 WAIVERS_TABLE = get_config()["postgres"]["tables"]["waivers"]
+
+# Renewal window: waiver may be renewed within this many days of its expiry
+_RENEWAL_WINDOW_DAYS = 30
 
 
 class WaiverServiceError(Exception):
@@ -105,6 +114,15 @@ class WaiverCancelForbiddenError(WaiverServiceError):
         super().__init__(
             "Only the original requester can cancel this waiver",
             code="CANCEL_FORBIDDEN",
+        )
+
+class WaiverRenewalWindowError(WaiverServiceError):
+    """Renewal attempted outside the allowed ±30-day window around the waiver's expiry date."""
+
+    def __init__(self, waiver_id: str, window_days: int = _RENEWAL_WINDOW_DAYS):
+        super().__init__(
+            f"Renewal is only allowed within {window_days} days of the expiry date for waiver {waiver_id}",
+            code="RENEWAL_WINDOW",
         )
 
 
@@ -748,3 +766,150 @@ async def cancel_waiver(
         logger.warning("Failed to emit waiver.cancelled audit event: %s", exc)
 
     return _row_to_response(row)
+
+
+async def renew_waiver(
+    db: DatabaseService,
+    token_payload: Dict[str, Any],
+    waiver_id: str,
+    justification: str,
+    expires_at: datetime,
+    evidence_refs: Optional[List[str]] = None,
+    trace_id: Optional[str] = None,
+    request_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Create a renewal request for an existing approved waiver.
+
+    A renewal creates a brand-new waiver row linked to the original via
+    "parent_waiver_id".  The new waiver enters the standard "requested"
+    status and must be approved before it becomes active.  The original
+    waiver remains "approved" throughout the renewal workflow.
+
+    Steps:
+        1. Extract tenant_id and user_id from JWT
+        2. Fetch the original waiver — must belong to the tenant and be "approved"
+        3. Validate renewal window: now must be within ±30 days of original "expires_at"
+        4. Normalise new "expires_at" to UTC (schema already validates future / ≤90-day)
+        5. Persist new waiver row with "parent_waiver_id" and incremented "renewal_count"
+        6. Emit "waiver.renewal_requested" audit event (fire-and-forget)
+        7. Return the new waiver response dict
+
+    Raises:
+        WaiverNotFoundError: No waiver with the given ID exists for this tenant.
+        WaiverInvalidStatusError: Original waiver is not in "approved" status.
+        WaiverRenewalWindowError: Current time is outside the ±30-day renewal window.
+        WaiverServiceError: Unexpected DB or internal error.
+    """
+    import math
+
+    # 1. Extract identity (role checks are performed by OPA via authorize_request)
+    tenant_id = _extract_tenant_id(token_payload)
+    user_id = _extract_user_id(token_payload)
+
+    # 2. Fetch original waiver — enforces tenant isolation and status == "approved"
+    original_row = await _fetch_waiver_for_transition(
+        db, tenant_id, waiver_id, expected_status="approved"
+    )
+
+    # 3. Check renewal window
+    now = datetime.now(timezone.utc)
+    original_expires_at = original_row.get("expires_at")
+    if original_expires_at is not None:
+        if getattr(original_expires_at, "tzinfo", None) is None:
+            original_expires_at = original_expires_at.replace(tzinfo=timezone.utc)
+        else:
+            original_expires_at = original_expires_at.astimezone(timezone.utc)
+        if abs(now - original_expires_at) > timedelta(days=_RENEWAL_WINDOW_DAYS):
+            raise WaiverRenewalWindowError(waiver_id)
+
+    # 4. Normalise new expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    else:
+        expires_at = expires_at.astimezone(timezone.utc)
+    expires_at_iso = expires_at.isoformat()
+
+    duration_seconds = (expires_at - now).total_seconds()
+    max_duration_days = max(math.ceil(duration_seconds / 86400), 1)
+
+    # 5. Build and insert the new waiver row
+    new_waiver_id = str(uuid.uuid4())
+    now_iso = now.isoformat()
+
+    # waiver_id was already validated and fetched as a UUID object by _fetch_waiver_for_transition
+    parent_uuid = original_row.get("waiver_id")
+
+    row = {
+        "waiver_id": uuid.UUID(new_waiver_id),
+        "tenant_id": tenant_id,
+        "scope_resource_type": original_row.get("scope_resource_type"),
+        "scope_resource_id": original_row.get("scope_resource_id"),
+        "scope_action": original_row.get("scope_action"),
+        "scope_classification": original_row.get("scope_classification"),
+        "scope_region": original_row.get("scope_region"),
+        "scope_model_id": original_row.get("scope_model_id"),
+        "scope_usage_type": original_row.get("scope_usage_type"),
+        "justification": justification,
+        "status": "requested",
+        "requested_by": user_id,
+        "requested_at": now,
+        "expires_at": expires_at,
+        "max_duration_days": max_duration_days,
+        "evidence_refs": evidence_refs or [],
+        "parent_waiver_id": parent_uuid,
+        "renewal_count": (original_row.get("renewal_count") or 0) + 1,
+        "created_at": now,
+        "updated_at": now,
+        "version": 1,
+    }
+
+    try:
+        await db.insert(table=WAIVERS_TABLE, row=row)
+    except DatabaseServiceError as exc:
+        logger.error("Failed to insert renewal waiver: %s", exc)
+        raise WaiverServiceError(
+            "Failed to create waiver renewal request",
+            code="INTERNAL_ERROR",
+        ) from exc
+
+    # Derive scope from the inserted row via _row_to_response to stay consistent
+    # with the rest of the API — any new scope fields added to _row_to_response
+    # are automatically included here without additional changes.
+    scope: Dict[str, Any] = _row_to_response(row)["scope"]
+
+    # 6. Emit audit event (fire-and-forget)
+    try:
+        emit_waiver_renewal_requested(
+            waiver_id=new_waiver_id,
+            scope=scope,
+            parent_waiver_id=waiver_id,
+            justification=justification,
+            expires_at=expires_at_iso,
+            evidence_refs=evidence_refs,
+            token_payload=token_payload,
+            tenant_id=tenant_id,
+            trace_id=trace_id,
+            request_id=request_id,
+        )
+    except Exception as exc:
+        logger.warning("Failed to emit waiver.renewal_requested audit event: %s", exc)
+
+    # 7. Return response
+    renewal_count = (original_row.get("renewal_count") or 0) + 1
+    return {
+        "waiver_id": new_waiver_id,
+        "tenant_id": tenant_id,
+        "scope": scope,
+        "justification": justification,
+        "status": "requested",
+        "requested_by": user_id,
+        "requested_at": now_iso,
+        "expires_at": expires_at_iso,
+        "evidence_refs": evidence_refs or [],
+        "approval_chain": [],
+        "parent_waiver_id": waiver_id,
+        "renewal_count": renewal_count,
+        "metadata": None,
+        "created_at": now_iso,
+        "updated_at": now_iso,
+    }
