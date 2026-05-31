@@ -1,5 +1,5 @@
 name: API Bruno Tests Workflow
-run-name: "API Bruno Tests Workflow —> [${{ inputs.environment }}]"
+run-name: "API Bruno Tests Workflow —> [${{ inputs.environment }}] — Collection: ${{ inputs.bruno_collection }}"
 
 on:
   workflow_dispatch:
@@ -9,6 +9,11 @@ on:
         required: true
         type: string
         default: 'demo01'
+      bruno_collection:
+        description: 'Target Bruno collection folder to execute (use "." for all). Run workflow to see available options listed in the logs.'
+        required: true
+        type: string
+        default: '.'
 
 permissions:
   id-token: write
@@ -321,6 +326,31 @@ jobs:
 
           echo "✅ Bruno environment file generated at: ${BRUNO_ENV_FILE}"
 
+      - name: Discover and validate Bruno collection target
+        id: discover-collections
+        shell: bash
+        run: |
+          BRUNO_DIR=".bruno/sec_and_gov_control_plane_api"
+          TARGET="${{ inputs.bruno_collection }}"
+
+          echo "📂 Available Bruno collections:"
+          echo "  . (all)"
+          for dir in "$BRUNO_DIR"/*/; do
+            if [ -d "$dir" ] && [ "$(basename "$dir")" != "environments" ]; then
+              echo "  $(basename "$dir")"
+            fi
+          done
+
+          # Validate the target
+          if [ "$TARGET" = "." ]; then
+            echo "✅ Target: all collections"
+          elif [ -d "$BRUNO_DIR/$TARGET" ]; then
+            echo "✅ Target: $TARGET"
+          else
+            echo "::error::Invalid bruno_collection '$TARGET'. See available options above."
+            exit 1
+          fi
+
       - name: Run Bruno collection
         working-directory: .bruno/sec_and_gov_control_plane_api
         env:
@@ -342,12 +372,13 @@ jobs:
           # Strip UTF-8 BOM from .bru files (Bruno CLI cannot parse BOM)
           find . -name '*.bru' -exec sed -i '1s/^\xEF\xBB\xBF//' {} +
 
-          echo "Running Bruno collection for environment '${{ inputs.environment }}'"
+          BRUNO_TARGET="${{ inputs.bruno_collection }}"
+          echo "Running Bruno collection '${BRUNO_TARGET}' for environment '${{ inputs.environment }}'"
           echo "Keycloak URL: ${KEYCLOAK_URL}"
           echo "Security Governance API URL: ${SECGOV_API_URL}"
           echo "Control Endpoint URL: ${CONTROL_ENDPOINT_URL}"
 
-          bru run "." \
+          bru run "${BRUNO_TARGET}" \
             -r \
             --env "github_default" \
             --reporter-json "$GITHUB_WORKSPACE/bruno-report/bruno-report-${{ inputs.environment }}.json"
