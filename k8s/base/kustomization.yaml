@@ -5,6 +5,7 @@ resources:
   - deployment.yaml
   - service.yaml
   - ingress.yaml
+  - secret.yaml
 
 commonLabels:
   app: security-api
@@ -64,6 +65,41 @@ patches:
                   value: "${OPA_AUTHZ_POLICY}"
                 - name: OPA_POLICY_VERSION
                   value: "${OPA_POLICY_VERSION}"
+                # ── Decision API ────────────────────────────────────────────────
+                - name: DECISION_API_URL
+                  value: "${DECISION_API_URL}"
+                # ── PostgreSQL ──────────────────────────────────────────────────
+                # host/port/db/schema sourced from /{env}/riai/audit/database_*
+                # user/password are in the Secret (security-api-secret)
+                - name: POSTGRES_HOST
+                  value: "${POSTGRES_HOST}"
+                - name: POSTGRES_PORT
+                  value: "${POSTGRES_PORT}"
+                - name: POSTGRES_DB
+                  value: "${POSTGRES_DB}"
+                - name: POSTGRES_USER
+                  valueFrom:
+                    secretKeyRef:
+                      name: security-api-secret
+                      key: POSTGRES_USER
+                - name: POSTGRES_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: security-api-secret
+                      key: POSTGRES_PASSWORD
+                - name: POSTGRES_SCHEMA
+                  value: "${POSTGRES_SCHEMA}"
+                - name: POSTGRES_POOL_MIN
+                  value: "${POSTGRES_POOL_MIN}"
+                - name: POSTGRES_POOL_MAX
+                  value: "${POSTGRES_POOL_MAX}"
+                - name: POSTGRES_TABLE_EVIDENCE_PACKS
+                  value: "${POSTGRES_TABLE_EVIDENCE_PACKS}"
+                - name: POSTGRES_TABLE_WAIVERS
+                  value: "${POSTGRES_TABLE_WAIVERS}"
+                # ── AWS S3 ──────────────────────────────────────────────────────
+                - name: AWS_S3_BUCKET_NAME
+                  value: "${AWS_S3_BUCKET_NAME}"
                 # ── CORS & Security Headers ─────────────────────────────────────
                 - name: CORS_ORIGINS
                   value: '${CORS_ORIGINS}'
@@ -81,9 +117,36 @@ patches:
                 - name: KAFKA_SASL_MECHANISM
                   value: "${KAFKA_SASL_MECHANISM}"
                 - name: KAFKA_SASL_USERNAME
-                  value: "${KAFKA_SASL_USERNAME}"
+                  valueFrom:
+                    secretKeyRef:
+                      name: security-api-secret
+                      key: KAFKA_SASL_USERNAME
                 - name: KAFKA_SASL_PASSWORD
-                  value: "${KAFKA_SASL_PASSWORD}"
+                  valueFrom:
+                    secretKeyRef:
+                      name: security-api-secret
+                      key: KAFKA_SASL_PASSWORD
+                # ── Kafka SSL ──────────────────────────────────────────────────
+                - name: KAFKA_SSL_CA_LOCATION
+                  valueFrom:
+                    secretKeyRef:
+                      name: security-api-secret
+                      key: KAFKA_SSL_CA_LOCATION
+                - name: KAFKA_SSL_CERTIFICATE_LOCATION
+                  valueFrom:
+                    secretKeyRef:
+                      name: security-api-secret
+                      key: KAFKA_SSL_CERTIFICATE_LOCATION
+                - name: KAFKA_SSL_KEY_LOCATION
+                  valueFrom:
+                    secretKeyRef:
+                      name: security-api-secret
+                      key: KAFKA_SSL_KEY_LOCATION
+                - name: KAFKA_SSL_KEY_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: security-api-secret
+                      key: KAFKA_SSL_KEY_PASSWORD
                 # ── Kafka Producer ──────────────────────────────────────────────
                 - name: KAFKA_PRODUCER_ENABLE_IDEMPOTENCE
                   value: "${KAFKA_PRODUCER_ENABLE_IDEMPOTENCE}"
@@ -110,6 +173,23 @@ patches:
                   value: "${KAFKA_TOPIC_LOGS}"
                 - name: KAFKA_TOPIC_METRICS
                   value: "${KAFKA_TOPIC_METRICS}"
+                # ── Kafka Consumer ─────────────────────────────────────────────
+                - name: KAFKA_CONSUMER_TOPIC
+                  value: "${KAFKA_CONSUMER_TOPIC}"
+                - name: KAFKA_CONSUMER_GROUP_ID
+                  value: "${KAFKA_CONSUMER_GROUP_ID}"
+                - name: KAFKA_CONSUMER_AUTO_OFFSET_RESET
+                  value: "${KAFKA_CONSUMER_AUTO_OFFSET_RESET}"
+                - name: KAFKA_CONSUMER_ENABLE_AUTO_COMMIT
+                  value: "${KAFKA_CONSUMER_ENABLE_AUTO_COMMIT}"
+                - name: KAFKA_CONSUMER_MAX_POLL_INTERVAL_MS
+                  value: "${KAFKA_CONSUMER_MAX_POLL_INTERVAL_MS}"
+                - name: KAFKA_CONSUMER_SESSION_TIMEOUT_MS
+                  value: "${KAFKA_CONSUMER_SESSION_TIMEOUT_MS}"
+                - name: KAFKA_CONSUMER_HEARTBEAT_INTERVAL_MS
+                  value: "${KAFKA_CONSUMER_HEARTBEAT_INTERVAL_MS}"
+                - name: KAFKA_CONSUMER_POLL_TIMEOUT_SECONDS
+                  value: "${KAFKA_CONSUMER_POLL_TIMEOUT_SECONDS}"
                 # ── Kafka Decision Audit ────────────────────────────────────────
                 - name: KAFKA_DECISION_AUDIT_SERVICE
                   value: "${KAFKA_DECISION_AUDIT_SERVICE}"
