@@ -825,21 +825,6 @@ async def _generate_pack_content(
             pack_id, audit_exc,
         )
 
-    # Emit "generated" audit event — fire-and-forget; failures are swallowed
-    try:
-        emit_generated(
-            pack_id=pack_id,
-            token_payload=actor_context,
-            tenant_id=tenant_id,
-            trace_id=trace_id,
-            request_id=request_id,
-        )
-    except Exception as audit_exc:
-        logger.warning(
-            "Failed to emit 'generated' audit event for pack %s: %s",
-            pack_id, audit_exc,
-        )
-
     # 5. Validate ------------------------------------------------------------
     pack_rows = await db.find(
         table="evidence_packs",
