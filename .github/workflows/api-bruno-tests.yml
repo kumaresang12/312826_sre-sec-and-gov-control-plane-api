@@ -51,15 +51,13 @@ jobs:
             /${{ inputs.environment }}/riai/eks/cluster_endpoint
             /${{ inputs.environment }}/riai/vpc/id
             /${{ inputs.environment }}/riai/environment/base_url
-            /${{ inputs.environment }}/riai/keycloak/url
-            /${{ inputs.environment }}/riai/keycloak/admin_username
+            /${{ inputs.environment }}/riai/keycloak/external_url
+            /${{ inputs.environment }}/riai/keycloak/admin_user
             /${{ inputs.environment }}/riai/keycloak/admin_password
             /${{ inputs.environment }}/riai/keycloak/tenant_user_password
-            /${{ inputs.environment }}/riai/keycloak/marketplace_web_core_client_secret
-            /${{ inputs.environment }}/riai/keycloak/marketplace_backend_core_client_secret
-            /${{ inputs.environment }}/riai/keycloak/canvas_web_core_client_secret
-            /${{ inputs.environment }}/riai/keycloak/canvas_backend_core_client_secret
-            /${{ inputs.environment }}/riai/keycloak/secgov_client_secret
+            /${{ inputs.environment }}/riai/marketplace/keycloak/backend_client_secret
+            /${{ inputs.environment }}/riai/canvas/keycloak/backend_client_secret
+            /${{ inputs.environment }}/riai/secgov/keycloak_client_secret
 
   bruno-check:
     name: Bruno collection execution
@@ -143,20 +141,20 @@ jobs:
 
           # --- Resolve Keycloak URL ---
           KC_URL=$(aws ssm get-parameter \
-            --name "/${ENV_NAME}/riai/keycloak/url" \
+            --name "/${ENV_NAME}/riai/keycloak/external_url" \
             --region "$AWS_REGION" \
             --query 'Parameter.Value' \
             --output text 2>/dev/null || echo "")
 
           if [ -z "$KC_URL" ] || [ "$KC_URL" = "None" ]; then
-            KC_URL="${BASE_URL}/auth"
+            KC_URL="${BASE_URL}/keycloak"
             echo "::warning::Keycloak URL not found in SSM, falling back to: ${KC_URL}"
           fi
           echo "KEYCLOAK_URL=${KC_URL}" >> "$GITHUB_ENV"
 
           # --- Resolve Keycloak admin credentials ---
           KC_ADMIN_USER=$(aws ssm get-parameter \
-            --name "/${ENV_NAME}/riai/keycloak/admin_username" \
+            --name "/${ENV_NAME}/riai/keycloak/admin_user" \
             --region "$AWS_REGION" \
             --with-decryption \
             --query 'Parameter.Value' \
@@ -184,44 +182,32 @@ jobs:
           echo "TENANT_PASSWORD=${TENANT_PASSWORD}" >> "$GITHUB_ENV"
 
           # --- Resolve client secrets ---
-          MWC_CLIENT_SECRET=$(aws ssm get-parameter \
-            --name "/${ENV_NAME}/riai/keycloak/marketplace_web_core_client_secret" \
-            --region "$AWS_REGION" \
-            --with-decryption \
-            --query 'Parameter.Value' \
-            --output text 2>/dev/null || echo "")
-          echo "::add-mask::${MWC_CLIENT_SECRET}"
-          echo "MWC_CLIENT_SECRET=${MWC_CLIENT_SECRET}" >> "$GITHUB_ENV"
-
+          # Note: Only marketplace backend client secret exists in SSM
+          # MWC (web) reuses the same backend secret
           MBC_CLIENT_SECRET=$(aws ssm get-parameter \
-            --name "/${ENV_NAME}/riai/keycloak/marketplace_backend_core_client_secret" \
+            --name "/${ENV_NAME}/riai/marketplace/keycloak/backend_client_secret" \
             --region "$AWS_REGION" \
             --with-decryption \
             --query 'Parameter.Value' \
             --output text 2>/dev/null || echo "")
           echo "::add-mask::${MBC_CLIENT_SECRET}"
           echo "MBC_CLIENT_SECRET=${MBC_CLIENT_SECRET}" >> "$GITHUB_ENV"
+          echo "MWC_CLIENT_SECRET=${MBC_CLIENT_SECRET}" >> "$GITHUB_ENV"
 
-          CWC_CLIENT_SECRET=$(aws ssm get-parameter \
-            --name "/${ENV_NAME}/riai/keycloak/canvas_web_core_client_secret" \
-            --region "$AWS_REGION" \
-            --with-decryption \
-            --query 'Parameter.Value' \
-            --output text 2>/dev/null || echo "")
-          echo "::add-mask::${CWC_CLIENT_SECRET}"
-          echo "CWC_CLIENT_SECRET=${CWC_CLIENT_SECRET}" >> "$GITHUB_ENV"
-
+          # Note: Only canvas backend client secret exists in SSM
+          # CWC (web) reuses the same backend secret
           CBC_CLIENT_SECRET=$(aws ssm get-parameter \
-            --name "/${ENV_NAME}/riai/keycloak/canvas_backend_core_client_secret" \
+            --name "/${ENV_NAME}/riai/canvas/keycloak/backend_client_secret" \
             --region "$AWS_REGION" \
             --with-decryption \
             --query 'Parameter.Value' \
             --output text 2>/dev/null || echo "")
           echo "::add-mask::${CBC_CLIENT_SECRET}"
           echo "CBC_CLIENT_SECRET=${CBC_CLIENT_SECRET}" >> "$GITHUB_ENV"
+          echo "CWC_CLIENT_SECRET=${CBC_CLIENT_SECRET}" >> "$GITHUB_ENV"
 
           SECGOV_CLIENT_SECRET=$(aws ssm get-parameter \
-            --name "/${ENV_NAME}/riai/keycloak/secgov_client_secret" \
+            --name "/${ENV_NAME}/riai/secgov/keycloak_client_secret" \
             --region "$AWS_REGION" \
             --with-decryption \
             --query 'Parameter.Value' \
