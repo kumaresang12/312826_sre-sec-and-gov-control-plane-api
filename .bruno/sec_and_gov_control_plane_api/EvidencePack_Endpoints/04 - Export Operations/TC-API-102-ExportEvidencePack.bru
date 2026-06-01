@@ -33,7 +33,17 @@ script:pre-request {
   }
   
   bru.setEnvVar("generated_uuid", uuidv4());
-  
+}
+
+tests {
+  const body = res.getBody();
+  const headers = res.getHeaders();
+
+  expect(res.getStatus()).to.equal(200);
+  expect(body).to.have.property("export_uri");
+  expect(body.export_uri).to.be.a("string").and.to.have.lengthOf.above(0);
+  expect(headers["x-trace-id"]).to.equal(bru.getEnvVar("generated_uuid"));
+  expect(headers["x-request-id"]).to.equal(bru.getEnvVar("generated_uuid"));
 }
 
 settings {

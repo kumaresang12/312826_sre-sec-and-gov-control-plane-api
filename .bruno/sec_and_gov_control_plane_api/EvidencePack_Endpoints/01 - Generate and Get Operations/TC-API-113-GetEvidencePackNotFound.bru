@@ -36,7 +36,13 @@ script:pre-request {
 }
 
 tests {
+  const body = res.getBody();
+
   expect(res.getStatus()).to.equal(404);
+  expect(body).to.have.property("error");
+  expect(body.error).to.equal("PACK_NOT_FOUND");
+  expect(body).to.have.property("message");
+  expect(body.message).to.be.a("string");
 }
 
 settings {
