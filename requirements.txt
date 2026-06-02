@@ -8,7 +8,7 @@ python-multipart==0.0.6
 psycopg[binary]==3.2.10
 psycopg-pool==3.2.3
 swagger-ui-bundle==1.1.0
-confluent-kafka>=2.6.0
+confluent-kafka>=2.14.0
 # Optional: For Avro serialization with Schema Registry
 # confluent-kafka[avro]>=2.6.0
 
