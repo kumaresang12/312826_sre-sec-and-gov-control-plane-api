@@ -53,4 +53,5 @@ spec:
       volumes:
       - name: policies
         emptyDir: {}
+      serviceAccountName: evidence-api-sa
       restartPolicy: Always
