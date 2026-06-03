@@ -1,0 +1,62 @@
+meta {
+  name: TC-WVR-404-ApproveWaiverSuccess
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{waiver_endpoint_url}}/{{approve_waiver_id}}:approve
+  body: json
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{security_admin_token}}
+}
+
+body:json {
+  {
+    "evidence_refs": [
+      "https://jira.example.com/RISK-APPROVE-001",
+      "https://confluence.example.com/risk-assessment-sfdc-approve"
+    ],
+    "notes": "Risk assessment reviewed and accepted. Connector team has remediation plan for Q3."
+  }
+}
+
+vars:pre-request {
+  approve_waiver_id: 803dc57c-279c-4adc-a1e2-f8804311243d
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  const body = res.getBody();
+  expect(res.getStatus()).to.equal(200);
+  expect(body.status).to.equal("approved");
+  expect(body.waiver_id).to.equal(bru.getEnvVar("approve_waiver_id"));
+  expect(body.approval_chain).to.be.an("array").that.has.lengthOf(1);
+  expect(body.approval_chain[0]).to.have.property("approver_id");
+  expect(body.approval_chain[0]).to.have.property("approved_at");
+  expect(body.approval_chain[0]).to.have.property("evidence_refs");
+  expect(body.approval_chain[0].evidence_refs).to.have.lengthOf(2);
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

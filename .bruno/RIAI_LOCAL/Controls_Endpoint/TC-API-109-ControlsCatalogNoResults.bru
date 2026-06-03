@@ -1,0 +1,51 @@
+meta {
+  name: TC-API-109-ControlsCatalogNoResults
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{control_endpoint_url}}?control_set=__bruno_missing_control_set__
+  body: none
+  auth: bearer
+}
+
+params:query {
+  control_set: __bruno_missing_control_set__
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  const body = res.getBody();
+  
+  expect(res.getStatus()).to.equal(200);
+  expect(body.controls).to.be.an("array");
+  expect(body.controls.length).to.equal(0);
+  expect(body.pagination.total_count).to.equal(0);
+  expect(body.pagination.total_pages).to.equal(0);
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

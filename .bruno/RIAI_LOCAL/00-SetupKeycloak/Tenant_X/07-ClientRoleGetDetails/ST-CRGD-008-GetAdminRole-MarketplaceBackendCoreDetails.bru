@@ -1,0 +1,33 @@
+meta {
+  name: ST-CRGD-008-GetAdminRole-MarketplaceBackendCoreDetails
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{keycloak_url}}/admin/realms/{{tenant_realm_name}}/clients/{{tenant_marketplace_backend_core_client_uuid}}/roles/{{tenant_admin_role_name}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{kc_admin_token}}
+}
+
+tests {
+  const body = res.getBody();
+  
+  if (body.id)  {
+    bru.setEnvVar("tenant_admin_mbc_role_id", body.id);
+    console.log("tenant_admin_mbc_role_id  saved to environment");
+    
+  } else {
+    console.log("unable to fetch details of the client");
+  }
+  
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

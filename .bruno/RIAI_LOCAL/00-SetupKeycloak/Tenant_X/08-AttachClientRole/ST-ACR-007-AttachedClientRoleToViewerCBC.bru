@@ -1,0 +1,29 @@
+meta {
+  name: ST-ACR-007-AttachedClientRoleToViewerCBC
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{keycloak_url}}/admin/realms/{{tenant_realm_name}}/users/{{tenant_userid_viewer}}/role-mappings/clients/{{tenant_canvas_backend_core_client_uuid}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{kc_admin_token}}
+}
+
+body:json {
+  [
+    {
+      "id": "{{tenant_viewer_cbc_role_id}}",
+      "name": "viewer"
+    }
+  ]
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

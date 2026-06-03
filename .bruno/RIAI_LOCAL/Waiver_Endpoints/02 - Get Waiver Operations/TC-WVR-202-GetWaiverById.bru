@@ -1,0 +1,56 @@
+meta {
+  name: TC-WVR-202-GetWaiverById
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{waiver_endpoint_url}}/{{waiver_id}}
+  body: none
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_request_id}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+vars:pre-request {
+  waiver_id: dddcb247-a3ae-45b6-b149-a7b1c619891a
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  bru.setEnvVar("generated_uuid", uuidv4());
+  bru.setEnvVar("generated_request_id", uuidv4());
+}
+
+tests {
+  const body = res.getBody();
+  expect(res.getStatus()).to.equal(200);
+  expect(body).to.have.property("waiver_id");
+  expect(body).to.have.property("tenant_id");
+  expect(body).to.have.property("scope");
+  expect(body).to.have.property("justification");
+  expect(body).to.have.property("status");
+  expect(body).to.have.property("requested_by");
+  expect(body).to.have.property("requested_at");
+  expect(body).to.have.property("expires_at");
+  expect(body).to.have.property("created_at");
+  expect(body).to.have.property("updated_at");
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

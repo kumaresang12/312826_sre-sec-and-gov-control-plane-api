@@ -1,0 +1,28 @@
+meta {
+  name: ST-CRGD-011-GetContributorRole-MarketplaceBackendCoreDetails
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{keycloak_url}}/admin/realms/{{tenant_realm_name}}/clients/{{tenant_marketplace_backend_core_client_uuid}}/roles/{{tenant_contributor_role_name}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{kc_admin_token}}
+}
+
+tests {
+  const body = res.getBody();
+  
+  if (body.id)  {
+    bru.setEnvVar("tenant_contributor_mbc_role_id", body.id);
+    console.log("tenant_contributor_mbc_role_id saved to environment");
+    
+  } else {
+    console.log("unable to fetch details of the client");
+  }
+  
+}

@@ -223,7 +223,7 @@ jobs:
           set -euo pipefail
 
           ENV_NAME="${{ inputs.environment }}"
-          BRUNO_ENV_DIR=".bruno/sec_and_gov_control_plane_api/environments"
+          BRUNO_ENV_DIR=".bruno/RIAI_LOCAL/environments"
           BRUNO_ENV_FILE="${BRUNO_ENV_DIR}/github_default.bru"
 
           mkdir -p "$BRUNO_ENV_DIR"
@@ -316,7 +316,7 @@ jobs:
         id: discover-collections
         shell: bash
         run: |
-          BRUNO_DIR=".bruno/sec_and_gov_control_plane_api"
+          BRUNO_DIR=".bruno/RIAI_LOCAL"
           TARGET="${{ inputs.bruno_collection }}"
 
           echo "📂 Available Bruno collections:"
@@ -338,7 +338,7 @@ jobs:
           fi
 
       - name: Run Bruno collection
-        working-directory: .bruno/sec_and_gov_control_plane_api
+        working-directory: .bruno/RIAI_LOCAL
         env:
           # Bruno secret variables (passed via process env with BRUNO_SECRET_ prefix)
           BRUNO_SECRET_tenant_password_admin: ${{ env.TENANT_PASSWORD }}
