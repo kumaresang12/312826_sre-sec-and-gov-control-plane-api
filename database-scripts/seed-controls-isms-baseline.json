@@ -31,7 +31,7 @@
       "required_evidence": [
         {
           "type": "audit_event",
-          "pattern": "policy.decision.denied",
+          "pattern": "policy.decision.made.denied",
           "filter": {
             "reason_code": [
               "CROSS_REGION_RESTRICTED",
@@ -57,7 +57,7 @@
       "required_evidence": [
         {
           "type": "audit_event",
-          "pattern": "policy.decision.denied",
+          "pattern": "policy.decision.made.denied",
           "filter": {
             "reason_code": [
               "CONNECTOR_ID_REQUIRED",
