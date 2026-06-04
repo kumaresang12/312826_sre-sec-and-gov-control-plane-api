@@ -25,7 +25,19 @@ script:pre-request {
   const realm = bru.getEnvVar("tenant_realm_name");
   const clientName = bru.getEnvVar("tenant_marketplace_web_core_client_name");
   const formHeaders = { 'Content-Type': 'application/x-www-form-urlencoded' };
-  
+
+  console.log("=== DEBUG: Environment Variables ===");
+  console.log("keycloak_url:", bru.getEnvVar("keycloak_url"));
+  console.log("tenant_realm_name:", bru.getEnvVar("tenant_realm_name"));
+  console.log("tenant_secgov_client_name:", bru.getEnvVar("tenant_secgov_client_name"));
+  console.log("tenant_secgov_client_secret:", bru.getEnvVar("tenant_secgov_client_secret") ? "***SET***" : "***EMPTY***");
+  console.log("tenant_username_admin:", bru.getEnvVar("tenant_username_admin"));
+  console.log("tenant_password_admin:", bru.getEnvVar("tenant_password_admin") ? "***SET***" : "***EMPTY***");
+  console.log("keycloak_adminuser:", bru.getEnvVar("keycloak_adminuser"));
+  console.log("keycloak_adminpassword:", bru.getEnvVar("keycloak_adminpassword") ? "***SET***" : "***EMPTY***");
+  console.log("tenant_marketplace_web_core_client_name:", bru.getEnvVar("tenant_marketplace_web_core_client_name"));
+  console.log("====================================");
+
   // Step 1: Get Keycloak admin token
   const kcAdminBody = [
     'grant_type=password',
