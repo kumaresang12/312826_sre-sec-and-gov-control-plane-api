@@ -228,87 +228,97 @@ jobs:
 
           mkdir -p "$BRUNO_ENV_DIR"
 
-          cat > "$BRUNO_ENV_FILE" <<EOF
-          vars {
-            keycloak_url: ${KEYCLOAK_URL}
-            tenant_realm_name: riai-sec
-            tenant_username_admin: test-admin
-            tenant_username_user: test-user
-            keycloak_adminuser: ${KEYCLOAK_ADMIN_USER}
-            keycloak_adminpassword: ${KEYCLOAK_ADMIN_PASSWORD}
-            tenant_marketplace_web_core_client_uuid: <AUTO_GENERATED>
-            tenant_marketplace_backend_core_client_uuid: <AUTO_GENERATED>
-            tenant_marketplace_web_core_client_name: marketplace-web-core
-            tenant_marketplace_backend_core_client_name: marketplace-backend-core
-            tenant_admin_role_name: admin
-            tenant_user_role_name: user
-            tenant_userid_admin: <AUTO_GENERATED>
-            tenant_userid_user: <AUTO_GENERATED>
-            tenant_userid_invalid: <AUTO_GENERATED>
-            tenant_username_invalid: invalid_role_user
-            tenant_canvas_web_core_client_name: canvas-web-core
-            tenant_canvas_backend_core_client_name: canvas-backend-core
-            tenant_manager_role_name: manager
-            tenant_viewer_role_name: viewer
-            tenant_username_manager: test-manager
-            tenant_userid_manager: <AUTO_GENERATED>
-            tenant_username_viewer: test-viewer
-            tenant_admin_mwc_role_id: <AUTO_GENERATED>
-            tenant_user_mwc_role_id: <AUTO_GENERATED>
-            tenant_manager_cwc_role_id: <AUTO_GENERATED>
-            tenant_viewer_cwc_role_id: <AUTO_GENERATED>
-            tenant_userid_viewer: <AUTO_GENERATED>
-            tenant_invalid_mwc_role_id: <AUTO_GENERATED>
-            tenant_canvas_backend_core_client_uuid: <AUTO_GENERATED>
-            tenant_canvas_web_core_client_uuid: <AUTO_GENERATED>
-            tenant_manager_cbc_role_id: <AUTO_GENERATED>
-            tenant_viewer_cbc_role_id: <AUTO_GENERATED>
-            tenant_invalid_role_name: invalid
-            tenant_region: ${{ vars.AWS_REGION }}
-            security_governance_api_url: ${SECGOV_API_URL}
-            tenant_mwc_scope_id: <AUTO_GENERATED>
-            tenant_mbc_scope_id: <AUTO_GENERATED>
-            tenant_cwc_scope_id: <AUTO_GENERATED>
-            tenant_cbc_scope_id: <AUTO_GENERATED>
-            generated_uuid: <AUTO_GENERATED>
-            tenant_admin_mbc_role_id: <AUTO_GENERATED>
-            tenant_user_mbc_role_id: <AUTO_GENERATED>
-            tenant_username_contributor: test-contributor
-            tenant_contributor_role_name: contributor
-            tenant_userid_contributor: <AUTO_GENERATED>
-            tenant_contributor_mwc_role_id: <AUTO_GENERATED>
-            tenant_contributor_mbc_role_id: <AUTO_GENERATED>
-            control_endpoint_url: ${CONTROL_ENDPOINT_URL}
-            evidence_packs_search_url: ${EVIDENCE_PACKS_SEARCH_URL}
-            evidence_pack_endpoint_url: ${EVIDENCE_PACK_ENDPOINT_URL}
-            tenant_secgov_client_name: sec-gov-control-plane-backend-core
-            tenant_secgov_client_uuid: <AUTO_GENERATED>
-            tenant_secgov_tenant_admin_role_id: <AUTO_GENERATED>
-            tenant_secgov_security_admin_role_id: <AUTO_GENERATED>
-            tenant_secgov_audit_viewer_role_id: <AUTO_GENERATED>
-            tenant_username_security_admin: test-security-admin
-            tenant_userid_security_admin: <AUTO_GENERATED>
-            tenant_username_audit_viewer: test-viewer
-            tenant_userid_audit_viewer: <AUTO_GENERATED>
-          }
-          vars:secret [
-            user_token,
-            tenant_password_admin,
-            tenant_password_user,
-            tenant_marketplace_web_core_client_secret,
-            kc_admin_token,
-            tenant_password_invalid,
-            tenant_password_manager,
-            tenant_password_viewer,
-            tenant_password_contributor,
-            tenant_marketplace_backend_core_client_secret,
-            tenant_canvas_backend_core_client_secret,
-            tenant_canvas_web_core_client_secret,
-            tenant_secgov_client_secret,
-            tenant_password_security_admin,
-            tenant_password_audit_viewer
-          ]
-          EOF
+          cat > "$BRUNO_ENV_FILE" <<'BRUEOF'
+vars {
+  keycloak_url: PLACEHOLDER_KEYCLOAK_URL
+  tenant_realm_name: riai-sec
+  tenant_username_admin: test-admin
+  tenant_username_user: test-user
+  keycloak_adminuser: PLACEHOLDER_KC_ADMIN_USER
+  keycloak_adminpassword: PLACEHOLDER_KC_ADMIN_PASSWORD
+  tenant_marketplace_web_core_client_uuid: <AUTO_GENERATED>
+  tenant_marketplace_backend_core_client_uuid: <AUTO_GENERATED>
+  tenant_marketplace_web_core_client_name: marketplace-web-core
+  tenant_marketplace_backend_core_client_name: marketplace-backend-core
+  tenant_admin_role_name: admin
+  tenant_user_role_name: user
+  tenant_userid_admin: <AUTO_GENERATED>
+  tenant_userid_user: <AUTO_GENERATED>
+  tenant_userid_invalid: <AUTO_GENERATED>
+  tenant_username_invalid: invalid_role_user
+  tenant_canvas_web_core_client_name: canvas-web-core
+  tenant_canvas_backend_core_client_name: canvas-backend-core
+  tenant_manager_role_name: manager
+  tenant_viewer_role_name: viewer
+  tenant_username_manager: test-manager
+  tenant_userid_manager: <AUTO_GENERATED>
+  tenant_username_viewer: test-viewer
+  tenant_admin_mwc_role_id: <AUTO_GENERATED>
+  tenant_user_mwc_role_id: <AUTO_GENERATED>
+  tenant_manager_cwc_role_id: <AUTO_GENERATED>
+  tenant_viewer_cwc_role_id: <AUTO_GENERATED>
+  tenant_userid_viewer: <AUTO_GENERATED>
+  tenant_invalid_mwc_role_id: <AUTO_GENERATED>
+  tenant_canvas_backend_core_client_uuid: <AUTO_GENERATED>
+  tenant_canvas_web_core_client_uuid: <AUTO_GENERATED>
+  tenant_manager_cbc_role_id: <AUTO_GENERATED>
+  tenant_viewer_cbc_role_id: <AUTO_GENERATED>
+  tenant_invalid_role_name: invalid
+  tenant_region: PLACEHOLDER_REGION
+  security_governance_api_url: PLACEHOLDER_SECGOV_API_URL
+  tenant_mwc_scope_id: <AUTO_GENERATED>
+  tenant_mbc_scope_id: <AUTO_GENERATED>
+  tenant_cwc_scope_id: <AUTO_GENERATED>
+  tenant_cbc_scope_id: <AUTO_GENERATED>
+  generated_uuid: <AUTO_GENERATED>
+  tenant_admin_mbc_role_id: <AUTO_GENERATED>
+  tenant_user_mbc_role_id: <AUTO_GENERATED>
+  tenant_username_contributor: test-contributor
+  tenant_contributor_role_name: contributor
+  tenant_userid_contributor: <AUTO_GENERATED>
+  tenant_contributor_mwc_role_id: <AUTO_GENERATED>
+  tenant_contributor_mbc_role_id: <AUTO_GENERATED>
+  control_endpoint_url: PLACEHOLDER_CONTROL_ENDPOINT_URL
+  evidence_packs_search_url: PLACEHOLDER_EVIDENCE_PACKS_SEARCH_URL
+  evidence_pack_endpoint_url: PLACEHOLDER_EVIDENCE_PACK_ENDPOINT_URL
+  tenant_secgov_client_name: sec-gov-control-plane-backend-core
+  tenant_secgov_client_uuid: <AUTO_GENERATED>
+  tenant_secgov_tenant_admin_role_id: <AUTO_GENERATED>
+  tenant_secgov_security_admin_role_id: <AUTO_GENERATED>
+  tenant_secgov_audit_viewer_role_id: <AUTO_GENERATED>
+  tenant_username_security_admin: test-security-admin
+  tenant_userid_security_admin: <AUTO_GENERATED>
+  tenant_username_audit_viewer: test-viewer
+  tenant_userid_audit_viewer: <AUTO_GENERATED>
+}
+vars:secret [
+  user_token,
+  tenant_password_admin,
+  tenant_password_user,
+  tenant_marketplace_web_core_client_secret,
+  kc_admin_token,
+  tenant_password_invalid,
+  tenant_password_manager,
+  tenant_password_viewer,
+  tenant_password_contributor,
+  tenant_marketplace_backend_core_client_secret,
+  tenant_canvas_backend_core_client_secret,
+  tenant_canvas_web_core_client_secret,
+  tenant_secgov_client_secret,
+  tenant_password_security_admin,
+  tenant_password_audit_viewer
+]
+BRUEOF
+
+          # Replace placeholders with actual values
+          sed -i "s|PLACEHOLDER_KEYCLOAK_URL|${KEYCLOAK_URL}|g" "$BRUNO_ENV_FILE"
+          sed -i "s|PLACEHOLDER_KC_ADMIN_USER|${KEYCLOAK_ADMIN_USER}|g" "$BRUNO_ENV_FILE"
+          sed -i "s|PLACEHOLDER_KC_ADMIN_PASSWORD|${KEYCLOAK_ADMIN_PASSWORD}|g" "$BRUNO_ENV_FILE"
+          sed -i "s|PLACEHOLDER_REGION|${{ vars.AWS_REGION }}|g" "$BRUNO_ENV_FILE"
+          sed -i "s|PLACEHOLDER_SECGOV_API_URL|${SECGOV_API_URL}|g" "$BRUNO_ENV_FILE"
+          sed -i "s|PLACEHOLDER_CONTROL_ENDPOINT_URL|${CONTROL_ENDPOINT_URL}|g" "$BRUNO_ENV_FILE"
+          sed -i "s|PLACEHOLDER_EVIDENCE_PACKS_SEARCH_URL|${EVIDENCE_PACKS_SEARCH_URL}|g" "$BRUNO_ENV_FILE"
+          sed -i "s|PLACEHOLDER_EVIDENCE_PACK_ENDPOINT_URL|${EVIDENCE_PACK_ENDPOINT_URL}|g" "$BRUNO_ENV_FILE"
 
           echo "✅ Bruno environment file generated at: ${BRUNO_ENV_FILE}"
 
