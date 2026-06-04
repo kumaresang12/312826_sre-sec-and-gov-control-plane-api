@@ -46,6 +46,7 @@ on:
           - devops11
           - devops15
           - devops17
+          - devops18
           - devops19
           - dev01
           - demo01
