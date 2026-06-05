@@ -634,7 +634,28 @@ def evaluate_authorization(
                     status_code=400,
                     detail="Invalid value: data.resource.target_region must be a non-empty string"
                 )
-    
+
+    # Validate access_context if present
+    if "access_context" in auth_request.data:
+        ac = auth_request.data["access_context"]
+        if not isinstance(ac, dict):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid format: data.access_context must be an object"
+            )
+        for _ac_field in ["category", "action", "role"]:
+            _ac_val = ac.get(_ac_field)
+            if not _ac_val or not isinstance(_ac_val, str) or not _ac_val.strip():
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Missing required field: data.access_context.{_ac_field} is required when access_context is provided"
+                )
+            if len(_ac_val) > 100:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Invalid value: data.access_context.{_ac_field} must not exceed 100 characters"
+                )
+
     # Build headers dict for trace context
     headers = {
         "x-trace-id": x_trace_id,

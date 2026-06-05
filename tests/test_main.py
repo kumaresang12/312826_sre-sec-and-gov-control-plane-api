@@ -902,6 +902,118 @@ class TestInputValidation:
                 )
             assert resp.status_code == 200, f"Expected 200 for usage_type={usage_type}"
 
+    # ── access_context validation ───────────────────────────────────────
+
+    def test_access_context_missing_category_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """access_context without category → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/test", "verb": "GET"},
+                         "access_context": {"action": "project.metadata.view", "role": "owner"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "category" in resp.json()["message"]
+
+    def test_access_context_missing_action_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """access_context without action → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/test", "verb": "GET"},
+                         "access_context": {"category": "project", "role": "owner"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "action" in resp.json()["message"]
+
+    def test_access_context_missing_role_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """access_context without role → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/test", "verb": "GET"},
+                         "access_context": {"category": "project", "action": "project.metadata.view"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "role" in resp.json()["message"]
+
+    def test_access_context_non_object_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """access_context as a string (non-object) → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/test", "verb": "GET"}, "access_context": "project"}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "access_context" in resp.json()["message"]
+
+    def test_access_context_category_too_long_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """access_context.category exceeding 100 chars → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/test", "verb": "GET"},
+                         "access_context": {"category": "x" * 101, "action": "view", "role": "owner"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "category" in resp.json()["message"]
+
+    def test_access_context_action_too_long_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """access_context.action exceeding 100 chars → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/test", "verb": "GET"},
+                         "access_context": {"category": "project", "action": "a" * 101, "role": "owner"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "action" in resp.json()["message"]
+
+    def test_access_context_role_too_long_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """access_context.role exceeding 100 chars → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/test", "verb": "GET"},
+                         "access_context": {"category": "project", "action": "view", "role": "r" * 101}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "role" in resp.json()["message"]
+
+    def test_access_context_empty_string_field_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """access_context field with empty string → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/test", "verb": "GET"},
+                         "access_context": {"category": "", "action": "view", "role": "owner"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "category" in resp.json()["message"]
+
+    def test_access_context_omitted_passes_validation(self, client, valid_token, trace_headers, authed_decode):
+        """Request without access_context passes (it is optional)."""
+        with patch('jwt.decode') as mock_decode, \
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate, \
+             patch('service.authorizationService.evaluate_authorization_service') as mock_svc:
+            mock_validate.return_value = True
+            mock_header.return_value = {"alg": "RS256"}
+            mock_decode.return_value = authed_decode
+            mock_svc.return_value = {
+                "decision": "allow", "reasons": [], "waivers_applied": [],
+                "tenant_id": "tenant_a", "policy_version": "v1.0.0", "timestamp": 1000000000
+            }
+            resp = client.post(
+                "/v1/policies/decide",
+                json={"data": {"api": {"uri": "/api/v1/test", "verb": "GET"}}},
+                headers={**trace_headers, "Authorization": valid_token}
+            )
+        assert resp.status_code == 200
+
+    def test_access_context_valid_with_api_passes(self, client, valid_token, trace_headers, authed_decode):
+        """Valid access_context with all three fields alongside api context → 200."""
+        with patch('jwt.decode') as mock_decode, \
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate, \
+             patch('service.authorizationService.evaluate_authorization_service') as mock_svc:
+            mock_validate.return_value = True
+            mock_header.return_value = {"alg": "RS256"}
+            mock_decode.return_value = authed_decode
+            mock_svc.return_value = {
+                "decision": "allow", "reasons": [], "waivers_applied": [],
+                "tenant_id": "tenant_a", "policy_version": "v1.0.0", "timestamp": 1000000000
+            }
+            resp = client.post(
+                "/v1/policies/decide",
+                json={"data": {
+                    "api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                    "access_context": {
+                        "category": "project",
+                        "action": "project.metadata.view",
+                        "role": "owner"
+                    }
+                }},
+                headers={**trace_headers, "Authorization": valid_token}
+            )
+        assert resp.status_code == 200
+
 class TestDocsEndpoints:
     """Test suite for /docs and /openapi.yaml endpoints."""
 
