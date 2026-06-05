@@ -4,6 +4,7 @@ import logging
 import zipfile
 from typing import Dict, Any
 import boto3
+from botocore.config import Config
 from botocore.exceptions import ClientError, NoCredentialsError
 from data.storageAdapter import StorageAdapter
 
@@ -84,7 +85,11 @@ class S3StorageAdapter(StorageAdapter):
                 session_config["aws_session_token"] = session_token
         
         try:
-            self.s3_client = boto3.client("s3", **session_config)
+            self.s3_client = boto3.client(
+                "s3",
+                **session_config,
+                config=Config(signature_version="s3v4"),
+            )
             logger.info(f"S3 client initialized for bucket: {self.bucket_name}")
         except NoCredentialsError:
             logger.error("AWS credentials not found")
