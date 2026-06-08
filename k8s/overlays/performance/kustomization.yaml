@@ -2,16 +2,12 @@
 # ============================
 # Environment-specific configuration for performance/UAT environments.
 # Resource values are sourced from SSM at deploy time.
-#
-# References the ROOT kustomization (../..) which includes:
-# - Image configuration (set by CI/CD pipeline)
-# - Base resources
 
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 resources:
-  - ../..  # References root kustomization for image settings
+  - ../../base
 
 # Performance-specific labels
 # Using labels transformer with includeSelectors: false to avoid

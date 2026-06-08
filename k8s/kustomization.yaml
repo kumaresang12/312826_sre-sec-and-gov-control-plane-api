@@ -1,23 +1,15 @@
 # Root Kustomization
 # ==================
-# Entry point for kustomize. References base resources.
-# The deploy workflow uses overlay selection via `kustomize build k8s/overlays/<type>/`
-# or falls back to `kustomize build k8s/` for simple deployments.
+# Entry point for kustomize. This file MUST exist for the CI/CD workflow
+# to detect the project as a kustomize project.
 #
-# IMAGE CONFIGURATION:
-# The CI/CD pipeline runs `kustomize edit set image` in this directory to update
-# the images section below. Overlays reference this root (../..) so they inherit
-# the image configuration.
+# The workflow:
+# 1. Checks for this kustomization.yaml
+# 2. Sets image in base/kustomization.yaml
+# 3. Builds overlays/<env-type>/ which references base
 
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 resources:
   - base
-
-# Image configuration - updated by CI/CD pipeline via `kustomize edit set image`
-# The 'name' field must match the image reference in base/deployment.yaml
-images:
-  - name: security-api
-    newName: security-api
-    newTag: latest
