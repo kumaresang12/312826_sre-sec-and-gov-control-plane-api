@@ -348,6 +348,24 @@ jobs:
           # Strip UTF-8 BOM from .bru files (Bruno CLI cannot parse BOM)
           find . -name '*.bru' -exec sed -i '1s/^\xEF\xBB\xBF//' {} +
 
+          # --- Debug: TC-API-101 token endpoint parameters ---
+          echo "=== TC-API-101 Auth Token Parameters ==="
+          echo "  [VAR] keycloak_url (KEYCLOAK_URL):          ${KEYCLOAK_URL}"
+          echo "  [VAR] tenant_realm_name:                    riai-sec"
+          echo "  [VAR] tenant_secgov_client_name:            sec-gov-control-plane-backend-core"
+          echo "  [VAR] tenant_username_admin:                test-admin"
+          if [ -n "${BRUNO_SECRET_tenant_secgov_client_secret:-}" ]; then
+            echo "  [SECRET] tenant_secgov_client_secret:       SET (length: ${#BRUNO_SECRET_tenant_secgov_client_secret})"
+          else
+            echo "  [SECRET] tenant_secgov_client_secret:       ***EMPTY*** ← check SECGOV_CLIENT_SECRET GitHub secret"
+          fi
+          if [ -n "${BRUNO_SECRET_tenant_password_admin:-}" ]; then
+            echo "  [SECRET] tenant_password_admin:             SET (length: ${#BRUNO_SECRET_tenant_password_admin})"
+          else
+            echo "  [SECRET] tenant_password_admin:             ***EMPTY*** ← check TENANT_PASSWORD_ADMIN GitHub secret"
+          fi
+          echo "========================================"
+
           BRUNO_TARGET="${{ inputs.bruno_collection }}"
           echo "Running Bruno collection '${BRUNO_TARGET}' for environment '${{ inputs.environment }}'"
           echo "Keycloak URL: ${KEYCLOAK_URL}"
