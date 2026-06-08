@@ -6,14 +6,13 @@ resources:
   - service.yaml
   - ingress.yaml
 
-# The 'app' label is already in the deployment selector, so it's safe to use commonLabels
-commonLabels:
-  app: security-api
-
-# Additional Kubernetes recommended labels for observability
-# Using labels transformer with includeSelectors: false to avoid
-# modifying immutable selector fields on existing deployments
+# Common labels applied to all resources
+# Using 'labels' transformer (replaces deprecated 'commonLabels')
+# The 'app' label is already in deployment selector, so includeSelectors: true is safe
 labels:
+  - pairs:
+      app: security-api
+    includeSelectors: true
   - pairs:
       app.kubernetes.io/name: security-api
       app.kubernetes.io/part-of: platform
