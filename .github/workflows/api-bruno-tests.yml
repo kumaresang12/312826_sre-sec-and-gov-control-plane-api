@@ -331,7 +331,7 @@ jobs:
         working-directory: .bruno/RIAI_LOCAL
         env:
           # Bruno secret variables (passed via process env with BRUNO_SECRET_ prefix)
-          BRUNO_SECRET_tenant_password_admin: ${{ env.TENANT_PASSWORD }}
+          BRUNO_SECRET_tenant_password_admin: ${{ secrets.TENANT_PASSWORD_ADMIN }}
           BRUNO_SECRET_tenant_password_user: ${{ env.TENANT_PASSWORD }}
           BRUNO_SECRET_tenant_password_invalid: ${{ env.TENANT_PASSWORD }}
           BRUNO_SECRET_tenant_password_manager: ${{ env.TENANT_PASSWORD }}
