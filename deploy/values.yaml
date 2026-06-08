@@ -1,0 +1,125 @@
+# =============================================================================
+# Placeholder Registry for Control Plane API (Security API)
+# =============================================================================
+# This file declares where each placeholder in K8s manifests should be resolved
+# from at deploy time. It replaces the inline ssm-parameters in the old workflow.
+#
+# Source Types:
+# - ssm:// : AWS SSM Parameter Store (${ENVIRONMENT} is replaced at deploy time)
+# - secret:// : GitHub Secrets (repo or environment)
+# - var:// : GitHub Variables (supports ?default=value)
+# - env:// : Workflow environment variables (from env config)
+# =============================================================================
+
+apiVersion: riai.accenture.com/v1
+kind: PlaceholderValues
+metadata:
+  name: control-plane-api
+
+values:
+  # ═══════════════════════════════════════════════════════════════════════════
+  # GENERAL CONFIGURATION
+  # ═══════════════════════════════════════════════════════════════════════════
+  PYTHONUNBUFFERED: "ssm:///${ENVIRONMENT}/riai/secgov/pythonunbuffered"
+  LOG_LEVEL: "ssm:///${ENVIRONMENT}/riai/secgov/log_level"
+  
+  # ═══════════════════════════════════════════════════════════════════════════
+  # KEYCLOAK CONFIGURATION
+  # ═══════════════════════════════════════════════════════════════════════════
+  KEYCLOAK_URL: "ssm:///${ENVIRONMENT}/riai/keycloak/external_url"
+  KEYCLOAK_REALM: "ssm:///${ENVIRONMENT}/riai/keycloak/realm_name"
+  
+  # ═══════════════════════════════════════════════════════════════════════════
+  # OPA (OPEN POLICY AGENT) CONFIGURATION
+  # ═══════════════════════════════════════════════════════════════════════════
+  OPA_URL: "ssm:///${ENVIRONMENT}/riai/opa/endpoint"
+  OPA_AUTHZ_POLICY: "ssm:///${ENVIRONMENT}/riai/secgov/opa_authz_policy"
+  OPA_POLICY_VERSION: "ssm:///${ENVIRONMENT}/riai/secgov/opa_policy_version"
+  
+  # ═══════════════════════════════════════════════════════════════════════════
+  # CORS & SECURITY HEADERS
+  # ═══════════════════════════════════════════════════════════════════════════
+  CORS_ORIGINS: "ssm:///${ENVIRONMENT}/riai/secgov/cors_origins"
+  ENABLE_SECURITY_HEADERS: "ssm:///${ENVIRONMENT}/riai/secgov/enable_security_headers"
+  
+  # ═══════════════════════════════════════════════════════════════════════════
+  # KAFKA CONFIGURATION
+  # ═══════════════════════════════════════════════════════════════════════════
+  KAFKA_BOOTSTRAP_SERVERS: "ssm:///${ENVIRONMENT}/riai/kafka/bootstrap_servers"
+  KAFKA_SERIALIZATION: "ssm:///${ENVIRONMENT}/riai/secgov/kafka_serialization"
+  KAFKA_SCHEMA_REGISTRY_URL: "ssm:///${ENVIRONMENT}/riai/secgov/kafka_schema_registry_url"
+  KAFKA_SECURITY_PROTOCOL: "ssm:///${ENVIRONMENT}/riai/secgov/kafka/security_protocol"
+  KAFKA_SASL_MECHANISM: "ssm:///${ENVIRONMENT}/riai/secgov/kafka/sasl_mechanism"
+  KAFKA_SASL_USERNAME: "ssm:///${ENVIRONMENT}/riai/secgov/kafka/sasl_username"
+  KAFKA_SASL_PASSWORD: "ssm:///${ENVIRONMENT}/riai/secgov/kafka/sasl_password"
+  
+  # ═══════════════════════════════════════════════════════════════════════════
+  # KAFKA PRODUCER SETTINGS
+  # ═══════════════════════════════════════════════════════════════════════════
+  KAFKA_PRODUCER_ENABLE_IDEMPOTENCE: "ssm:///${ENVIRONMENT}/riai/secgov/kafka_producer_enable_idempotence"
+  KAFKA_PRODUCER_ACKS: "ssm:///${ENVIRONMENT}/riai/secgov/kafka_producer_acks"
+  KAFKA_PRODUCER_RETRIES: "ssm:///${ENVIRONMENT}/riai/secgov/kafka_producer_retries"
+  KAFKA_PRODUCER_RETRY_BACKOFF_MS: "ssm:///${ENVIRONMENT}/riai/secgov/kafka_producer_retry_backoff_ms"
+  KAFKA_PRODUCER_LINGER_MS: "ssm:///${ENVIRONMENT}/riai/secgov/kafka_producer_linger_ms"
+  KAFKA_PRODUCER_BATCH_SIZE: "ssm:///${ENVIRONMENT}/riai/secgov/kafka_producer_batch_size"
+  KAFKA_PRODUCER_COMPRESSION_TYPE: "ssm:///${ENVIRONMENT}/riai/secgov/kafka_producer_compression_type"
+  KAFKA_PRODUCER_FLUSH_TIMEOUT_SECONDS: "ssm:///${ENVIRONMENT}/riai/secgov/kafka_producer_flush_timeout_seconds"
+  
+  # ═══════════════════════════════════════════════════════════════════════════
+  # KAFKA TOPICS
+  # ═══════════════════════════════════════════════════════════════════════════
+  KAFKA_AUDIT_TOPIC: "ssm:///${ENVIRONMENT}/riai/secgov/kafka_audit_topic"
+  KAFKA_TOPIC_TRACES: "ssm:///${ENVIRONMENT}/riai/secgov/kafka_topic_traces"
+  KAFKA_TOPIC_LOGS: "ssm:///${ENVIRONMENT}/riai/secgov/kafka_topic_logs"
+  KAFKA_TOPIC_METRICS: "ssm:///${ENVIRONMENT}/riai/secgov/kafka_topic_metrics"
+  
+  # ═══════════════════════════════════════════════════════════════════════════
+  # KAFKA DECISION AUDIT
+  # ═══════════════════════════════════════════════════════════════════════════
+  KAFKA_DECISION_AUDIT_SERVICE: "ssm:///${ENVIRONMENT}/riai/secgov/kafka_decision_audit_service"
+  KAFKA_DECISION_AUDIT_EVENT_VERSION: "ssm:///${ENVIRONMENT}/riai/secgov/kafka_decision_audit_event_version"
+  KAFKA_DECISION_AUDIT_EVENT_TYPE_BASE: "ssm:///${ENVIRONMENT}/riai/secgov/kafka_decision_audit_event_type_base"
+  
+  # ═══════════════════════════════════════════════════════════════════════════
+  # OPENTELEMETRY CONFIGURATION
+  # ═══════════════════════════════════════════════════════════════════════════
+  OTEL_ENABLED: "ssm:///${ENVIRONMENT}/riai/secgov/otel_enabled"
+  OTEL_SERVICE_NAME: "ssm:///${ENVIRONMENT}/riai/secgov/control_plane_api/otel_service_name"
+  OTEL_ENVIRONMENT: "ssm:///${ENVIRONMENT}/riai/secgov/otel_environment"
+  OTEL_TRACES_EXPORTER: "ssm:///${ENVIRONMENT}/riai/secgov/otel_traces_exporter"
+  OTEL_METRICS_EXPORTER: "ssm:///${ENVIRONMENT}/riai/secgov/otel_metrics_exporter"
+  OTEL_LOGS_EXPORTER: "ssm:///${ENVIRONMENT}/riai/secgov/otel_logs_exporter"
+  OTEL_EXPORTER_OTLP_ENDPOINT: "ssm:///${ENVIRONMENT}/riai/secgov/otel_exporter_otlp_endpoint"
+  OTEL_EXPORTER_OTLP_PROTOCOL: "ssm:///${ENVIRONMENT}/riai/secgov/otel_exporter_otlp_protocol"
+  OTEL_XRAY_LOG_CORRELATION: "ssm:///${ENVIRONMENT}/riai/secgov/otel_xray_log_correlation"
+  
+  # ═══════════════════════════════════════════════════════════════════════════
+  # DEPLOYMENT RESOURCES (from SSM)
+  # ═══════════════════════════════════════════════════════════════════════════
+  SECURITY_API_REPLICAS: "ssm:///${ENVIRONMENT}/riai/secgov/control_plane_api/replicas"
+  SECURITY_API_REQUESTS_CPU: "ssm:///${ENVIRONMENT}/riai/secgov/control_plane_api/requests_cpu"
+  SECURITY_API_REQUESTS_MEMORY: "ssm:///${ENVIRONMENT}/riai/secgov/control_plane_api/requests_memory"
+  SECURITY_API_LIMITS_CPU: "ssm:///${ENVIRONMENT}/riai/secgov/control_plane_api/limits_cpu"
+  SECURITY_API_LIMITS_MEMORY: "ssm:///${ENVIRONMENT}/riai/secgov/control_plane_api/limits_memory"
+
+# =============================================================================
+# LOCAL DEVELOPMENT DEFAULTS
+# =============================================================================
+# Suggested values for local development (used by local_main.py)
+localDefaults:
+  PYTHONUNBUFFERED: "1"
+  LOG_LEVEL: "DEBUG"
+  KEYCLOAK_URL: "http://localhost:8080"
+  KEYCLOAK_REALM: "riai"
+  OPA_URL: "http://localhost:8181"
+  OPA_AUTHZ_POLICY: "authz/allow"
+  OPA_POLICY_VERSION: "v1"
+  CORS_ORIGINS: "*"
+  ENABLE_SECURITY_HEADERS: "true"
+  KAFKA_BOOTSTRAP_SERVERS: "localhost:9092"
+  OTEL_ENABLED: "false"
+  SECURITY_API_REPLICAS: "1"
+  SECURITY_API_REQUESTS_CPU: "100m"
+  SECURITY_API_REQUESTS_MEMORY: "256Mi"
+  SECURITY_API_LIMITS_CPU: "500m"
+  SECURITY_API_LIMITS_MEMORY: "512Mi"

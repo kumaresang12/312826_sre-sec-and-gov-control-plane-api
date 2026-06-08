@@ -1,0 +1,17 @@
+# Root Kustomization
+# ==================
+# Entry point for kustomize. References base resources.
+# The deploy workflow uses overlay selection via `kustomize build k8s/overlays/<type>/`
+# or falls back to `kustomize build k8s/` for simple deployments.
+
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - base
+
+# Default image configuration - overridden by CI/CD pipeline
+images:
+  - name: security-api
+    newName: security-api
+    newTag: latest

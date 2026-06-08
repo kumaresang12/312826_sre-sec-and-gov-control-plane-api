@@ -1,0 +1,19 @@
+# Test Overlay (test01)
+# ======================
+# Environment-specific configuration for test environments.
+# Resource values are sourced from SSM at deploy time.
+
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+# Test-specific labels
+commonLabels:
+  environment: test
+
+# Note: Resource limits and replicas are controlled via SSM parameters
+# in deploy/values.yaml and injected via the base kustomization patches.
+# Add strategic merge patches here only if you need overlay-specific changes
+# that cannot be handled via SSM.

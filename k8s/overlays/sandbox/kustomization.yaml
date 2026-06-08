@@ -1,0 +1,19 @@
+# Sandbox Overlay (devops11, devops15, devops17, devops19)
+# =========================================================
+# Environment-specific configuration for sandbox environments.
+# Resource values are sourced from SSM at deploy time.
+
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+# Sandbox-specific labels
+commonLabels:
+  environment: sandbox
+
+# Note: Resource limits and replicas are controlled via SSM parameters
+# in deploy/values.yaml and injected via the base kustomization patches.
+# Add strategic merge patches here only if you need overlay-specific changes
+# that cannot be handled via SSM.

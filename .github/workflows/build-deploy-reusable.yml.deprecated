@@ -1,4 +1,24 @@
 # =============================================================================
+# ⚠️  DEPRECATED - DO NOT USE
+# =============================================================================
+# This workflow has been deprecated in favor of the Build-Once-Deploy-Many
+# (BODM) pattern. Use the new build.yml workflow instead.
+#
+# Migration completed: 2026-06-08
+#
+# NEW WORKFLOW STRUCTURE:
+# - Build: .github/workflows/build.yml (calls py-build-publish.yml)
+# - Deploy: Use deploy-application.yml from 312826_ci-cd
+# - Config: deploy/values.yaml (placeholder registry)
+# - Env: 312826_ci-cd/deployments/applications/control-plane-api/
+#
+# For more information, see:
+# - 312826_ci-cd/docs/Build-Once-Deploy-Many-Strategy.md
+# - 312826_ci-cd/docs/Application-Migration-Guide.md
+# =============================================================================
+#
+# ORIGINAL HEADER (for reference):
+# =============================================================================
 # GitHub Actions Workflow using Reusable Workflow
 # =============================================================================
 # This workflow uses the reusable app-build-deploy workflow from 

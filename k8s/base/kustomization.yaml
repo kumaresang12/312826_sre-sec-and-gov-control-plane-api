@@ -6,8 +6,13 @@ resources:
   - service.yaml
   - ingress.yaml
 
+# Common labels applied to all resources
+# Using Kubernetes recommended labels for better observability
 commonLabels:
   app: security-api
+  app.kubernetes.io/name: security-api
+  app.kubernetes.io/part-of: platform
+  app.kubernetes.io/managed-by: kustomize
 
 # Image configuration - will be updated by CI/CD pipeline
 # The 'name' field must match the image reference in deployment.yaml
