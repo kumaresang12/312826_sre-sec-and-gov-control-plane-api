@@ -294,7 +294,9 @@ def _metadata_value_kind(value: Any) -> str:
 
 def _parse_iso_datetime(value: str) -> Optional[datetime]:
     try:
-        return datetime.fromisoformat(value)
+        # Support RFC3339 'Z' suffix (UTC) in addition to '+00:00'
+        normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
+        return datetime.fromisoformat(normalized)
     except ValueError:
         return None
 
@@ -919,7 +921,11 @@ async def get_pack_tenant_id(
     if not rows:
         raise EvidencePackNotFoundError(pack_id)
 
-    return rows[0].get("tenant_id", "")
+    tenant_id = rows[0].get("tenant_id", "")
+    if not tenant_id:
+        logger.error("get_pack_tenant_id: pack_id=%s has no tenant_id in DB — data integrity error", pack_id)
+        raise HTTPException(status_code=500, detail="An unexpected server error occurred.")
+    return tenant_id
 
 
 # ---------------------------------------------------------------------------
@@ -1063,7 +1069,7 @@ async def search_evidence_packs_endpoint(
     response.headers["x-trace-id"] = x_trace_id
     response.headers["x-request-id"] = x_request_id
 
-    # Extract JWT tenant_id before authorization so it can be forwarded as metadata
+    # Extract JWT tenant_id for server-side tenant isolation (and optional forwarding to OPA)
     jwt_tenant_id = extract_realm_from_issuer(token_payload.get("iss", ""))
     if not jwt_tenant_id:
         jwt_tenant_id = map_jwt_claims(token_payload).get("tenant_id")
