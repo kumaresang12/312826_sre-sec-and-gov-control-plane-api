@@ -37,6 +37,8 @@ tests {
     bru.setEnvVar("user_token", body.access_token);
     console.log("User token saved to environment");
   } else {
-    console.log("No access token found in response");
+    console.log("Token request failed - HTTP", res.getStatus());
+    console.log("Keycloak error:", body.error);
+    console.log("Keycloak error_description:", body.error_description);
   }
 }
