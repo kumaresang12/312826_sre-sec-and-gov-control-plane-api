@@ -220,6 +220,8 @@ def build_opa_input(mapped_claims: Dict[str, Any], request_data: Dict[str, Any],
             }
         if "classification_context" in request_data.get("data", {}):
             result["classification_context"] = request_data["data"]["classification_context"]
+        if "access_context" in request_data.get("data", {}):
+            result["access_context"] = request_data["data"]["access_context"]
         if "resource" in request_data.get("data", {}):
             result["resource"] = request_data["data"]["resource"]
         return result
@@ -386,6 +388,10 @@ def _build_audit_event(
         # ── Classification context ───────────────────────────────────
         "data_class": data.get("classification_context", {}).get("data_class") if isinstance(data.get("classification_context"), dict) else None,
         "target_region": data.get("resource", {}).get("target_region") if isinstance(data.get("resource"), dict) else None,
+        # ── Access context ───────────────────────────────────────────
+        "access_context_category": data.get("access_context", {}).get("category") if isinstance(data.get("access_context"), dict) else None,
+        "access_context_action": data.get("access_context", {}).get("action") if isinstance(data.get("access_context"), dict) else None,
+        "access_context_role": data.get("access_context", {}).get("role") if isinstance(data.get("access_context"), dict) else None,
         # ── API context ──────────────────────────────────────────────
         "api_uri": data.get("api", {}).get("uri") if isinstance(data.get("api"), dict) else None,
         "api_verb": data.get("api", {}).get("verb") if isinstance(data.get("api"), dict) else None,

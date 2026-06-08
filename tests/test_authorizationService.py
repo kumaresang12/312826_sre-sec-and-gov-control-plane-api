@@ -859,6 +859,93 @@ class TestAuthorizationService:
         assert 'model' in result
         assert result['model']['model_id'] == 'gpt-4o'
 
+    def test_build_opa_input_with_access_context(self):
+        """Test that access_context is passed through to OPA input (template path)."""
+        from service.authorizationService import map_jwt_claims, build_opa_input
+
+        jwt_payload = {
+            "azp": "canvas-web-core",
+            "aud": "canvas-backend-core",
+            "iss": "https://test.com/realms/tenant_a",
+            "preferred_username": "user-canvas-001",
+            "resource_access": {
+                "canvas-web-core": {"roles": ["user"]}
+            }
+        }
+
+        request_data = {
+            "data": {
+                "api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                "access_context": {
+                    "category": "project",
+                    "action": "project.metadata.view",
+                    "role": "owner"
+                }
+            }
+        }
+
+        headers = {"x-trace-id": "trace-abc", "x-request-id": "req-xyz"}
+
+        mapped = map_jwt_claims(jwt_payload)
+        result = build_opa_input(mapped, request_data, headers)
+
+        assert 'access_context' in result
+        assert result['access_context']['category'] == 'project'
+        assert result['access_context']['action'] == 'project.metadata.view'
+        assert result['access_context']['role'] == 'owner'
+
+    def test_build_opa_input_fallback_with_access_context(self):
+        """Test that access_context is included in fallback OPA input building."""
+        from service.authorizationService import build_opa_input
+
+        mapped_claims = {
+            "tenant_id": "tenant_a",
+            "roles": ["user"],
+            "azp": "canvas-web-core",
+            "sub": "user-canvas-001"
+        }
+
+        request_data = {
+            "data": {
+                "api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                "access_context": {
+                    "category": "project",
+                    "action": "project.metadata.view",
+                    "role": "owner"
+                }
+            }
+        }
+
+        with patch('service.authorizationService.load_jwt_mapper', return_value=None):
+            result = build_opa_input(mapped_claims, request_data, {})
+
+        assert 'access_context' in result
+        assert result['access_context']['category'] == 'project'
+        assert result['access_context']['action'] == 'project.metadata.view'
+        assert result['access_context']['role'] == 'owner'
+
+    def test_build_opa_input_access_context_absent_not_included(self):
+        """When access_context is not in request, it must not appear in OPA input."""
+        from service.authorizationService import map_jwt_claims, build_opa_input
+
+        jwt_payload = {
+            "azp": "canvas-web-core",
+            "iss": "https://test.com/realms/tenant_a",
+            "preferred_username": "user-canvas-001",
+            "resource_access": {
+                "canvas-web-core": {"roles": ["user"]}
+            }
+        }
+
+        request_data = {"data": {"api": {"uri": "/api/v1/test", "verb": "GET"}}}
+        headers = {"x-trace-id": "trace-abc"}
+
+        mapped = map_jwt_claims(jwt_payload)
+        result = build_opa_input(mapped, request_data, headers)
+
+        # access_context should be absent (cleaned out as empty object)
+        assert 'access_context' not in result
+
 
 class TestBuildAuditEvent:
     """Test suite for _build_audit_event helper."""
