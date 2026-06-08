@@ -10,8 +10,12 @@ resources:
   - ../../base
 
 # Development-specific labels
-commonLabels:
-  environment: development
+# Using labels transformer with includeSelectors: false to avoid
+# modifying immutable selector fields on existing deployments
+labels:
+  - pairs:
+      environment: development
+    includeSelectors: false
 
 # Note: Resource limits and replicas are controlled via SSM parameters
 # in deploy/values.yaml and injected via the base kustomization patches.
