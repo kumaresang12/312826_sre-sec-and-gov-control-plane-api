@@ -8,7 +8,7 @@ on:
         description: 'Target Environment (e.g., devops01, devops11, devops15, dev01, demo01, uat01)'
         required: true
         type: string
-        default: 'demo01'
+        default: 'devops19'
       bruno_collection:
         description: 'Target Bruno collection folder to execute (use "." for all). Run workflow to see available options listed in the logs.'
         required: true
@@ -57,7 +57,6 @@ jobs:
             /${{ inputs.environment }}/riai/keycloak/tenant_user_password
             /${{ inputs.environment }}/riai/marketplace/keycloak/backend_client_secret
             /${{ inputs.environment }}/riai/canvas/keycloak/backend_client_secret
-            /${{ inputs.environment }}/riai/secgov/keycloak_client_secret
 
   bruno-check:
     name: Bruno collection execution
@@ -206,15 +205,6 @@ jobs:
           echo "CBC_CLIENT_SECRET=${CBC_CLIENT_SECRET}" >> "$GITHUB_ENV"
           echo "CWC_CLIENT_SECRET=${CBC_CLIENT_SECRET}" >> "$GITHUB_ENV"
 
-          SECGOV_CLIENT_SECRET=$(aws ssm get-parameter \
-            --name "/${ENV_NAME}/riai/secgov/keycloak_client_secret" \
-            --region "$AWS_REGION" \
-            --with-decryption \
-            --query 'Parameter.Value' \
-            --output text 2>/dev/null || echo "")
-          echo "::add-mask::${SECGOV_CLIENT_SECRET}"
-          echo "SECGOV_CLIENT_SECRET=${SECGOV_CLIENT_SECRET}" >> "$GITHUB_ENV"
-
           echo "✅ All credentials and URLs resolved from SSM for environment '${ENV_NAME}'"
 
       - name: Generate Bruno environment file
@@ -353,7 +343,7 @@ jobs:
           BRUNO_SECRET_tenant_marketplace_backend_core_client_secret: ${{ env.MBC_CLIENT_SECRET }}
           BRUNO_SECRET_tenant_canvas_web_core_client_secret: ${{ env.CWC_CLIENT_SECRET }}
           BRUNO_SECRET_tenant_canvas_backend_core_client_secret: ${{ env.CBC_CLIENT_SECRET }}
-          BRUNO_SECRET_tenant_secgov_client_secret: ${{ env.SECGOV_CLIENT_SECRET }}
+          BRUNO_SECRET_tenant_secgov_client_secret: ${{ secrets.SECGOV_CLIENT_SECRET }}
         run: |
           # Strip UTF-8 BOM from .bru files (Bruno CLI cannot parse BOM)
           find . -name '*.bru' -exec sed -i '1s/^\xEF\xBB\xBF//' {} +
