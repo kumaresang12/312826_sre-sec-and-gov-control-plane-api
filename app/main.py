@@ -491,7 +491,7 @@ def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
             raise HTTPException(status_code=401, detail="Token verification failed")
 
 
-async def authorize_request(request: Request, uri: str, verb: str, trace_headers: dict) -> None:
+async def authorize_request(request: Request, uri: str, verb: str, trace_headers: dict, metadata: dict | None = None) -> None:
     """
     Authorize an incoming request by calling the Decision API endpoint
     ``POST /v1/policies/decide`` over HTTP.  Raises HTTP 403 when the
@@ -503,6 +503,9 @@ async def authorize_request(request: Request, uri: str, verb: str, trace_headers
         uri:  The OPA policy URI to evaluate (e.g. "/controls", "/evidence-packs/{id}").
         verb: The HTTP method (GET, POST, PUT, …).
         trace_headers: Dict with "x-trace-id" and "x-request-id".
+        metadata: Optional dict of request attributes forwarded to OPA as
+                  ``input.jsonRequest.data`` for request-aware policy checks
+                  (e.g. ``{"tenant_id": tenant_id}``).
     """
     config = get_config()
     decision_api_url = config.get("decision_api_url", "http://localhost:8003")
@@ -516,6 +519,8 @@ async def authorize_request(request: Request, uri: str, verb: str, trace_headers
         "Content-Type": "application/json",
     }
     payload = {"data": {"api": {"uri": uri, "verb": verb}}}
+    if metadata:
+        payload["data"]["metadata"] = metadata
 
     try:
         async with httpx.AsyncClient() as client:
@@ -864,24 +869,18 @@ def get_adapter(request: Request):
     return db
 
 
-async def verify_pack_tenant_access(
+async def get_pack_tenant_id(
     pack_id: str = Path(...),
-    token_payload: dict = Depends(verify_token),
     adapter=Depends(get_adapter),
-) -> None:
+) -> str:
     """
-    FastAPI dependency that enforces tenant isolation on pack_id-scoped endpoints.
+     FastAPI dependency that fetches the pack's tenant_id for OPA-based authorization.
 
-    Fetches the evidence pack row by pack_id alone, compares its tenant_id
-    against the caller's tenant derived from the JWT issuer realm, and raises
-    HTTP 403 if they differ.  Raises HTTP 404 if the pack does not exist.
-
-    Security note: comparison is strict equality — no prefix or fuzzy matching.
+    Validates the pack_id is a UUID and that the pack exists (raises 404 if not).
+    Returns the pack's tenant_id so the handler can forward it to OPA as metadata.
+    Tenant isolation is enforced by OPA (request_validation rule), which also
+    allows admin roles to perform cross-tenant access via roles.exclude.
     """
-    user_tenant_id = extract_realm_from_issuer(token_payload.get("iss", ""))
-    if not user_tenant_id or user_tenant_id == "unknown":
-        raise HTTPException(status_code=401, detail="Cannot determine tenant from token issuer.")
-
     config = get_config()
     table = config["postgres"]["tables"]["evidence_packs"]
     try:
@@ -894,18 +893,12 @@ async def verify_pack_tenant_access(
             filters=[{"field": "pack_id", "value": uuid.UUID(pack_id)}],
         )
     except (ValueError, DatabaseServiceError) as exc:
-        logger.error("verify_pack_tenant_access: DB error for pack_id=%s: %s", pack_id, exc)
+        logger.error("get_pack_tenant_id: DB error for pack_id=%s: %s", pack_id, exc)
         raise HTTPException(status_code=500, detail="An unexpected server error occurred.")
     if not rows:
         raise EvidencePackNotFoundError(pack_id)
 
-    pack_tenant_id = rows[0].get("tenant_id")
-    if pack_tenant_id != user_tenant_id:
-        logger.warning(
-            "Tenant mismatch for pack_id=%s: token_tenant=%s pack_tenant=%s",
-            pack_id, user_tenant_id, pack_tenant_id,
-        )
-        raise HTTPException(status_code=403, detail="Access denied - tenant mismatch")
+    return rows[0].get("tenant_id", "")
 
 
 # ---------------------------------------------------------------------------
@@ -1048,20 +1041,25 @@ async def search_evidence_packs_endpoint(
     # Set response headers
     response.headers["x-trace-id"] = x_trace_id
     response.headers["x-request-id"] = x_request_id
-    await authorize_request(request, "/evidence-packs:search", "POST", {"x-trace-id": x_trace_id, "x-request-id": x_request_id})
-    
-    # Use tenant_id from filters if provided, otherwise extract from JWT token
+
+    # Extract JWT tenant_id before authorization so it can be forwarded as metadata
+    jwt_tenant_id = extract_realm_from_issuer(token_payload.get("iss", ""))
+    if not jwt_tenant_id:
+        jwt_tenant_id = map_jwt_claims(token_payload).get("tenant_id")
+    if not jwt_tenant_id:
+        logger.error("Failed to extract tenant_id from JWT token")
+        raise HTTPException(status_code=401, detail="Invalid token: missing tenant_id")
+
+    # Only pass tenant_id metadata when the caller explicitly provides one.
+    # OPA's request_validation rule uses required:false, so it only enforces when metadata is present.
+    search_metadata = {"tenant_id": request_body.filters.tenant_id} if request_body.filters.tenant_id else None
+    await authorize_request(request, "/evidence-packs:search", "POST", {"x-trace-id": x_trace_id, "x-request-id": x_request_id}, metadata=search_metadata)
+
+    # Use tenant_id from filters if provided, otherwise fall back to JWT tenant
     tenant_id = request_body.filters.tenant_id
-    
+
     if not tenant_id:
-        # Extract from JWT token if not provided in filters
-        mapped_claims = map_jwt_claims(token_payload)
-        tenant_id = mapped_claims.get("tenant_id")
-        
-        if not tenant_id:
-            logger.error("Failed to extract tenant_id from JWT token")
-            raise HTTPException(status_code=401, detail="Invalid token: missing tenant_id")
-        
+        tenant_id = jwt_tenant_id
         logger.debug(f"Extracted tenant_id from token: {tenant_id}")
         # Set tenant_id in filters to enforce tenant isolation
         request_body.filters.tenant_id = tenant_id
@@ -1104,7 +1102,7 @@ async def export_evidence_pack(
     x_request_id: str = Header(..., alias="x-request-id"),
     token_payload: dict = Depends(verify_token),
     adapter=Depends(get_adapter),
-    _: None = Depends(verify_pack_tenant_access),
+    pack_tenant_id: str = Depends(get_pack_tenant_id),
 ):
     """Export a fully assembled evidence pack by pack_id."""
     logger.info(f"GET /v1/evidence-packs/{pack_id}:export - URL: {request.url}")
@@ -1114,7 +1112,9 @@ async def export_evidence_pack(
     response.headers["x-trace-id"] = x_trace_id
     response.headers["x-request-id"] = x_request_id
     tenant_id = extract_realm_from_issuer(token_payload.get("iss", ""))
-    await authorize_request(request, f"/evidence-packs/{pack_id}:export", "GET", {"x-trace-id": x_trace_id, "x-request-id": x_request_id})
+    # Pass the pack's DB tenant_id as metadata so OPA enforces isolation
+    # (admin roles are excluded from the check and can access cross-tenant packs)
+    await authorize_request(request, f"/evidence-packs/{pack_id}:export", "GET", {"x-trace-id": x_trace_id, "x-request-id": x_request_id}, metadata={"tenant_id": pack_tenant_id})
 
     # Validate pack_id as UUID via Pydantic.
     try:
@@ -1311,14 +1311,17 @@ async def validate_evidence_pack(
     x_request_id: str = Header(..., alias="x-request-id"),
     token_payload: dict = Depends(verify_token),
     adapter=Depends(get_adapter),
-    _: None = Depends(verify_pack_tenant_access),
+    pack_tenant_id: str = Depends(get_pack_tenant_id),
 ):
     """Re-run validation for an existing evidence pack using the persisted artifact."""
     logger.info(f"POST /v1/evidence-packs/{pack_id}:validate - URL: {request.url}")
     logger.debug(f"Headers: {dict(request.headers)}")
     trace_headers = {"x-trace-id": x_trace_id, "x-request-id": x_request_id}
     response.headers.update(trace_headers)
-    await authorize_request(request, f"/evidence-packs/{pack_id}:validate", "POST", trace_headers)
+    tenant_id = extract_realm_from_issuer(token_payload.get("iss", ""))
+    # Pass the pack's DB tenant_id as metadata so OPA enforces isolation
+    # (admin roles are excluded from the check and can access cross-tenant packs)
+    await authorize_request(request, f"/evidence-packs/{pack_id}:validate", "POST", trace_headers, metadata={"tenant_id": pack_tenant_id})
 
     try:
         EvidencePackIdentifier(pack_id=pack_id)
@@ -1327,8 +1330,6 @@ async def validate_evidence_pack(
             status_code=400,
             detail=f"Invalid pack_id '{pack_id}': must be a valid UUID",
         )
-
-    tenant_id = extract_realm_from_issuer(token_payload.get("iss", ""))
     service = EvidencePackValidateService(adapter)
     try:
         return await service.validate(
@@ -1412,7 +1413,7 @@ async def get_evidence_pack(
     x_request_id: Optional[str] = Header(None, alias="x-request-id"),
     token_payload: dict = Depends(verify_token),
     adapter=Depends(get_adapter),
-    _: None = Depends(verify_pack_tenant_access),
+    pack_tenant_id: str = Depends(get_pack_tenant_id),
 ):
     """Retrieve an evidence pack by ID.
 
@@ -1425,9 +1426,10 @@ async def get_evidence_pack(
     response.headers["x-trace-id"] = x_trace_id
     if x_request_id:
         response.headers["x-request-id"] = x_request_id
-    await authorize_request(request, f"/evidence-packs/{pack_id}", "GET", {"x-trace-id": x_trace_id, "x-request-id": x_request_id or ""})
-
     tenant_id = extract_realm_from_issuer(token_payload.get("iss", ""))
+    # Pass the pack's DB tenant_id as metadata so OPA enforces isolation
+    # (admin roles are excluded from the check and can access cross-tenant packs)
+    await authorize_request(request, f"/evidence-packs/{pack_id}", "GET", {"x-trace-id": x_trace_id, "x-request-id": x_request_id or ""}, metadata={"tenant_id": pack_tenant_id})
 
     try:
         uuid.UUID(pack_id)

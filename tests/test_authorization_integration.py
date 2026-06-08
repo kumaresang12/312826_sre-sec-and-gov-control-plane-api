@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from app.main import app, get_adapter, verify_token, authorize_request, verify_pack_tenant_access
+from app.main import app, get_adapter, verify_token, authorize_request, get_pack_tenant_id
 
 
 # ---------------------------------------------------------------------------
@@ -77,7 +77,7 @@ def _mock_http_response(status_code, json_body):
 @pytest.fixture
 def mock_adapter():
     adapter = MagicMock()
-    # Return a pack row with a matching tenant so verify_pack_tenant_access
+    # Return a pack row with a matching tenant so get_pack_tenant_id
     # passes (pack found, tenant matches), allowing authorize_request to run.
     adapter.find = AsyncMock(return_value=[{"pack_id": "770e8400-e29b-41d4-a716-446655440002", "tenant_id": "riai-sec"}])
     adapter.count = AsyncMock(return_value=0)
@@ -89,14 +89,14 @@ def denied_client(mock_adapter):
     """TestClient where the Decision API HTTP call returns deny (403)."""
     app.dependency_overrides[verify_token] = lambda: MOCK_TOKEN_PAYLOAD
     # Bypass pack-tenant isolation so authorize_request is reached on pack-scoped endpoints.
-    app.dependency_overrides[verify_pack_tenant_access] = lambda: None
+    app.dependency_overrides[get_pack_tenant_id] = lambda: None
 
     async def _override_get_adapter():
         return mock_adapter
 
     app.dependency_overrides[get_adapter] = _override_get_adapter
 
-    # Ensure the tenant check in `verify_pack_tenant_access` succeeds so
+    # Ensure the tenant check in `get_pack_tenant_id` succeeds so
     # authorization is reached. When the Decision API is mocked to deny,
     # we want endpoints to return 403 (not 404 from missing pack).
     mock_adapter.find = AsyncMock(return_value=[{"tenant_id": "riai-sec"}])
@@ -115,7 +115,7 @@ def denied_client(mock_adapter):
             yield client
 
     app.dependency_overrides.pop(verify_token, None)
-    app.dependency_overrides.pop(verify_pack_tenant_access, None)
+    app.dependency_overrides.pop(get_pack_tenant_id, None)
     app.dependency_overrides.pop(get_adapter, None)
 
 
