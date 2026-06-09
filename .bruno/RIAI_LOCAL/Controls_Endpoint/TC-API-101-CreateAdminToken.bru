@@ -47,6 +47,8 @@ script:pre-request {
     { headers: formHeaders }
   );
   
+  console.log("Keycloak admin token response status:", kcAdminRes);
+
   // Step 2: Retrieve and set client secret dynamically
   const clientRes = await axios.get(
     `${kc}/admin/realms/${realm}/clients?clientId=${clientName}`,
