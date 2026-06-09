@@ -237,6 +237,19 @@ def _build_rejection_audit_event(
             data.get("resource", {}).get("target_region")
             if isinstance(data.get("resource"), dict) else None
         ),
+        # ── Access context ───────────────────────────────────────────
+        "access_context_category": (
+            data.get("access_context", {}).get("category")
+            if isinstance(data.get("access_context"), dict) else None
+        ),
+        "access_context_action": (
+            data.get("access_context", {}).get("action")
+            if isinstance(data.get("access_context"), dict) else None
+        ),
+        "access_context_role": (
+            data.get("access_context", {}).get("role")
+            if isinstance(data.get("access_context"), dict) else None
+        ),
         # ── API context ──────────────────────────────────────────────
         "api_uri": data.get("api", {}).get("uri") if isinstance(data.get("api"), dict) else None,
         "api_verb": data.get("api", {}).get("verb") if isinstance(data.get("api"), dict) else None,
