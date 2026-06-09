@@ -234,7 +234,7 @@ jobs:
           vars {
             keycloak_url: ${KEYCLOAK_URL}
             tenant_realm_name: ${KEYCLOAK_REALM_NAME}
-            tenant_username_admin: ${KEYCLOAK_ADMIN_USER}
+            tenant_username_admin: test-admin
             tenant_username_user: test-user
             keycloak_adminuser: ${KEYCLOAK_ADMIN_USER}
             keycloak_adminpassword: ${KEYCLOAK_ADMIN_PASSWORD}
@@ -370,7 +370,7 @@ jobs:
           echo "  [VAR] keycloak_url (KEYCLOAK_URL):          ${KEYCLOAK_URL}"
           echo "  [VAR] tenant_realm_name (KEYCLOAK_REALM_NAME): ${KEYCLOAK_REALM_NAME}"
           echo "  [VAR] tenant_secgov_client_name:            sec-gov-control-plane-backend-core"
-          echo "  [VAR] tenant_username_admin (KEYCLOAK_ADMIN_USER): ${KEYCLOAK_ADMIN_USER}"
+          echo "  [VAR] tenant_username_admin:                test-admin (riai-sec realm user)"
           if [ -n "${BRUNO_SECRET_tenant_secgov_client_secret:-}" ]; then
             echo "  [SECRET] tenant_secgov_client_secret:       SET (length: ${#BRUNO_SECRET_tenant_secgov_client_secret})"
           else
