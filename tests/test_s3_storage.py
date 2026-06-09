@@ -7,7 +7,7 @@ and edge cases to achieve 80%+ code coverage.
 import io
 import zipfile
 import pytest
-from unittest.mock import Mock, patch, call
+from unittest.mock import Mock, patch
 from botocore.config import Config
 from botocore.exceptions import ClientError, NoCredentialsError
 from data.storage.s3 import S3StorageAdapter, _sanitize_zip_path

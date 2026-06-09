@@ -8,7 +8,7 @@ Covers:
   - Actor/tenant/region resolution from JWT
 """
 import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 
 class TestBuildEvent:
