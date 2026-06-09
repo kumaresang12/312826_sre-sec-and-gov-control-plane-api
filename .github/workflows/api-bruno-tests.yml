@@ -389,6 +389,21 @@ jobs:
           echo "Security Governance API URL: ${SECGOV_API_URL}"
           echo "Control Endpoint URL: ${CONTROL_ENDPOINT_URL}"
 
+          # --- Direct curl test: bypass Bruno to isolate the issue ---
+          echo "=== Direct curl test (bypass Bruno) ==="
+          HTTP_CODE=$(curl -s -o /tmp/token_response.json -w "%{http_code}" \
+            -X POST "${KEYCLOAK_URL}/realms/${KEYCLOAK_REALM_NAME}/protocol/openid-connect/token" \
+            -H "Content-Type: application/x-www-form-urlencoded" \
+            -d "grant_type=password&client_id=sec-gov-control-plane-backend-core&client_secret=${BRUNO_SECRET_tenant_secgov_client_secret}&username=test-admin&password=${BRUNO_SECRET_tenant_password_admin}")
+          echo "  HTTP status: ${HTTP_CODE}"
+          if [ "$HTTP_CODE" = "200" ]; then
+            echo "  ✅ Direct curl got token — issue is Bruno CLI secret injection"
+          else
+            echo "  ❌ Direct curl also failed — issue is the secret VALUE in CI"
+            cat /tmp/token_response.json
+          fi
+          echo "========================================"
+
           bru run "${BRUNO_TARGET}" \
             -r \
             --env "github_default" \
