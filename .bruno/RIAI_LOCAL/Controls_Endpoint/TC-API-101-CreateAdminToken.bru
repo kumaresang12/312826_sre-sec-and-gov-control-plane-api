@@ -53,10 +53,6 @@ script:pre-request {
 tests {
   const body = res.getBody();
   
-  console.log("Response: ", res);
-
-  console.log("Token endpoint response body:", body);
-
   if (body.access_token) {
     bru.setEnvVar("user_token", body.access_token);
     console.log("User token saved to environment");

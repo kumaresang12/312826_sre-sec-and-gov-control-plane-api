@@ -368,46 +368,7 @@ jobs:
           # Strip UTF-8 BOM from .bru files (Bruno CLI cannot parse BOM)
           find . -name '*.bru' -exec sed -i '1s/^\xEF\xBB\xBF//' {} +
 
-          # --- Debug: TC-API-101 token endpoint parameters ---
-          echo "=== TC-API-101 Auth Token Parameters ==="
-          echo "  [VAR] keycloak_url (KEYCLOAK_URL):          ${KEYCLOAK_URL}"
-          echo "  [VAR] tenant_realm_name (KEYCLOAK_REALM_NAME): ${KEYCLOAK_REALM_NAME}"
-          echo "  [VAR] tenant_secgov_client_name:            sec-gov-control-plane-backend-core"
-          echo "  [VAR] tenant_username_admin:                test-admin (riai-sec realm user)"
-          if [ -n "${BRUNO_SECRET_tenant_secgov_client_secret:-}" ]; then
-            echo "  [SECRET] tenant_secgov_client_secret:       SET (length: ${#BRUNO_SECRET_tenant_secgov_client_secret})"
-          else
-            echo "  [SECRET] tenant_secgov_client_secret:       ***EMPTY*** ← check SECGOV_CLIENT_SECRET GitHub secret"
-          fi
-          if [ -n "${BRUNO_SECRET_tenant_password_admin:-}" ]; then
-            echo "  [SECRET] tenant_password_admin:             SET (length: ${#BRUNO_SECRET_tenant_password_admin})"
-          else
-            echo "  [SECRET] tenant_password_admin:             ***EMPTY*** ← check TENANT_PASSWORD_ADMIN GitHub secret"
-          fi
-          echo "========================================"
-
-          BRUNO_TARGET="${{ inputs.bruno_collection }}"
-          echo "Running Bruno collection '${BRUNO_TARGET}' for environment '${{ inputs.environment }}'"
-          echo "Keycloak URL: ${KEYCLOAK_URL}"
-          echo "Security Governance API URL: ${SECGOV_API_URL}"
-          echo "Control Endpoint URL: ${CONTROL_ENDPOINT_URL}"
-
-          # --- Direct curl test: bypass Bruno to isolate the issue ---
-          echo "=== Direct curl test (bypass Bruno) ==="
-          HTTP_CODE=$(curl -s -o /tmp/token_response.json -w "%{http_code}" \
-            -X POST "${KEYCLOAK_URL}/realms/${KEYCLOAK_REALM_NAME}/protocol/openid-connect/token" \
-            -H "Content-Type: application/x-www-form-urlencoded" \
-            -d "grant_type=password&client_id=sec-gov-control-plane-backend-core&client_secret=${BRUNO_SECRET_tenant_secgov_client_secret}&username=test-admin&password=${BRUNO_SECRET_tenant_password_admin}")
-          echo "  HTTP status: ${HTTP_CODE}"
-          if [ "$HTTP_CODE" = "200" ]; then
-            echo "  ✅ Direct curl got token — issue is Bruno CLI secret injection"
-          else
-            echo "  ❌ Direct curl also failed — issue is the secret VALUE in CI"
-            cat /tmp/token_response.json
-          fi
-          echo "========================================"
-
-          bru run "${BRUNO_TARGET}" \
+          bru run "${{ inputs.bruno_collection }}" \
             -r \
             --env "github_default" \
             --reporter-json "$GITHUB_WORKSPACE/bruno-report/bruno-report-${{ inputs.environment }}.json"

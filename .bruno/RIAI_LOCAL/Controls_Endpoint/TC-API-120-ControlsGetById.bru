@@ -5,7 +5,7 @@ meta {
 }
 
 get {
-  url: {{control_endpoint_url}}/AC-01
+  url: {{control_endpoint_url}}/ISMS-AUTH-001
   body: none
   auth: bearer
 }
@@ -35,5 +35,5 @@ tests {
   const body = res.getBody();
   expect(res.getStatus()).to.equal(200);
   expect(body).to.be.an("object");
-  expect(body.control_id).to.equal("AC-01");
+  expect(body.control_id).to.equal("ISMS-AUTH-001");
 }
