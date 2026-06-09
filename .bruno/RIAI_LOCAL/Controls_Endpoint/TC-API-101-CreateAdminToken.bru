@@ -25,6 +25,14 @@ script:pre-request {
   const realm = bru.getEnvVar("tenant_realm_name");
   const clientName = bru.getEnvVar("tenant_marketplace_web_core_client_name");
   const formHeaders = { 'Content-Type': 'application/x-www-form-urlencoded' };
+
+  console.log("=== TC-API-101 Pre-request Debug ===");
+  console.log("keycloak_url:", kc);
+  console.log("tenant_realm_name:", realm);
+  console.log("client_name:", clientName);
+  console.log("tenant_secgov_client_name:", bru.getEnvVar("tenant_secgov_client_name"));
+  console.log("tenant_username_admin:", bru.getEnvVar("tenant_username_admin"));
+  console.log("====================================");
   
   // Step 1: Get Keycloak admin token
   const kcAdminBody = [
