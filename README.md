@@ -49,6 +49,38 @@ curl -X POST "http://localhost:8003/v1/policies/decide" \
   }'
 ```
 
+**Evaluate Authorization Decision — with `access_context`**
+
+Optional fine-grained RBAC. When included, all three fields are required.
+```bash
+curl -X POST "http://localhost:8003/v1/policies/decide" \
+  -H "Authorization: Bearer <jwt_token>" \
+  -H "Content-Type: application/json" \
+  -H "x-trace-id: 550e8400-e29b-41d4-a716-446655440000" \
+  -H "x-request-id: 7c9e6679-7425-40de-944b-e07fc1f90ae7" \
+  -d '{
+    "data": {
+      "api": {
+        "uri": "/api/v1/canvas/projects/prj-1234",
+        "verb": "GET"
+      },
+      "access_context": {
+        "category": "project",
+        "action": "project.metadata.view",
+        "role": "owner"
+      }
+    }
+  }'
+```
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `category` | string (max 100) | Yes (when `access_context` present) | Resource category (e.g. `project`, `workspace`) |
+| `action` | string (max 100) | Yes (when `access_context` present) | Action being performed (e.g. `project.metadata.view`) |
+| `role` | string (max 100) | Yes (when `access_context` present) | Role the caller holds in relation to the resource (e.g. `owner`, `viewer`) |
+
+> `access_context` is **optional** — omitting it is fully backwards compatible. If provided, OPA evaluates it against `data.data.v1.tenants[tenant_id].product_rules[product].access_context[category]`.
+
 **Health Check**
 ```bash
 curl "http://localhost:8003/v1/policies/health"

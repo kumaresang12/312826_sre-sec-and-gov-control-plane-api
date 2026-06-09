@@ -192,6 +192,7 @@ JWT_MAPPER = {
                 "usage_type": "{{request.data.model.usage_type}}"
             },
             "classification_context": "{{request.data.classification_context}}",
+            "access_context": "{{request.data.access_context}}",
             "resource": "{{request.data.resource}}",
             "trace_context": {
                 "trace_id": "{{headers.x-trace-id}}",

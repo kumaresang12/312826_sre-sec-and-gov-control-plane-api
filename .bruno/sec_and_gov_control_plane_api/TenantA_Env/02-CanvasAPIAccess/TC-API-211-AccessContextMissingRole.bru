@@ -1,0 +1,61 @@
+meta {
+  name: TC-API-211-AccessContextMissingRole
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{security_governance_api_url}}
+  body: json
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+body:json {
+  {
+    "data": {
+      "api": {
+        "uri": "/api/v1/canvas/designs/list",
+        "verb": "GET"
+      },
+      "access_context": {
+        "category": "project",
+        "action": "project.metadata.view"
+      }
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  test("should return HTTP 400 BAD_REQUEST missing access_context role", function() {
+    expect(res.getStatus()).to.equal(400);
+    const body = res.getBody();
+    expect(body.error).to.equal("BAD_REQUEST");
+    expect(body.message).to.include("data.access_context.role");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

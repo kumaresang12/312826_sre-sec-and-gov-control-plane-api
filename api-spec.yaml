@@ -226,6 +226,18 @@ paths:
                       action: "execute"
                     classification_context:
                       data_class: "public"
+
+              accessContextRequest:
+                summary: API request with application-level access context
+                value:
+                  data:
+                    api:
+                      uri: "/api/v1/canvas/projects/prj-1234"
+                      verb: "GET"
+                    access_context:
+                      category: "project"
+                      action: "project.metadata.view"
+                      role: "owner"
       
       responses:
         '200':
@@ -2971,6 +2983,33 @@ components:
                   description: Data classification level
                   enum: [public, confidential, restricted]
                   example: "restricted"
+
+            access_context:
+              type: object
+              description: |
+                Optional application-level access context. If provided, all three
+                sub-fields (category, action, role) are required. Passed through
+                to OPA for additional policy processing.
+              required:
+                - category
+                - action
+                - role
+              properties:
+                category:
+                  type: string
+                  description: The category of resource being accessed (e.g. project, document)
+                  maxLength: 100
+                  example: "project"
+                action:
+                  type: string
+                  description: The action being performed (e.g. project.metadata.view)
+                  maxLength: 100
+                  example: "project.metadata.view"
+                role:
+                  type: string
+                  description: The role the caller holds in relation to the resource
+                  maxLength: 100
+                  example: "owner"
 
             resource:
               type: object

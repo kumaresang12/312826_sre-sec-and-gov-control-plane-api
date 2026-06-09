@@ -1,0 +1,65 @@
+meta {
+  name: TC-API-212-AccessContextCategoryTooLong
+  type: http
+  seq: 12
+}
+
+post {
+  url: {{security_governance_api_url}}
+  body: json
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+body:json {
+  {
+    "data": {
+      "api": {
+        "uri": "/api/v1/canvas/designs/list",
+        "verb": "GET"
+      },
+      "access_context": {
+        "category": "{{access_context_long_value}}",
+        "action": "project.metadata.view",
+        "role": "viewer"
+      }
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  
+  bru.setEnvVar("generated_uuid", uuidv4());
+  // category value exceeding the 100-character schema limit (101 chars)
+  bru.setEnvVar("access_context_long_value", "x".repeat(101));
+}
+
+tests {
+  test("should return HTTP 400 BAD_REQUEST access_context category exceeds 100 chars", function() {
+    expect(res.getStatus()).to.equal(400);
+    const body = res.getBody();
+    expect(body.error).to.equal("BAD_REQUEST");
+    expect(body.message).to.include("data.access_context.category");
+    expect(body.message).to.include("100");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

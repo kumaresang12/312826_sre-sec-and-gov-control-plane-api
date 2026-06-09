@@ -326,6 +326,56 @@ When the Decision API receives a request:
 |---|---|---|---|---|---|
 | TC-API-010 | Missing `uri` in API body | `admin_role_user` | `data.api.verb` present but `data.api.uri` absent | `400` | `BAD_REQUEST` |
 
+### 05 — Access Context
+
+The `access_context` field provides fine-grained RBAC at the application level. It is **optional** — requests without it pass through this policy unchanged (backwards compatible). When included, all three sub-fields (`category`, `action`, `role`) are required.
+
+**How it works:**
+1. The calling service passes `access_context` in the request body alongside `api` / `graphql` / etc.
+2. The Decision API forwards it to OPA in the input payload.
+3. OPA's `authz.v1.utility.access_context` policy looks up `data.data.v1.tenants[tenant_id].product_rules[product].access_context[category]` and checks whether `action` is in the role's `allowed_actions` list.
+4. If the check fails, the full decision becomes `deny` with reason code `ACCESS_CONTEXT_ACTION_DENIED`.
+
+| TC | Description | User | `access_context` | Expected Decision |
+|---|---|---|---|---|
+| TC-AC-001 | Owner views project metadata | `user_role_user` (canvas) | `category=project, action=project.metadata.view, role=owner` | `allow` |
+| TC-AC-002 | Viewer attempts to edit project settings | `viewer_role_user` (canvas) | `category=project, action=project.settings.edit, role=viewer` | `deny` (`ACCESS_CONTEXT_ACTION_DENIED`) |
+| TC-AC-003 | Viewer attempts to delete project content | `viewer_role_user` (canvas) | `category=project, action=project.content.delete, role=viewer` | `deny` (`ACCESS_CONTEXT_ACTION_DENIED`) |
+| TC-AC-004 | Request without `access_context` (pass-through) | Any | *(omitted)* | `allow` (this policy does not deny) |
+
+**Example request body for TC-AC-001:**
+```json
+{
+  "data": {
+    "api": {
+      "uri": "/api/v1/canvas/projects/prj-1234",
+      "verb": "GET"
+    },
+    "access_context": {
+      "category": "project",
+      "action": "project.metadata.view",
+      "role": "owner"
+    }
+  }
+}
+```
+
+**Validation rules (enforced at the API layer before OPA is called):**
+- `access_context` must be an object if present
+- All three fields (`category`, `action`, `role`) are required when `access_context` is present
+- Each field must be a non-empty string, max 100 characters
+- Missing or oversized fields return `400 BAD_REQUEST`
+
+**OPA data location for canvas product rules:**
+```
+opa/data/v1/tenants/tenant_a/product_rules/canvas.json
+  └── canvas.access_context.project.roles.owner.allowed_actions
+  └── canvas.access_context.project.roles.editor.allowed_actions
+  └── canvas.access_context.project.roles.viewer.allowed_actions
+  └── canvas.access_context.workspace.roles.admin.allowed_actions
+  └── canvas.access_context.workspace.roles.member.allowed_actions
+```
+
 ---
 
 ## Executing the Full Local Test Cycle
