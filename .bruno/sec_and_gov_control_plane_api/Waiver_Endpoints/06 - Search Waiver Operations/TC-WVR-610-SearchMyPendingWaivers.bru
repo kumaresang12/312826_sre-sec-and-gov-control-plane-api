@@ -1,0 +1,90 @@
+meta {
+  name: TC-WVR-610-SearchMyPendingWaivers
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{waiver_endpoint_url}}:search
+  body: json
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_request_id}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+body:json {
+  {
+    "filters": {
+      "status": ["requested"],
+      "requested_by": "{{user_id}}"
+    },
+    "sort": {
+      "field": "created_at",
+      "order": "desc"
+    },
+    "pagination": {
+      "page": 1,
+      "page_size": 25
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  bru.setEnvVar("generated_uuid", uuidv4());
+  bru.setEnvVar("generated_request_id", uuidv4());
+  
+  // Decode JWT to extract user_id (sub claim)
+  const token = bru.getEnvVar("user_token");
+  if (token) {
+    const payload = JSON.parse(atob(token.split('.')[1]));
+    const userId = payload.sub || payload.preferred_username;
+    bru.setEnvVar("user_id", userId);
+  }
+  
+}
+
+tests {
+  expect(res.getStatus()).to.equal(200);
+  const body = res.getBody();
+  expect(body.waivers).to.be.an("array");
+  expect(body.pagination).to.be.an("object");
+  
+  // Verify all waivers are in requested status and belong to the user
+  body.waivers.forEach((waiver) => {
+    expect(waiver.status).to.equal("requested");
+    
+    // Verify requested_by matches the user (if user_id env var is set)
+    if (bru.getEnvVar("user_id")) {
+      expect(waiver.requested_by).to.equal(bru.getEnvVar("user_id"));
+    }
+  });
+  
+  // Verify descending order by created_at
+  const createdDates = body.waivers
+    .map(w => w.created_at)
+    .filter(Boolean)
+    .map(d => new Date(d).getTime());
+  
+  for (let i = 1; i < createdDates.length; i++) {
+    expect(createdDates[i]).to.be.at.most(createdDates[i-1]);
+  }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

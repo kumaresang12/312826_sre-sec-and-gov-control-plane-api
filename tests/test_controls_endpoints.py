@@ -316,9 +316,9 @@ class TestListControlsEndpoint:
         response = authed_client.get("/v1/controls?bogus_field=abc")
         assert response.status_code == 400
 
-    def test_returns_403_when_no_authorization_header(self, unauthed_client):
+    def test_returns_401_when_no_authorization_header(self, unauthed_client):
         response = unauthed_client.get("/v1/controls")
-        assert response.status_code == 403
+        assert response.status_code == 401
 
     def test_response_body_matches_control_list_response_shape(self, authed_client):
         ctrl = _make_control()
@@ -382,9 +382,9 @@ class TestGetControlEndpoint:
         assert "timestamp" in data
         assert isinstance(data["timestamp"], int)
 
-    def test_returns_403_when_no_authorization_header(self, unauthed_client):
+    def test_returns_401_when_no_authorization_header(self, unauthed_client):
         response = unauthed_client.get("/v1/controls/CTRL-001")
-        assert response.status_code == 403
+        assert response.status_code == 401
 
     def test_returns_400_for_control_id_exceeding_max_length(self, authed_client):
         long_id = "A" * 51

@@ -14,6 +14,8 @@ Usage example:
 """
 import logging
 
+import requests
+
 from data.policyManagerAdapter import PolicyManagerAdapter, PolicyRetrievalError
 from data.policyManagers.opa.opaPolicyManagerAdapter import OpaPolicyManagerAdapter
 
@@ -83,4 +85,60 @@ class PolicyManagerService:
             )
             raise PolicyManagerServiceError(
                 f"Failed to retrieve deployed policy version: {exc}"
+            ) from exc
+
+    def sync_policy_waiver(
+        self,
+        tenant: str,
+        waiver_type: str,
+        resource_id: str,
+        waiver_entry: dict,
+    ) -> dict:
+        """Sync an approved waiver entry to the configured policy manager."""
+        logger.info(
+            "Syncing waiver to OPA for tenant '%s' resource '%s' waiver type '%s'",
+            tenant, resource_id, waiver_type
+        )
+        try:
+            return self._adapter.sync_policy_waiver(
+                tenant=tenant,
+                waiver_type=waiver_type,
+                resource_id=resource_id,
+                waiver_entry=waiver_entry,
+            )
+        except (ValueError, PolicyRetrievalError, requests.RequestException, RuntimeError) as exc:
+            logger.error(
+                "OPA waiver sync failed for tenant '%s' resource '%s': %s",
+                tenant,
+                resource_id,
+                exc,
+            )
+            raise PolicyManagerServiceError(
+                f"Failed to sync waiver to OPA: {exc}"
+            ) from exc
+
+    def remove_policy_waiver(
+        self,
+        tenant: str,
+        waiver_type: str,
+        resource_id: str,
+        waiver_id: str,
+    ) -> None:
+        """Remove a waiver entry from the configured policy manager."""
+        try:
+            self._adapter.remove_policy_waiver(
+                tenant=tenant,
+                waiver_type=waiver_type,
+                resource_id=resource_id,
+                waiver_id=waiver_id,
+            )
+        except (ValueError, PolicyRetrievalError, requests.RequestException, RuntimeError) as exc:
+            logger.error(
+                "OPA waiver removal failed for tenant '%s' resource '%s': %s",
+                tenant,
+                resource_id,
+                exc,
+            )
+            raise PolicyManagerServiceError(
+                f"Failed to remove waiver from OPA: {exc}"
             ) from exc
