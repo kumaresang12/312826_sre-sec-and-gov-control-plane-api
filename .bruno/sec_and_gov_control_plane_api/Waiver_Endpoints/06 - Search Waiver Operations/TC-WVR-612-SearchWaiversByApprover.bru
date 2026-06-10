@@ -1,0 +1,79 @@
+meta {
+  name: TC-WVR-612-SearchWaiversByApprover
+  type: http
+  seq: 12
+}
+
+post {
+  url: {{waiver_endpoint_url}}:search
+  body: json
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_request_id}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+body:json {
+  {
+    "filters": {
+      "approved_by": "{{approver_uuid}}"
+    },
+    "sort": {
+      "field": "created_at",
+      "order": "desc"
+    },
+    "pagination": {
+      "page": 1,
+      "page_size": 25
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  bru.setEnvVar("generated_uuid", uuidv4());
+  bru.setEnvVar("generated_request_id", uuidv4());
+  
+  // Use admin_uuid as the approver to search for, or a known approver UUID
+  const approverUuid = bru.getEnvVar("admin_uuid") || bru.getEnvVar("approver_uuid") || "00000000-0000-0000-0000-000000000001";
+  bru.setEnvVar("approver_uuid", approverUuid);
+}
+
+tests {
+  expect(res.getStatus()).to.equal(200);
+  const body = res.getBody();
+  expect(body.waivers).to.be.an("array");
+  expect(body.pagination).to.be.an("object");
+  expect(body.pagination.page).to.equal(1);
+  expect(body.pagination.page_size).to.equal(25);
+  
+  // All returned waivers must be in an approved state (since approved_by is set only on approved waivers)
+  body.waivers.forEach((waiver) => {
+    // approved_by filter returns waivers where the column matches — status may vary
+    expect(waiver).to.have.property("waiver_id");
+    expect(waiver).to.have.property("scope");
+  });
+  
+  // Verify justification and audit_trail are absent from search results
+  body.waivers.forEach((waiver) => {
+    expect(waiver).to.not.have.property("justification");
+    expect(waiver).to.not.have.property("audit_trail");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

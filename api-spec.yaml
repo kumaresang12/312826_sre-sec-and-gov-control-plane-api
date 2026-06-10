@@ -48,6 +48,9 @@ tags:
       validation, search, and export. Supports SOC2 baseline controls for MVP.
   - name: Health
     description: Service health endpoints
+  - name: Waivers
+    description: Waiver lifecycle management — request, approve, reject, cancel, and renew
+      time-limited policy exceptions for resources.
 
 paths:
   /v1/policies/decide:
@@ -1218,6 +1221,7 @@ paths:
                   options:
                     include_raw_events: true
                     max_events_per_control: 20
+                    waiver_detail_level: expanded
               soc1NoOptions:
                 summary: SOC1 pack with no options
                 value:
@@ -1857,6 +1861,1000 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/waivers:
+    post:
+      tags:
+        - Waivers
+      summary: Create waiver request
+      description: |
+        Submits a new waiver request for a specific resource/action combination.
+        The waiver starts in `requested` status and must be approved by an authorized
+        approver before it takes effect.
+
+        **Business Rules:**
+        - `expires_at` must be in the future and no more than 90 days from now
+        - Duplicate active waivers (same tenant + scope + non-terminal status) are rejected with 409
+        - Wildcard scopes (`*`) are not permitted in MVP
+        - `justification` must be 20–5000 characters
+        - `metadata` must be ≤ 10 KB when serialised as JSON
+        - `evidence_refs` limited to 20 entries, each ≤ 2048 characters
+
+        **Required Roles:** tenant-admin, tenant-developer (enforced by OPA)
+      operationId: createWaiver
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID for correlating requests across services
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWaiverRequest'
+            examples:
+              connectorWaiver:
+                summary: Waiver for a connector deployment
+                value:
+                  scope:
+                    resource_type: "connector"
+                    resource_id: "sfdc-connector-v2"
+                    action: "deploy"
+                  justification: "Required for Q4 deployment — risk accepted by security team per JIRA-1234"
+                  expires_at: "2026-07-01T00:00:00Z"
+                  evidence_refs:
+                    - "https://jira.example.com/JIRA-1234"
+                  metadata:
+                    requested_by_team: "platform-engineering"
+              toolWaiverWithClassification:
+                summary: Waiver for a tool with classification
+                value:
+                  scope:
+                    resource_type: "tool"
+                    resource_id: "code-scanner-v3"
+                    action: "execute"
+                    classification: "confidential"
+                    region: "eu-west-1"
+                  justification: "Temporary access needed for compliance audit preparation in EU region"
+                  expires_at: "2026-06-15T23:59:59Z"
+      responses:
+        '201':
+          description: Waiver request created successfully
+          headers:
+            x-trace-id:
+              description: Echo of the request trace ID
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              description: Echo of the request ID
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaiverResponse'
+              example:
+                waiver_id: "49ce6f5b-2b98-4466-add7-82fcb2d5d8c3"
+                tenant_id: "tenant_a"
+                scope:
+                  resource_type: "connector"
+                  resource_id: "sfdc-connector-v2"
+                  action: "deploy"
+                  classification: null
+                  region: null
+                justification: "Required for Q4 deployment — risk accepted by security team per JIRA-1234"
+                status: "requested"
+                requested_by: "02be6e62-3db6-4f88-ae2b-e0035067daae"
+                requested_at: "2026-04-30T12:08:35.682009Z"
+                expires_at: "2026-07-01T00:00:00Z"
+                evidence_refs:
+                  - "https://jira.example.com/JIRA-1234"
+                approval_chain: []
+                parent_waiver_id: null
+                renewal_count: 0
+                metadata:
+                  requested_by_team: "platform-engineering"
+                audit_trail: null
+                created_at: "2026-04-30T12:08:35.682009Z"
+                updated_at: "2026-04-30T12:08:35.682009Z"
+        '400':
+          description: Bad request — validation failed (invalid scope, expiration, metadata size, etc.)
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                invalidExpiration:
+                  summary: Expiration date too far in the future
+                  value:
+                    error: "BAD_REQUEST"
+                    message: "Expiration date must be no more than 90 days from now"
+                    timestamp: 1768905388315571000
+                wildcardScope:
+                  summary: Wildcard not allowed
+                  value:
+                    error: "BAD_REQUEST"
+                    message: "Wildcard scopes ('*') are not permitted in MVP"
+                    timestamp: 1768905388315571000
+        '401':
+          description: Unauthorized — missing or invalid JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "UNAUTHORIZED"
+                message: "Invalid token"
+                timestamp: 1768905388315571000
+        '403':
+          description: Forbidden — role not permitted to create waivers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "FORBIDDEN"
+                message: "Access denied by authorization policy"
+                timestamp: 1768905388315571000
+        '409':
+          description: Conflict — an active waiver already exists for this scope
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "CONFLICT"
+                message: "An active waiver already exists for this scope"
+                timestamp: 1768905388315571000
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "INTERNAL_SERVER_ERROR"
+                message: "An unexpected server error occurred"
+                timestamp: 1768905388315571000
+
+  /v1/waivers/{waiver_id}:
+    delete:
+      tags:
+        - Waivers
+      summary: Cancel a waiver
+      description: |
+        Cancels a waiver request. Only the original requester can cancel.
+        The waiver must be in `requested` or `approved` status.
+
+        - If the waiver was in `requested` status, only the DB status is updated.
+        - If the waiver was in `approved` status, the OPA policy entry is also removed.
+
+        Emits a `waiver.cancelled` audit event.
+
+        **Required Roles:** tenant-admin, tenant-developer
+      operationId: cancelWaiver
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: waiver_id
+          in: path
+          required: true
+          description: Waiver unique identifier (UUID)
+          schema:
+            type: string
+            format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Waiver cancelled successfully
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaiverResponse'
+        '400':
+          description: Invalid waiver ID format
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden — caller's role is not permitted by policy, or caller is not the original requester
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Waiver not found
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Waiver is not in a cancellable status
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    get:
+      tags:
+        - Waivers
+      summary: Get waiver by ID
+      description: |
+        Retrieves a single waiver by its ID. Tenant isolation is enforced — a request
+        can only access waivers belonging to its own tenant.
+      operationId: getWaiver
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: waiver_id
+          in: path
+          required: true
+          description: Waiver unique identifier (UUID)
+          schema:
+            type: string
+            format: uuid
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: include_audit_trail
+          in: query
+          required: false
+          description: |
+            When true, includes the full audit trail of status transitions and
+            approvals/rejections for the waiver. Defaults to false.
+          schema:
+            type: boolean
+            default: false
+          example: true
+      responses:
+        '200':
+          description: Waiver retrieved successfully
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaiverResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden — caller's role is not permitted by policy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Waiver not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/waivers:active:
+    get:
+      tags:
+        - Waivers
+      summary: Get active waivers for caller tenant
+      description: |
+        Returns all active, non-expired waivers for the caller's tenant.
+        Tenant context is derived from the JWT; no tenant query parameter is used.
+        Supports incremental sync via `modified_since`.
+      operationId: getActiveWaivers
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: modified_since
+          in: query
+          required: false
+          description: |
+            ISO 8601 UTC timestamp for incremental sync. When provided,
+            only waivers with approved_time at or after this value are returned.
+          schema:
+            type: string
+            format: date-time
+          example: "2025-01-01T00:00:00Z"
+      responses:
+        '200':
+          description: Active waivers returned successfully
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActiveWaiversResponse'
+              example:
+                waivers:
+                  - waiver_id: "waiver-agent-001"
+                    scope:
+                      tenant_id: "tenant_a"
+                      resource_type: "agent"
+                      resource_id: "canvas-design-assistant"
+                      action: null
+                      classification: null
+                      region: "eu-west-1"
+                    expires_at: "2027-06-01T00:00:00Z"
+                count: 13
+                sync_timestamp: "2026-05-08T12:25:44.294624Z"
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '400':
+          description: Bad request — invalid request headers or query parameters
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+            x-request-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "BAD_REQUEST"
+                message: "query.modified_since: Input should be a valid datetime"
+                timestamp: 1768905388315571000
+        '503':
+          description: OPA service unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: "INTERNAL_SERVER_ERROR"
+                message: "An unexpected server error occurred"
+                timestamp: 1768905388315571000
+
+  /v1/waivers:search:
+    post:
+      tags:
+        - Waivers
+      summary: Search waivers with filters
+      description: |
+        Rich search across waivers within the caller's tenant. Supports filtering by
+        status, scope fields, dates, and other criteria. Results are paginated and sortable.
+      operationId: searchWaivers
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchWaiversRequest'
+            examples:
+              activeConnectorWaivers:
+                summary: Find active waivers for connectors
+                value:
+                  filters:
+                    status:
+                      - "approved"
+                    resource_type: "connector"
+                  sort:
+                    field: "expires_at"
+                    order: "asc"
+                  pagination:
+                    page: 1
+                    page_size: 25
+              expiringWaivers:
+                summary: Find waivers expiring soon
+                value:
+                  filters:
+                    status:
+                      - "approved"
+                    expires_before: "2026-06-15T00:00:00Z"
+                  sort:
+                    field: "expires_at"
+                    order: "asc"
+                  pagination:
+                    page: 1
+                    page_size: 50
+              myPendingWaivers:
+                summary: Find my pending waiver requests
+                value:
+                  filters:
+                    status:
+                      - "requested"
+                    requested_by: "user-uuid-abc"
+                  sort:
+                    field: "created_at"
+                    order: "desc"
+                  pagination:
+                    page: 1
+                    page_size: 25
+              basicSearch:
+                summary: Basic search with status and resource type
+                value:
+                  filters:
+                    status: ["requested", "approved"]
+                    resource_type: "connector"
+                  sort:
+                    field: "created_at"
+                    order: "desc"
+                  pagination:
+                    page: 1
+                    page_size: 25
+      responses:
+        '200':
+          description: Search results returned successfully
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchWaiversResponse'
+              example:
+                waivers:
+                  - waiver_id: "550e8400-e29b-41d4-a716-446655440000"
+                    tenant_id: "tenant-123"
+                    scope:
+                      resource_type: "connector"
+                      resource_id: "sfdc-connector-v2"
+                      action: "execute"
+                      classification: "restricted"
+                      region: "us-west-2"
+                    status: "approved"
+                    requested_by: "user-uuid-abc"
+                    requested_at: "2026-04-15T10:30:00Z"
+                    expires_at: "2026-07-01T00:00:00Z"
+                    approval_chain:
+                      - approver_id: "sec-admin-uuid-xyz"
+                        approved_at: "2026-04-16T14:00:00Z"
+                    renewal_count: 0
+                    created_at: "2026-04-15T10:30:00Z"
+                    updated_at: "2026-04-16T14:00:00Z"
+                pagination:
+                  page: 1
+                  page_size: 25
+                  total_count: 42
+                  total_pages: 2
+        '400':
+          description: Invalid search request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden — caller's role is not permitted by policy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/waivers/{waiver_id}:approve:
+    post:
+      tags:
+        - Waivers
+      summary: Approve a waiver request
+      description: |
+        Transitions a waiver from ``requested`` to ``approved``. Records the approver,
+        evidence references, and timestamp. Syncs the approved waiver to OPA for
+        policy evaluation. Emits a ``waiver.approved`` audit event.
+
+        **Constraints:**
+        - Only ``security-admin`` or ``platform-admin`` roles may approve.
+        - The requester cannot approve their own waiver (self-approval blocked).
+        - At least one evidence reference is required.
+        - Waiver must be in ``requested`` status.
+      operationId: approveWaiver
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: waiver_id
+          in: path
+          description: UUID of the waiver to approve
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApproveWaiverRequest'
+            examples:
+              approveWithEvidence:
+                summary: Approve with evidence and notes
+                value:
+                  evidence_refs:
+                    - "https://jira.example.com/RISK-1234"
+                    - "https://confluence.example.com/risk-assessment-sfdc"
+                  notes: "Risk assessment reviewed and accepted. Connector team has remediation plan for Q3."
+              minimalApproval:
+                summary: Approve with minimal evidence
+                value:
+                  evidence_refs:
+                    - "https://jira.example.com/RISK-5678"
+      responses:
+        '200':
+          description: Waiver approved successfully
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaiverResponse'
+        '400':
+          description: Invalid request (bad waiver_id format or validation failure)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden — caller lacks required role or self-approval attempted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Waiver not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Waiver is not in ``requested`` status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/waivers/{waiver_id}:reject:
+    post:
+      tags:
+        - Waivers
+      summary: Reject a waiver request
+      description: |
+        Transitions a waiver from ``requested`` to ``rejected``. Records the rejection
+        reason, reviewer, and timestamp. Emits a ``waiver.rejected`` audit event.
+        Rejected waivers are NOT synced to OPA.
+
+        **Constraints:**
+        - Only ``security-admin`` or ``platform-admin`` roles may reject.
+        - A rejection reason is required (10-2000 characters).
+        - Waiver must be in ``requested`` status.
+      operationId: rejectWaiver
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: waiver_id
+          in: path
+          description: UUID of the waiver to reject
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RejectWaiverRequest'
+            examples:
+              rejectWithReason:
+                summary: Reject with reason and notes
+                value:
+                  reason: "Risk assessment indicates unacceptable exposure. The connector has known CVEs that must be patched first."
+                  notes: "Please resubmit after CVE-2024-1234 is addressed."
+              minimalRejection:
+                summary: Reject with reason only
+                value:
+                  reason: "Insufficient justification provided. No risk assessment attached to the request."
+      responses:
+        '200':
+          description: Waiver rejected successfully
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaiverResponse'
+        '400':
+          description: Invalid request (bad waiver_id format or validation failure)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Waiver not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Waiver is not in ``requested`` status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /v1/waivers/{waiver_id}:renew:
+    post:
+      tags:
+        - Waivers
+      summary: Request renewal of an approved waiver
+      description: |
+        Creates a renewal request for an existing *approved* waiver.
+        A new waiver row is created with `status: requested`, linked to the
+        original via `parent_waiver_id`, and with `renewal_count` incremented by 1.
+        The original waiver remains `approved` throughout the renewal workflow.
+
+        Renewal is only permitted within ±30 days of the original waiver’s `expires_at`.
+        The new `expires_at` must be in the future and ≤ 90 days from now.
+        Emits a `waiver.renewal_requested` audit event.
+
+        **Constraints:**
+        - Only `tenant-admin` role may submit renewal requests.
+        - Original waiver must be in `approved` status.
+        - Request must be within ±30 days of the original waiver’s expiry date.
+        - New `expires_at` must be in the future and ≤ 90 days from now.
+      operationId: renewWaiver
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: waiver_id
+          in: path
+          description: UUID of the approved waiver to renew
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: x-trace-id
+          in: header
+          description: Distributed tracing ID
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: x-request-id
+          in: header
+          description: Unique identifier for this specific request
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenewWaiverRequest'
+            examples:
+              renewWithJustification:
+                summary: Renew with full justification and evidence
+                value:
+                  justification: "Continuing Q4 programme delivery — permanent solution delivery delayed to Q1 next year."
+                  expires_at: "2026-09-01T00:00:00Z"
+                  evidence_refs:
+                    - "https://jira.example.com/RISK-RENEW-001"
+                    - "https://confluence.example.com/q4-remediation-plan"
+              minimalRenewal:
+                summary: Renew with justification only
+                value:
+                  justification: "Extended timeline for remediation approved by security team in Q4 planning."
+                  expires_at: "2026-08-15T00:00:00Z"
+      responses:
+        '201':
+          description: Renewal request created successfully
+          headers:
+            x-trace-id:
+              schema:
+                type: string
+                format: uuid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaiverResponse'
+        '400':
+          description: |
+            Invalid request — bad waiver_id format, validation failure, or renewal
+            requested outside the ±30-day window around the original expiry date.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden — caller lacks required role
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Waiver not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Original waiver is not in ``approved`` status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
 components:
   securitySchemes:
     BearerAuth:
@@ -2023,16 +3021,19 @@ components:
                 category:
                   type: string
                   description: The category of resource being accessed (e.g. project, document)
+                  minLength: 1
                   maxLength: 100
                   example: "project"
                 action:
                   type: string
                   description: The action being performed (e.g. project.metadata.view)
+                  minLength: 1
                   maxLength: 100
                   example: "project.metadata.view"
                 role:
                   type: string
                   description: The role the caller holds in relation to the resource
+                  minLength: 1
                   maxLength: 100
                   example: "owner"
 
@@ -2506,6 +3507,14 @@ components:
               default: 1000
               description: Maximum number of events to include per control
               example: 1000
+            waiver_detail_level:
+              type: string
+              enum:
+                - minimal
+                - expanded
+              default: minimal
+              description: Controls whether waiver metadata is omitted or fully expanded in generated audit-event CSVs
+              example: expanded
 
     GenerateEvidencePackResponse:
       type: object
@@ -3389,6 +4398,543 @@ components:
           type: string
           description: Presigned S3 URL to download the evidence pack archive
           example: "https://local-riai-secgov-audit-files.s3.amazonaws.com/evidence-pack-6b1670b3-a755-4fa6-8fcd-e7e9822222e4.zip"
+
+    # ── Waiver Schemas ──────────────────────────────────────────────────────
+
+    WaiverStatus:
+      type: string
+      enum: [requested, approved, rejected, cancelled, expired]
+      description: Waiver lifecycle status
+      example: "requested"
+
+    ResourceType:
+      type: string
+      enum: [connector, tool, product, marketplace_asset, export, agent, model]
+      description: Type of resource a waiver applies to
+      example: "connector"
+
+    Classification:
+      type: string
+      enum: [public, confidential, restricted]
+      description: Data classification level
+      example: "confidential"
+
+    WaiverScope:
+      type: object
+      required:
+        - resource_type
+        - resource_id
+        - action
+      properties:
+        resource_type:
+          $ref: '#/components/schemas/ResourceType'
+        resource_id:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Specific resource identifier. No wildcards allowed in MVP.
+          example: "sfdc-connector-v2"
+        action:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: The denied action being waived
+          example: "deploy"
+        classification:
+          $ref: '#/components/schemas/Classification'
+        region:
+          type: string
+          maxLength: 50
+          description: Region identifier (optional refinement)
+          example: "eu-west-1"
+
+    ApprovalChainEntry:
+      type: object
+      required:
+        - approver_id
+        - approved_at
+      properties:
+        approver_id:
+          type: string
+          description: UUID of the approver
+          example: "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+        approved_at:
+          type: string
+          format: date-time
+          description: ISO 8601 timestamp of approval
+          example: "2026-05-02T10:30:00Z"
+        notes:
+          type: string
+          description: Optional approver notes
+        evidence_refs:
+          type: array
+          items:
+            type: string
+          description: Optional evidence references from the approver
+
+    RenewWaiverRequest:
+      type: object
+      required:
+        - justification
+        - expires_at
+      additionalProperties: false
+      description: |
+        Request body for POST /v1/waivers/{waiver_id}:renew.
+        Creates a renewal request for an existing *approved* waiver.
+        The new waiver enters `requested` status and must be approved
+        before it becomes active.
+      properties:
+        justification:
+          type: string
+          minLength: 20
+          maxLength: 5000
+          description: Business justification for the renewal request (20-5000 chars)
+          example: "Continuing Q4 programme delivery — permanent solution delivery delayed to Q1 next year."
+        expires_at:
+          type: string
+          format: date-time
+          description: New expiration date (ISO 8601). Must be in the future and ≤ 90 days from now.
+          example: "2026-09-01T00:00:00Z"
+        evidence_refs:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 2048
+          description: Links to evidence supporting the renewal (risk assessments, tickets, etc.)
+          example:
+            - "https://jira.example.com/RISK-RENEW-001"
+
+    ApproveWaiverRequest:
+      type: object
+      required:
+        - evidence_refs
+      additionalProperties: false
+      properties:
+        evidence_refs:
+          type: array
+          items:
+            type: string
+            maxLength: 2048
+          minItems: 1
+          maxItems: 20
+          description: Links to evidence supporting the approval (risk assessments, tickets, etc.). At least one required.
+        notes:
+          type: string
+          maxLength: 2000
+          description: Optional notes from the approver
+
+    RejectWaiverRequest:
+      type: object
+      required:
+        - reason
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 2000
+          description: Reason for rejecting the waiver request (10-2000 chars)
+        notes:
+          type: string
+          maxLength: 2000
+          description: Optional additional notes from the reviewer
+
+    CreateWaiverRequest:
+      type: object
+      required:
+        - scope
+        - justification
+        - expires_at
+      additionalProperties: false
+      properties:
+        scope:
+          $ref: '#/components/schemas/WaiverScope'
+        justification:
+          type: string
+          minLength: 20
+          maxLength: 5000
+          description: Business justification for the waiver request (20–5000 chars)
+          example: "Required for Q4 deployment — risk accepted by security team per JIRA-1234"
+        expires_at:
+          type: string
+          format: date-time
+          description: When the waiver should expire (ISO 8601). Must be in the future and ≤ 90 days.
+          example: "2026-07-01T00:00:00Z"
+        evidence_refs:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 2048
+          description: Links to external evidence (risk assessments, tickets, etc.)
+          example:
+            - "https://jira.example.com/JIRA-1234"
+        metadata:
+          type: object
+          additionalProperties: true
+          description: Free-form metadata (max 10 KB serialised)
+          example:
+            requested_by_team: "platform-engineering"
+
+    WaiverAuditTrailEntry:
+      type: object
+      properties:
+        audit_id:
+          type: string
+          format: uuid
+          description: Unique audit entry identifier
+        action:
+          type: string
+          description: Action performed
+          enum:
+            - created
+            - approved
+            - rejected
+            - cancelled
+            - expired
+            - renewed
+          example: "approved"
+        actor_id:
+          type: string
+          format: uuid
+          description: ID of the actor who performed the action
+        actor_role:
+          type: string
+          description: Role of the actor at time of action
+          example: "security-admin"
+        timestamp:
+          type: string
+          format: date-time
+          description: When the action occurred
+        details:
+          type: object
+          description: Action-specific details
+          additionalProperties: true
+
+    WaiverResponse:
+      type: object
+      required:
+        - waiver_id
+        - tenant_id
+        - scope
+        - justification
+        - status
+        - requested_by
+        - requested_at
+        - expires_at
+        - created_at
+        - updated_at
+      properties:
+        waiver_id:
+          type: string
+          format: uuid
+          description: Unique waiver identifier
+          example: "49ce6f5b-2b98-4466-add7-82fcb2d5d8c3"
+        tenant_id:
+          type: string
+          description: Tenant owning this waiver
+          example: "tenant_a"
+        scope:
+          $ref: '#/components/schemas/WaiverScope'
+        justification:
+          type: string
+          description: Business justification
+        status:
+          $ref: '#/components/schemas/WaiverStatus'
+        requested_by:
+          type: string
+          format: uuid
+          description: UUID of the user who requested the waiver
+          example: "02be6e62-3db6-4f88-ae2b-e0035067daae"
+        requested_at:
+          type: string
+          format: date-time
+          description: When the waiver was requested
+          example: "2026-04-30T12:08:35.682009Z"
+        expires_at:
+          type: string
+          format: date-time
+          description: When the waiver expires
+          example: "2026-07-01T00:00:00Z"
+        evidence_refs:
+          type: array
+          items:
+            type: string
+          description: External evidence references
+        approval_chain:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApprovalChainEntry'
+          description: Ordered list of approvals
+        parent_waiver_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: ID of the parent waiver (for renewals)
+        renewal_count:
+          type: integer
+          minimum: 0
+          description: Number of times this waiver has been renewed
+          example: 0
+        metadata:
+          type: object
+          additionalProperties: true
+          nullable: true
+          description: Free-form metadata
+        audit_trail:
+          type: array
+          nullable: true
+          items:
+            $ref: '#/components/schemas/WaiverAuditTrailEntry'
+          description: Immutable audit trail entries
+        created_at:
+          type: string
+          format: date-time
+          description: Record creation timestamp
+          example: "2026-04-30T12:08:35.682009Z"
+        updated_at:
+          type: string
+          format: date-time
+          description: Record last update timestamp
+          example: "2026-04-30T12:08:35.682009Z"
+
+    SearchWaiversRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        filters:
+          type: object
+          additionalProperties: false
+          properties:
+            status:
+              type: array
+              items:
+                $ref: '#/components/schemas/WaiverStatus'
+            resource_type:
+              $ref: '#/components/schemas/ResourceType'
+            resource_id:
+              type: string
+              maxLength: 255
+            action:
+              type: string
+              maxLength: 100
+            classification:
+              $ref: '#/components/schemas/Classification'
+            region:
+              type: string
+              maxLength: 50
+            requested_by:
+              type: string
+              format: uuid
+              description: Filter by requester UUID
+            approved_by:
+              type: string
+              format: uuid
+              description: Filter by approver UUID
+            expires_before:
+              type: string
+              format: date-time
+            expires_after:
+              type: string
+              format: date-time
+            created_after:
+              type: string
+              format: date-time
+            created_before:
+              type: string
+              format: date-time
+            parent_waiver_id:
+              type: string
+              format: uuid
+              description: Find renewals of a specific waiver
+        sort:
+          type: object
+          additionalProperties: false
+          properties:
+            field:
+              type: string
+              enum: [created_at, requested_at, expires_at, updated_at]
+              default: created_at
+            order:
+              type: string
+              enum: [asc, desc]
+              default: desc
+        pagination:
+          type: object
+          additionalProperties: false
+          properties:
+            page:
+              type: integer
+              minimum: 1
+              default: 1
+            page_size:
+              type: integer
+              minimum: 1
+              maximum: 100
+              default: 25
+
+    WaiverSummary:
+      type: object
+      description: |
+        Waiver representation returned from POST /v1/waivers:search.
+        Excludes `justification` (full text) and `audit_trail`.
+        Use GET /v1/waivers/{waiver_id} for complete details.
+      required:
+        - waiver_id
+        - tenant_id
+        - scope
+        - status
+        - requested_by
+        - requested_at
+        - expires_at
+        - created_at
+        - updated_at
+      properties:
+        waiver_id:
+          type: string
+          format: uuid
+          description: Unique waiver identifier
+        tenant_id:
+          type: string
+          description: Tenant owning this waiver
+        scope:
+          $ref: '#/components/schemas/WaiverScope'
+        status:
+          $ref: '#/components/schemas/WaiverStatus'
+        requested_by:
+          type: string
+          format: uuid
+          description: UUID of the user who requested the waiver
+        requested_at:
+          type: string
+          format: date-time
+          description: When the waiver was requested
+        expires_at:
+          type: string
+          format: date-time
+          description: When the waiver expires
+        evidence_refs:
+          type: array
+          items:
+            type: string
+          description: External evidence references
+        approval_chain:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApprovalChainEntry'
+          description: Ordered list of approvals
+        parent_waiver_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: ID of the parent waiver (for renewals)
+        renewal_count:
+          type: integer
+          minimum: 0
+          description: Number of times this waiver has been renewed
+        metadata:
+          type: object
+          additionalProperties: true
+          nullable: true
+          description: Free-form metadata
+        created_at:
+          type: string
+          format: date-time
+          description: Record creation timestamp
+        updated_at:
+          type: string
+          format: date-time
+          description: Record last update timestamp
+
+    SearchWaiversResponse:
+      type: object
+      description: |
+        Search results do not include `audit_trail` or full `justification` text.
+        Use GET /v1/waivers/{waiver_id} for complete details.
+      required:
+        - waivers
+        - pagination
+      properties:
+        waivers:
+          type: array
+          items:
+            $ref: '#/components/schemas/WaiverSummary'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+
+    ActiveWaiverScope:
+      type: object
+      required:
+        - tenant_id
+        - resource_type
+        - resource_id
+      properties:
+        tenant_id:
+          type: string
+          description: Tenant identifier derived from the caller's JWT
+          example: "tenant_a"
+        resource_type:
+          type: string
+          description: Type of resource the waiver applies to
+          example: "connector"
+        resource_id:
+          type: string
+          description: Specific resource identifier
+          example: "connector-restricted-source"
+        action:
+          type: string
+          nullable: true
+          description: Waived action, when present
+          example: "write"
+        classification:
+          type: string
+          nullable: true
+          description: Waiver classification, when present in OPA
+          example: "restricted"
+        region:
+          type: string
+          nullable: true
+          description: Waiver region, when present in OPA
+          example: "us-west-2"
+
+    ActiveWaiverItem:
+      type: object
+      required:
+        - waiver_id
+        - scope
+        - expires_at
+      properties:
+        waiver_id:
+          type: string
+          format: uuid
+          description: Unique waiver identifier
+        scope:
+          $ref: '#/components/schemas/ActiveWaiverScope'
+        expires_at:
+          type: string
+          format: date-time
+          description: When the waiver expires
+
+    ActiveWaiversResponse:
+      type: object
+      required:
+        - waivers
+        - count
+        - sync_timestamp
+      properties:
+        waivers:
+          type: array
+          items:
+            $ref: '#/components/schemas/ActiveWaiverItem'
+        count:
+          type: integer
+          minimum: 0
+          description: Number of active waivers returned
+        sync_timestamp:
+          type: string
+          format: date-time
+          description: Timestamp when the active waiver snapshot was generated
 
   examples:
     JWTTokenExample:

@@ -244,3 +244,60 @@ class TestAuthorizationDenyOnEndpoints:
         assert body["error"] == "FORBIDDEN"
         assert "timestamp" in body
         assert isinstance(body["timestamp"], int)
+
+    # -- Waiver endpoints --------------------------------------------------
+
+    def test_create_waiver_returns_403_when_denied(self, denied_client):
+        from datetime import datetime, timedelta, timezone
+        future = (datetime.now(timezone.utc) + timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        response = denied_client.post(
+            "/v1/waivers",
+            json={
+                "scope": {
+                    "resource_type": "connector",
+                    "resource_id": "test-connector",
+                    "action": "execute",
+                },
+                "justification": "Integration test — should be denied by OPA policy before persistence",
+                "expires_at": future,
+            },
+        )
+        assert response.status_code == 403
+
+    def test_get_waiver_returns_403_when_denied(self, denied_client):
+        response = denied_client.get(
+            "/v1/waivers/00000000-0000-4000-8000-000000000000",
+        )
+        assert response.status_code == 403
+
+    def test_search_waivers_returns_403_when_denied(self, denied_client):
+        response = denied_client.post(
+            "/v1/waivers:search",
+            json={"filters": {}},
+        )
+        assert response.status_code == 403
+
+    def test_cancel_waiver_returns_403_when_denied(self, denied_client):
+        response = denied_client.delete(
+            "/v1/waivers/00000000-0000-4000-8000-000000000000",
+        )
+        assert response.status_code == 403
+
+    def test_approve_waiver_returns_403_when_denied(self, denied_client):
+        response = denied_client.post(
+            "/v1/waivers/00000000-0000-4000-8000-000000000000:approve",
+            json={
+                "evidence_refs": ["https://jira.example.com/TEST-001"],
+                "notes": "Test approval — should be denied",
+            },
+        )
+        assert response.status_code == 403
+
+    def test_reject_waiver_returns_403_when_denied(self, denied_client):
+        response = denied_client.post(
+            "/v1/waivers/00000000-0000-4000-8000-000000000000:reject",
+            json={
+                "reason": "Test rejection — should be denied by OPA policy",
+            },
+        )
+        assert response.status_code == 403

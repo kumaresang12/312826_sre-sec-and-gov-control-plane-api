@@ -17,6 +17,7 @@ Test organisation:
   TestEventsToCsv                    — CSV serialisation unit tests
 """
 import asyncio
+import json
 import uuid
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, call, patch
@@ -30,7 +31,9 @@ from service.evidencePackGenerationService import (
     _AUDIT_EVENT_COLUMNS,
     _ESTIMATED_COMPLETION_SECONDS,
     _build_audit_event_filters,
+    _enrich_events_with_waiver_data,
     _events_to_csv,
+    _flatten_waivers_applied,
     _fnmatch_to_sql_like,
     _generate_pack_content,
     _is_valid_uuid,
@@ -502,9 +505,9 @@ class TestGenerateEndpointAuthAndTenant:
     """Verify authentication and tenant-derivation rules are enforced."""
 
     def test_returns_4xx_without_bearer_token(self, unauthed_client):
-        """Requests without a Bearer token are rejected (401 or 403)."""
+        """Requests without a Bearer token are rejected with 401 (HTTPBearer auto_error=False + explicit guard)."""
         response = unauthed_client.post("/v1/evidence-packs:generate", json=_VALID_BODY)
-        assert response.status_code in (401, 403)
+        assert response.status_code == 401
 
     def test_returns_401_when_realm_not_derivable_from_issuer(self, mock_adapter):
         """401 is returned when the JWT issuer contains no recognisable realm."""
@@ -1342,6 +1345,222 @@ class TestIsValidUuid:
 
 
 # ===========================================================================
+# Waiver enrichment helper tests
+# ===========================================================================
+
+
+WAIVER_ID = "11111111-1111-1111-1111-111111111111"
+REQUESTED_BY = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+APPROVED_BY = "9d998c28-2c1e-4383-93ba-d2a14d16e3d4"
+
+
+def _event_with_waivers(waivers_applied: list[dict]) -> dict:
+    return {
+        "event_id": uuid.uuid4(),
+        "tenant_id": TENANT_ID,
+        "timestamp": "2026-01-02T03:04:05+00:00",
+        "payload": {
+            "response_payload": {
+                "decision": "allow",
+                "waivers_applied": waivers_applied,
+            }
+        },
+    }
+
+
+@pytest.mark.asyncio
+async def test_enrich_events_minimal_mode_waiver_event_sets_ids_without_db_lookup():
+    mock_db = AsyncMock()
+    events = [_event_with_waivers([{"waiver_id": WAIVER_ID, "approved_by": APPROVED_BY}])]
+
+    enriched = await _enrich_events_with_waiver_data(events, TENANT_ID, "minimal", mock_db)
+
+    assert enriched[0]["waiver_ids"] == json.dumps([WAIVER_ID])
+    assert "waiver_metadata" not in enriched[0]
+    mock_db.find.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_enrich_events_minimal_mode_non_waiver_event_sets_empty_ids_array():
+    mock_db = AsyncMock()
+    events = [_event_with_waivers([])]
+
+    enriched = await _enrich_events_with_waiver_data(events, TENANT_ID, "minimal", mock_db)
+
+    assert enriched[0]["waiver_ids"] == ""
+    assert "waiver_metadata" not in enriched[0]
+    mock_db.find.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_enrich_events_expanded_mode_uses_db_row_metadata():
+    approved_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    mock_db = AsyncMock()
+    mock_db.find.return_value = [{
+        "waiver_id": uuid.UUID(WAIVER_ID),
+        "requested_by": uuid.UUID(REQUESTED_BY),
+        "approved_by": uuid.UUID(APPROVED_BY),
+        "approved_at": approved_at,
+        "status": "approved",
+        "evidence_refs": [],
+    }]
+    events = [_event_with_waivers([{"waiver_id": WAIVER_ID, "approved_by": APPROVED_BY}])]
+
+    enriched = await _enrich_events_with_waiver_data(events, TENANT_ID, "expanded", mock_db)
+
+    assert enriched[0]["waiver_ids"] == json.dumps([WAIVER_ID])
+    assert json.loads(enriched[0]["waiver_metadata"]) == [{
+        "waiver_id": WAIVER_ID,
+        "requested_by": REQUESTED_BY,
+        "approved_by": APPROVED_BY,
+        "approved_at": "2026-01-01T00:00:00Z",
+        "waiver_override_timestamp": "2026-01-02T03:04:05+00:00",
+        "evidence_refs": [],
+    }]
+
+
+@pytest.mark.asyncio
+async def test_enrich_events_expanded_mode_omits_none_metadata_fields():
+    mock_db = AsyncMock()
+    mock_db.find.return_value = [{
+        "waiver_id": uuid.UUID(WAIVER_ID),
+        "requested_by": None,
+        "approved_by": None,
+        "approved_at": None,
+        "status": "approved",
+        "evidence_refs": None,
+    }]
+    events = [_event_with_waivers([{"waiver_id": WAIVER_ID}])]
+
+    enriched = await _enrich_events_with_waiver_data(events, TENANT_ID, "expanded", mock_db)
+
+    assert json.loads(enriched[0]["waiver_metadata"]) == [{
+        "waiver_id": WAIVER_ID,
+        "waiver_override_timestamp": "2026-01-02T03:04:05+00:00",
+    }]
+
+
+@pytest.mark.asyncio
+async def test_enrich_events_expanded_mode_empty_waivers_uses_empty_cells():
+    mock_db = AsyncMock()
+    events = [_event_with_waivers([])]
+
+    enriched = await _enrich_events_with_waiver_data(events, TENANT_ID, "expanded", mock_db)
+
+    assert enriched[0]["waiver_ids"] == ""
+    assert enriched[0]["waiver_metadata"] == ""
+
+
+@pytest.mark.asyncio
+async def test_enrich_events_expanded_mode_falls_back_when_waiver_not_in_db():
+    missing_id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+    mock_db = AsyncMock()
+    mock_db.find.return_value = []
+    events = [_event_with_waivers([{"waiver_id": missing_id, "approved_by": APPROVED_BY}])]
+
+    enriched = await _enrich_events_with_waiver_data(events, TENANT_ID, "expanded", mock_db)
+
+    assert json.loads(enriched[0]["waiver_metadata"]) == [{
+        "waiver_id": missing_id,
+        "approved_by": APPROVED_BY,
+        "waiver_override_timestamp": "2026-01-02T03:04:05+00:00",
+        "evidence_refs": [],
+    }]
+
+
+@pytest.mark.asyncio
+async def test_enrich_events_expanded_mode_ignores_invalid_waiver_ids_in_lookup():
+    valid_id = WAIVER_ID
+    invalid_id = "waiver-tool-002"
+    approved_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    mock_db = AsyncMock()
+    mock_db.find.return_value = [{
+        "waiver_id": uuid.UUID(valid_id),
+        "requested_by": uuid.UUID(REQUESTED_BY),
+        "approved_by": uuid.UUID(APPROVED_BY),
+        "approved_at": approved_at,
+        "status": "approved",
+        "evidence_refs": [],
+    }]
+    events = [_event_with_waivers([
+        {"waiver_id": valid_id, "approved_by": APPROVED_BY},
+        {"waiver_id": invalid_id, "approved_by": APPROVED_BY},
+    ])]
+
+    enriched = await _enrich_events_with_waiver_data(events, TENANT_ID, "expanded", mock_db)
+
+    assert mock_db.find.call_count == 1
+    find_filters = mock_db.find.call_args.kwargs["filters"]
+    waiver_filter = next(f for f in find_filters if f["field"] == "waiver_id")
+    assert waiver_filter["value"] == [valid_id]
+
+    metadata = json.loads(enriched[0]["waiver_metadata"])
+    assert metadata[0]["waiver_id"] == valid_id
+    assert metadata[1]["waiver_id"] == invalid_id
+
+
+@pytest.mark.asyncio
+async def test_enrich_events_expanded_mode_serializes_datetime_event_timestamp():
+    approved_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    event_timestamp = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+    mock_db = AsyncMock()
+    mock_db.find.return_value = [{
+        "waiver_id": uuid.UUID(WAIVER_ID),
+        "requested_by": uuid.UUID(REQUESTED_BY),
+        "approved_by": uuid.UUID(APPROVED_BY),
+        "approved_at": approved_at,
+        "status": "approved",
+        "evidence_refs": [],
+    }]
+    events = [{
+        "event_id": uuid.uuid4(),
+        "tenant_id": TENANT_ID,
+        "timestamp": event_timestamp,
+        "payload": {
+            "response_payload": {
+                "decision": "allow",
+                "waivers_applied": [{"waiver_id": WAIVER_ID, "approved_by": APPROVED_BY}],
+            }
+        },
+    }]
+
+    enriched = await _enrich_events_with_waiver_data(events, TENANT_ID, "expanded", mock_db)
+
+    assert json.loads(enriched[0]["waiver_metadata"]) == [{
+        "waiver_id": WAIVER_ID,
+        "requested_by": REQUESTED_BY,
+        "approved_by": APPROVED_BY,
+        "approved_at": "2026-01-01T00:00:00Z",
+        "waiver_override_timestamp": "2026-01-02T03:04:05Z",
+        "evidence_refs": [],
+    }]
+
+
+@pytest.mark.asyncio
+async def test_enrich_events_expanded_mode_preserves_two_waivers_as_self_describing_objects():
+    mock_db = AsyncMock()
+    mock_db.find.return_value = [
+        {"waiver_id": "a", "requested_by": None, "approved_by": "approver-a", "approved_at": None, "status": "approved", "evidence_refs": []},
+        {"waiver_id": "b", "requested_by": None, "approved_by": "approver-b", "approved_at": None, "status": "approved", "evidence_refs": []},
+    ]
+    events = [_event_with_waivers([{"waiver_id": "a"}, {"waiver_id": "b"}])]
+
+    enriched = await _enrich_events_with_waiver_data(events, TENANT_ID, "expanded", mock_db)
+
+    assert json.loads(enriched[0]["waiver_ids"]) == ["a", "b"]
+    metadata = json.loads(enriched[0]["waiver_metadata"])
+    assert len(metadata) == 2
+    assert metadata[0]["waiver_id"] == "a"
+    assert metadata[1]["waiver_id"] == "b"
+
+
+def test_flatten_waivers_applied_replaces_agent_parent_with_sub_waivers():
+    entry = {"waiver_id": "top-level-id", "waivers": [{"waiver_id": "a"}, {"waiver_id": "b"}]}
+
+    assert _flatten_waivers_applied([entry]) == [{"waiver_id": "a"}, {"waiver_id": "b"}]
+
+
+# ===========================================================================
 # _events_to_csv helper tests
 # ===========================================================================
 
@@ -1392,6 +1611,20 @@ class TestEventsToCsv:
         result = _events_to_csv([self._make_event()], include_raw_events=True).decode("utf-8")
         header = result.splitlines()[0]
         assert "payload" in header
+
+    def test_waiver_metadata_excluded_in_minimal_mode(self):
+        """Minimal waiver detail mode drops the waiver_metadata column entirely."""
+        event = self._make_event()
+        event.pop("waiver_metadata", None)
+        result = _events_to_csv([event], waiver_detail_level="minimal").decode("utf-8")
+        header_cols = result.splitlines()[0].split(",")
+        assert "waiver_metadata" not in header_cols
+
+    def test_waiver_metadata_included_in_expanded_mode(self):
+        """Expanded waiver detail mode keeps the waiver_metadata column available."""
+        result = _events_to_csv([self._make_event()], waiver_detail_level="expanded").decode("utf-8")
+        header_cols = result.splitlines()[0].split(",")
+        assert "waiver_metadata" in header_cols
 
     def test_multiple_events_produce_multiple_data_rows(self):
         """N events produce N data rows (plus one header row)."""

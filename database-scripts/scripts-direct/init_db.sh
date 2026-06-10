@@ -384,6 +384,106 @@ CREATE TRIGGER trg_evidence_audit_immutable_delete
 " "Creating DELETE trigger on evidence_audit_trail"
 echo ""
 
+# Create Waivers table
+echo -e "${GREEN}=== Creating Waivers Table ===${NC}"
+execute_sql_block "
+SET search_path TO $DB_SCHEMA;
+
+CREATE TABLE IF NOT EXISTS waivers (
+    waiver_id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id           VARCHAR(255) NOT NULL,
+    -- Scope fields (composite scope)
+    scope_resource_type VARCHAR(100) NOT NULL,
+    scope_resource_id   VARCHAR(255) NOT NULL,
+    scope_action        VARCHAR(100) NOT NULL,
+    scope_model_id      VARCHAR(255),
+    scope_usage_type    VARCHAR(100),
+    scope_classification VARCHAR(50),
+    scope_region        VARCHAR(50),
+    -- Lifecycle
+    justification       TEXT NOT NULL,
+    status              VARCHAR(50) NOT NULL DEFAULT 'requested',
+    requested_by        UUID NOT NULL,
+    requested_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at          TIMESTAMPTZ NOT NULL,
+    max_duration_days   INT NOT NULL DEFAULT 90,
+    -- Approval
+    approved_by         UUID,
+    approved_at         TIMESTAMPTZ,
+    approval_notes      TEXT,
+    approval_evidence_refs JSONB DEFAULT '[]'::jsonb,
+    rejected_by         UUID,
+    rejected_at         TIMESTAMPTZ,
+    rejection_reason    TEXT,
+    -- Cancellation tracking
+    cancelled_at        TIMESTAMPTZ,
+    -- Evidence references
+    evidence_refs       JSONB NOT NULL DEFAULT '[]'::jsonb,
+    -- Renewal tracking
+    parent_waiver_id    UUID REFERENCES waivers(waiver_id),
+    renewal_count       INT NOT NULL DEFAULT 0,
+    -- Notification tracking
+    last_notification_at TIMESTAMPTZ,
+    -- Metadata
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    version             INT NOT NULL DEFAULT 1,
+    -- Constraints
+    CONSTRAINT chk_status CHECK (status IN (
+        'requested', 'approved', 'rejected', 'cancelled', 'expired'
+    )),
+    CONSTRAINT chk_scope_resource_type CHECK (scope_resource_type IN (
+        'connector', 'tool', 'product', 'marketplace_asset', 'export', 'agent', 'model'
+    )),
+    CONSTRAINT chk_expires_future CHECK (expires_at > requested_at),
+    CONSTRAINT chk_max_duration CHECK (
+        expires_at <= requested_at + (max_duration_days || ' days')::interval
+    ),
+    CONSTRAINT chk_no_self_approval CHECK (approved_by IS DISTINCT FROM requested_by),
+
+    CONSTRAINT chk_approved_fields CHECK (
+        status != 'approved'
+        OR (approved_by IS NOT NULL AND approved_at IS NOT NULL)
+    ),
+    CONSTRAINT chk_rejected_fields CHECK (
+        status != 'rejected'
+        OR (rejected_by IS NOT NULL AND rejected_at IS NOT NULL AND rejection_reason IS NOT NULL)
+    )
+);
+" "Creating waivers table"
+
+# Indexes for waivers
+execute_sql "SET search_path TO $DB_SCHEMA; CREATE INDEX IF NOT EXISTS idx_waivers_tenant ON waivers(tenant_id);" "Creating index idx_waivers_tenant"
+execute_sql "SET search_path TO $DB_SCHEMA; CREATE INDEX IF NOT EXISTS idx_waivers_status ON waivers(status);" "Creating index idx_waivers_status"
+execute_sql "SET search_path TO $DB_SCHEMA; CREATE INDEX IF NOT EXISTS idx_waivers_expires ON waivers(expires_at) WHERE status = 'approved';" "Creating partial index idx_waivers_expires"
+execute_sql "SET search_path TO $DB_SCHEMA; CREATE INDEX IF NOT EXISTS idx_waivers_scope_lookup ON waivers(tenant_id, scope_resource_type, scope_resource_id, scope_action, status) WHERE status = 'approved';" "Creating partial composite index idx_waivers_scope_lookup"
+execute_sql "SET search_path TO $DB_SCHEMA; CREATE INDEX IF NOT EXISTS idx_waivers_scope_model_lookup ON waivers(tenant_id, scope_resource_type, scope_resource_id, scope_model_id, scope_usage_type, status) WHERE status = 'approved';" "Creating partial composite index idx_waivers_scope_model_lookup"
+execute_sql "SET search_path TO $DB_SCHEMA; CREATE INDEX IF NOT EXISTS idx_waivers_requested_by ON waivers(requested_by);" "Creating index idx_waivers_requested_by"
+execute_sql "SET search_path TO $DB_SCHEMA; CREATE INDEX IF NOT EXISTS idx_waivers_parent ON waivers(parent_waiver_id) WHERE parent_waiver_id IS NOT NULL;" "Creating index idx_waivers_parent"
+
+# Trigger/function to keep updated_at current
+execute_sql_block "
+SET search_path TO $DB_SCHEMA;
+
+CREATE OR REPLACE FUNCTION set_updated_at()
+RETURNS TRIGGER AS \$\$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+\$\$ LANGUAGE plpgsql;
+" "Creating set_updated_at trigger function"
+
+execute_sql_block "
+SET search_path TO $DB_SCHEMA;
+
+DROP TRIGGER IF EXISTS trg_waivers_set_updated_at ON waivers;
+CREATE TRIGGER trg_waivers_set_updated_at
+    BEFORE UPDATE ON waivers
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+" "Creating updated_at trigger on waivers"
+
+
 # Verify all tables were created
 echo -e "${GREEN}=== Verifying Tables ===${NC}"
 TABLES=$(psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -t -c "
