@@ -521,7 +521,7 @@ async def authorize_request(request: Request, uri: str, verb: str, trace_headers
         "Content-Type": "application/json",
     }
     payload = {"data": {"api": {"uri": uri, "verb": verb}}}
-    if metadata:
+    if metadata is not None:
         payload["data"]["metadata"] = metadata
 
     try:

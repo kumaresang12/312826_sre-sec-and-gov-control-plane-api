@@ -43,12 +43,11 @@ class TestMainModule:
             }
         }
 
+        from fastapi import HTTPException
         with patch("app.main.get_config", return_value={"metadataValidation": {"maxAttributes": 2}}):
-            with pytest.raises(Exception) as exc_info:
+            with pytest.raises(HTTPException) as exc_info:
                 validate_metadata_block(metadata)
 
-        from fastapi import HTTPException
-        assert isinstance(exc_info.value, HTTPException)
         assert exc_info.value.status_code == 400
         assert "attribute count" in exc_info.value.detail.lower()
         assert "2" in exc_info.value.detail
