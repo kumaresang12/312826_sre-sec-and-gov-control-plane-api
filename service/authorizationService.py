@@ -215,9 +215,7 @@ def build_opa_input(mapped_claims: Dict[str, Any], request_data: Dict[str, Any],
                 "usage_type": model_data.get("usage_type")
             }
         if "metadata" in request_data.get("data", {}):
-            result["jsonRequest"] = {
-                "data": request_data["data"]["metadata"]
-            }
+            result.setdefault("jsonRequest", {})["data"] = request_data["data"]["metadata"]
         if "classification_context" in request_data.get("data", {}):
             result["classification_context"] = request_data["data"]["classification_context"]
         if "access_context" in request_data.get("data", {}):

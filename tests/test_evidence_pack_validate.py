@@ -65,7 +65,7 @@ def client():
         from app.main import app, verify_token, get_pack_tenant_id
 
         app.dependency_overrides[verify_token] = lambda: {"sub": "test-user", "tenant_id": "tenant-001", "iss": "https://keycloak.example.com/realms/tenant-001"}
-        app.dependency_overrides[get_pack_tenant_id] = lambda: None
+        app.dependency_overrides[get_pack_tenant_id] = lambda: "test-tenant"
         with TestClient(app) as test_client:
             yield test_client
         app.dependency_overrides.pop(verify_token, None)

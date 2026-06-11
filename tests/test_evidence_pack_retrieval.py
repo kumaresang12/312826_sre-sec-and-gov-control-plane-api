@@ -108,7 +108,7 @@ def authed_client(mock_adapter):
     from app.main import get_pack_tenant_id
 
     app.dependency_overrides[verify_token] = lambda: MOCK_TOKEN_PAYLOAD
-    app.dependency_overrides[get_pack_tenant_id] = lambda: None
+    app.dependency_overrides[get_pack_tenant_id] = lambda: TENANT_ID
 
     async def _get_adapter():
         return mock_adapter

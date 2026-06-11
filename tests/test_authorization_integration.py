@@ -89,7 +89,7 @@ def denied_client(mock_adapter):
     """TestClient where the Decision API HTTP call returns deny (403)."""
     app.dependency_overrides[verify_token] = lambda: MOCK_TOKEN_PAYLOAD
     # Bypass pack-tenant isolation so authorize_request is reached on pack-scoped endpoints.
-    app.dependency_overrides[get_pack_tenant_id] = lambda: None
+    app.dependency_overrides[get_pack_tenant_id] = lambda: "test-tenant"
 
     async def _override_get_adapter():
         return mock_adapter

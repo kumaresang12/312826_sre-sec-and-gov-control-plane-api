@@ -62,7 +62,7 @@ def client():
 
         from app.main import app, verify_token, get_pack_tenant_id
         app.dependency_overrides[verify_token] = lambda: {"sub": "test-user", "tenant_id": "test-tenant", "iss": "https://keycloak.example.com/realms/test-tenant"}
-        app.dependency_overrides[get_pack_tenant_id] = lambda: None
+        app.dependency_overrides[get_pack_tenant_id] = lambda: "test-tenant"
         with patch("app.main.authorize_request", new_callable=AsyncMock):
             with TestClient(app) as test_client:
                 yield test_client
