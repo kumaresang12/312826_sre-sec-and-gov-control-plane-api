@@ -19,7 +19,8 @@ CONFIG = {
     "opa": {
         "url": os.getenv("OPA_URL", "http://opa.opa.svc.cluster.local:8181"),
         "authzPolicy": os.getenv("OPA_AUTHZ_POLICY", "/v1/data/authz/v1/decision/decision"),
-        "policyVersion": os.getenv("OPA_POLICY_VERSION", "v1.0.0")
+        "policyVersion": os.getenv("OPA_POLICY_VERSION", "v1.0.0"),
+        "token": os.getenv("OPA_BEARER_TOKEN", "")
     },
     "decision_api_url": os.getenv("DECISION_API_URL", "http://localhost:8003"),
     "postgres": {

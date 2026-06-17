@@ -218,6 +218,7 @@ jobs:
         OPA_URL=/riai/opa/endpoint
         OPA_AUTHZ_POLICY=/riai/secgov/opa_authz_policy
         OPA_POLICY_VERSION=/riai/secgov/opa_policy_version
+        OPA_BEARER_TOKEN=/riai/opa/bearer_token
         # ── Decision API ───────────────────────────────────────────────────
         DECISION_API_URL=/riai/secgov/decision_api_url
         # ── PostgreSQL ─────────────────────────────────────────────────────

@@ -90,18 +90,38 @@ class OpaPolicyManagerAdapter(PolicyManagerAdapter):
     def __init__(self) -> None:
         config = get_config()
         self._opa_url: str = config["opa"]["url"]
+        self._opa_token: str = config.get("opa", {}).get("token", "")
+
+    def _build_headers(self) -> dict[str, str]:
+        """Build HTTP headers including authorization token if configured."""
+        headers = {"Content-Type": "application/json"}
+        if self._opa_token:
+            headers["Authorization"] = f"Bearer {self._opa_token}"
+        return headers
 
     def _request_json(self, relative_path: str, *, log_label: str) -> dict:
         """Execute a GET request against OPA and return the JSON body."""
         url = f"{self._opa_url}/{relative_path}"
         logger.info("Fetching OPA %s: GET %s", log_label, url)
         try:
-            response = requests.get(url, timeout=_OPA_TIMEOUT_SECONDS)
+            response = requests.get(url, headers=self._build_headers(), timeout=_OPA_TIMEOUT_SECONDS)
         except requests.RequestException as exc:
             logger.error("OPA request failed for %s: %s", log_label, exc)
             raise PolicyRetrievalError(
                 f"Failed to reach OPA at '{url}': {exc}"
             ) from exc
+
+        if response.status_code == 401:
+            logger.error("OPA authentication failed for %s: HTTP 401", log_label)
+            raise PolicyRetrievalError(
+                f"OPA authentication failed for {log_label} (HTTP 401)"
+            )
+
+        if response.status_code == 403:
+            logger.error("OPA authorization denied for %s: HTTP 403", log_label)
+            raise PolicyRetrievalError(
+                f"OPA authorization denied for {log_label} (HTTP 403)"
+            )
 
         if response.status_code != 200:
             logger.error(
@@ -249,7 +269,11 @@ class OpaPolicyManagerAdapter(PolicyManagerAdapter):
             {"op": "add", "path": "/-", "value": normalized_entry}
         ]
 
-        patch_headers = {"Content-Type": "application/json-patch+json"}
+        patch_headers = {
+            "Content-Type": "application/json-patch+json"
+        }
+        if self._opa_token:
+            patch_headers["Authorization"] = f"Bearer {self._opa_token}"
 
         last_exc: Exception | None = None
 
@@ -271,6 +295,14 @@ class OpaPolicyManagerAdapter(PolicyManagerAdapter):
                     _sleep_before_retry(attempt)
                     continue
 
+                if patch_response.status_code == 401:
+                    logger.error("OPA authentication failed for waiver sync: HTTP 401")
+                    raise requests.HTTPError("OPA authentication failed (HTTP 401)", response=patch_response)
+
+                if patch_response.status_code == 403:
+                    logger.error("OPA authorization denied for waiver sync: HTTP 403")
+                    raise requests.HTTPError("OPA authorization denied (HTTP 403)", response=patch_response)
+
                 if patch_response.ok:
                     return normalized_entry
 
@@ -279,7 +311,7 @@ class OpaPolicyManagerAdapter(PolicyManagerAdapter):
                     put_response = requests.put(
                         url,
                         json=[normalized_entry],
-                        headers={"Content-Type": "application/json"},
+                        headers=self._build_headers(),
                         timeout=_OPA_TIMEOUT_SECONDS,
                     )
 
@@ -290,6 +322,14 @@ class OpaPolicyManagerAdapter(PolicyManagerAdapter):
                         )
                         _sleep_before_retry(attempt)
                         continue
+
+                    if put_response.status_code == 401:
+                        logger.error("OPA authentication failed for waiver PUT: HTTP 401")
+                        raise requests.HTTPError("OPA authentication failed (HTTP 401)", response=put_response)
+
+                    if put_response.status_code == 403:
+                        logger.error("OPA authorization denied for waiver PUT: HTTP 403")
+                        raise requests.HTTPError("OPA authorization denied (HTTP 403)", response=put_response)
 
                     put_response.raise_for_status()
                     return normalized_entry
@@ -338,9 +378,17 @@ class OpaPolicyManagerAdapter(PolicyManagerAdapter):
         # mutations per resource. If higher concurrency is required, consider
         # a locking mechanism or an external store with atomic operations.
         try:
-            response = requests.get(resource_url, timeout=_OPA_TIMEOUT_SECONDS)
+            response = requests.get(resource_url, headers=self._build_headers(), timeout=_OPA_TIMEOUT_SECONDS)
         except requests.RequestException as exc:
             raise PolicyRetrievalError(f"Failed to read OPA waiver data: {exc}") from exc
+
+        if response.status_code == 401:
+            logger.error("OPA authentication failed for waiver read: HTTP 401")
+            raise PolicyRetrievalError("OPA authentication failed for waiver read (HTTP 401)")
+
+        if response.status_code == 403:
+            logger.error("OPA authorization denied for waiver read: HTTP 403")
+            raise PolicyRetrievalError("OPA authorization denied for waiver read (HTTP 403)")
 
         if response.status_code == 404 or (response.status_code == 200 and not response.json().get("result")):
             logger.info("No OPA entries found for %s/%s — nothing to remove", waiver_type, resource_id)
@@ -371,16 +419,28 @@ class OpaPolicyManagerAdapter(PolicyManagerAdapter):
             try:
                 put_resp = requests.put(
                     resource_url, json=put_data,
-                    headers={"Content-Type": "application/json"},
+                    headers=self._build_headers(),
                     timeout=_OPA_TIMEOUT_SECONDS,
                 )
+                if put_resp.status_code == 401:
+                    logger.error("OPA authentication failed for waiver update: HTTP 401")
+                    raise PolicyRetrievalError("OPA authentication failed for waiver update (HTTP 401)")
+                if put_resp.status_code == 403:
+                    logger.error("OPA authorization denied for waiver update: HTTP 403")
+                    raise PolicyRetrievalError("OPA authorization denied for waiver update (HTTP 403)")
                 put_resp.raise_for_status()
             except requests.RequestException as exc:
                 raise PolicyRetrievalError(f"Failed to update OPA waiver data: {exc}") from exc
         else:
             # Array is empty — remove the resource key entirely
             try:
-                del_resp = requests.delete(resource_url, timeout=_OPA_TIMEOUT_SECONDS)
+                del_resp = requests.delete(resource_url, headers=self._build_headers(), timeout=_OPA_TIMEOUT_SECONDS)
+                if del_resp.status_code == 401:
+                    logger.error("OPA authentication failed for waiver delete: HTTP 401")
+                    raise PolicyRetrievalError("OPA authentication failed for waiver delete (HTTP 401)")
+                if del_resp.status_code == 403:
+                    logger.error("OPA authorization denied for waiver delete: HTTP 403")
+                    raise PolicyRetrievalError("OPA authorization denied for waiver delete (HTTP 403)")
                 del_resp.raise_for_status()
             except requests.RequestException as exc:
                 raise PolicyRetrievalError(f"Failed to delete OPA waiver resource: {exc}") from exc
