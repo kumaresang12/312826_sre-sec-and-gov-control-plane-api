@@ -8,6 +8,7 @@ import io
 import zipfile
 import pytest
 from unittest.mock import Mock, patch
+from botocore.config import Config
 from botocore.exceptions import ClientError, NoCredentialsError
 from data.storage.s3 import S3StorageAdapter, _sanitize_zip_path
 
@@ -59,6 +60,23 @@ class TestS3StorageAdapterInitialization:
             with pytest.raises(Exception, match="Connection error"):
                 S3StorageAdapter(config)
     
+    def test_initialization_uses_sigv4(self):
+        """Test that the S3 client is initialized with SigV4 request signing."""
+        config = {
+            "bucketName": "test-bucket",
+            "region": "us-east-1"
+        }
+
+        with patch('boto3.client') as mock_boto_client:
+            S3StorageAdapter(config)
+
+            _, kwargs = mock_boto_client.call_args
+            client_config: Config = kwargs.get("config")
+            assert client_config is not None, "config kwarg not passed to boto3.client"
+            assert client_config.signature_version == "s3v4", (
+                f"Expected signature_version 's3v4', got '{client_config.signature_version}'"
+            )
+
     def test_streaming_property(self):
         """Test that streaming property returns True."""
         config = {"bucketName": "test-bucket"}

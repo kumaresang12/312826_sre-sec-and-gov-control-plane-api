@@ -1,0 +1,77 @@
+meta {
+  name: TC-WVR-102-CreateWaiverConnector
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{waiver_endpoint_url}}
+  body: json
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+body:json {
+  {
+    "scope": {
+      "resource_type": "connector",
+      "resource_id": "sfdc-connector-v2",
+      "action": "execute",
+      "classification": "restricted",
+      "region": "us-west-2"
+    },
+    "justification": "Business-critical integration required for Q1 revenue reporting. Risk assessment completed — see attached evidence.",
+    "expires_at": "2026-07-01T00:00:00Z",
+    "evidence_refs": [
+      "https://jira.example.com/RISK-1234",
+      "https://docs.example.com/risk-assessment-sfdc-v2.pdf"
+    ],
+    "metadata": {
+      "ticket_id": "JIRA-5678",
+      "risk_tier": "medium"
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  const body = res.getBody();
+  expect(res.getStatus()).to.equal(201);
+  expect(body).to.have.property("waiver_id");
+  expect(body).to.have.property("tenant_id");
+  expect(body).to.have.property("status");
+  expect(body.status).to.equal("requested");
+  expect(body).to.have.property("scope");
+  expect(body.scope.resource_type).to.equal("connector");
+  expect(body.scope.resource_id).to.equal("sfdc-connector-v2");
+  expect(body).to.have.property("requested_by");
+  expect(body).to.have.property("requested_at");
+  expect(body).to.have.property("expires_at");
+  expect(body).to.have.property("created_at");
+  expect(body.renewal_count).to.equal(0);
+  expect(body.approval_chain).to.be.an("array").that.is.empty;
+  bru.setEnvVar("waiver_id", body.waiver_id);
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

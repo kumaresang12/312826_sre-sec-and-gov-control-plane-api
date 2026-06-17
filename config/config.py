@@ -34,7 +34,8 @@ CONFIG = {
         "pool_min_size": os.getenv("POSTGRES_POOL_MIN"),
         "pool_max_size": os.getenv("POSTGRES_POOL_MAX"),
         "tables": {
-            "evidence_packs": os.getenv("POSTGRES_TABLE_EVIDENCE_PACKS", "evidence_packs")
+            "evidence_packs": os.getenv("POSTGRES_TABLE_EVIDENCE_PACKS", "evidence_packs"),
+            "waivers": os.getenv("POSTGRES_TABLE_WAIVERS", "waivers")
         }
     },
     "cors": {
@@ -191,6 +192,7 @@ JWT_MAPPER = {
                 "usage_type": "{{request.data.model.usage_type}}"
             },
             "classification_context": "{{request.data.classification_context}}",
+            "access_context": "{{request.data.access_context}}",
             "resource": "{{request.data.resource}}",
             "trace_context": {
                 "trace_id": "{{headers.x-trace-id}}",

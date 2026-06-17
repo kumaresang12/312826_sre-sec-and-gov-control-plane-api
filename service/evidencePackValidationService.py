@@ -42,11 +42,14 @@ _CSV_PREFETCH_CONCURRENCY = 10
 _POLICY_VERSION_FILENAME = "policy_version.json"
 
 # Required columns for a valid audit-event CSV.
+# Waiver enrichment columns are always required as headers (cells may be empty).
 _AUDIT_EVENT_COLUMNS: frozenset[str] = frozenset({
     "event_id", "event_type", "event_version", "tenant_id", "timestamp",
     "actor_id", "actor_roles", "resource_type", "resource_id", "action",
-    "payload", "trace_id", "request_id", "service", "region",
+    "trace_id", "request_id", "service", "region",
     "previous_event_hash", "signature",
+    # Waiver enrichment columns:
+    "waiver_ids",
 })
 
 

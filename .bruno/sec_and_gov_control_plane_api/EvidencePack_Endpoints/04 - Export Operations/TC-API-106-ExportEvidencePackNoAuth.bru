@@ -1,0 +1,36 @@
+meta {
+  name: TC-API-106-ExportEvidencePackNoAuth
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{evidence_pack_endpoint_url}}/{{pack_id}}:export
+  body: none
+  auth: none
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  expect(res.getStatus()).to.be.oneOf([401, 403]);
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

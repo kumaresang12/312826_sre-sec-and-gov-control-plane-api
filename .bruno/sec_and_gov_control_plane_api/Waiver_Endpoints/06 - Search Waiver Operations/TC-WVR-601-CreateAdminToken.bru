@@ -1,0 +1,39 @@
+meta {
+  name: TC-WVR-601-CreateAdminToken
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{keycloak_url}}/realms/{{tenant_realm_name}}/protocol/openid-connect/token
+  body: formUrlEncoded
+  auth: none
+}
+
+body:form-urlencoded {
+  grant_type: password
+  client_id: {{tenant_secgov_client_name}}
+  client_secret: {{tenant_secgov_client_secret}}
+  username: {{tenant_username_admin}}
+  password: {{tenant_password_admin}}
+}
+
+script:pre-request {
+  // Resolve the client secret from the environment
+  const clientSecret = bru.getEnvVar("tenant_secgov_client_secret");
+  if (!clientSecret) {
+    console.warn("tenant_secgov_client_secret not set in environment");
+  }
+}
+
+tests {
+  const body = res.getBody();
+  expect(res.getStatus()).to.equal(200);
+  expect(body).to.have.property("access_token");
+  bru.setEnvVar("user_token", body.access_token);
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

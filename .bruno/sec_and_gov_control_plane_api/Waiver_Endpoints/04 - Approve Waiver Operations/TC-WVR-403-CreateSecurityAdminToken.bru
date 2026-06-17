@@ -1,0 +1,31 @@
+meta {
+  name: TC-WVR-403-CreateSecurityAdminToken
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{keycloak_url}}/realms/{{tenant_realm_name}}/protocol/openid-connect/token
+  body: formUrlEncoded
+  auth: none
+}
+
+body:form-urlencoded {
+  grant_type: password
+  client_id: {{tenant_secgov_client_name}}
+  client_secret: {{tenant_secgov_client_secret}}
+  username: {{tenant_username_security_admin}}
+  password: {{tenant_password_security_admin}}
+}
+
+tests {
+  const body = res.getBody();
+  expect(res.getStatus()).to.equal(200);
+  expect(body).to.have.property("access_token");
+  bru.setEnvVar("security_admin_token", body.access_token);
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

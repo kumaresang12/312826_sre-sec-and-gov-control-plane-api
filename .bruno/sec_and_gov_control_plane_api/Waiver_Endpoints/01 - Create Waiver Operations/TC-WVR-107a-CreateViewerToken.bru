@@ -1,0 +1,31 @@
+meta {
+  name: TC-WVR-107a-CreateViewerToken
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{keycloak_url}}/realms/{{tenant_realm_name}}/protocol/openid-connect/token
+  body: formUrlEncoded
+  auth: none
+}
+
+body:form-urlencoded {
+  grant_type: password
+  client_id: {{tenant_secgov_client_name}}
+  client_secret: {{tenant_secgov_client_secret}}
+  username: {{tenant_username_viewer}}
+  password: {{tenant_password_viewer}}
+}
+
+tests {
+  expect(res.getStatus()).to.equal(200);
+  const body = res.getBody();
+  expect(body).to.have.property("access_token");
+  bru.setEnvVar("viewer_token", body.access_token);
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

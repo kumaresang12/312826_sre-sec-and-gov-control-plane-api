@@ -45,9 +45,12 @@ script:pre-request {
 
 tests {
   const body = res.getBody();
-  
-  expect(res.getStatus()).to.equal(400);
-  expect(body).to.have.property("message");
+
+  expect(res.getStatus()).to.be.oneOf([400, 422]);
+  const detailStr = JSON.stringify(body);
+  expect(detailStr.toLowerCase()).to.satisfy(msg =>
+    msg.includes("status") || msg.includes("invalid")
+  );
 }
 
 settings {

@@ -1,4 +1,5 @@
-
+import csv
+import io
 import uuid
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
@@ -17,8 +18,8 @@ def _iso_csv_line(ts: str, event_type: str) -> str:
 
 _AUDIT_CSV_HEADER = (
     "event_id,event_type,event_version,tenant_id,timestamp,actor_id,"
-    "actor_roles,resource_type,resource_id,action,payload,trace_id,"
-    "request_id,service,region,previous_event_hash,signature\n"
+    "actor_roles,resource_type,resource_id,action,trace_id,"
+    "request_id,service,region,previous_event_hash,signature,waiver_ids\n"
 )
 
 
@@ -26,9 +27,42 @@ def _audit_csv_line(ts: str, event_type: str) -> str:
     """Build a full audit-event CSV row with defaults for all columns."""
     return (
         f"00000000-0000-0000-0000-000000000000,{event_type},1.0,tenant-001,"
-        f"{ts},actor-001,\"[]\",policy,res-001,evaluate,\"{{}}\","
-        f"trace-001,req-001,opa,us-east-1,,\n"
+        f"{ts},actor-001,\"[]\",policy,res-001,evaluate,"
+        f"trace-001,req-001,opa,us-east-1,,,\n"
     )
+
+
+def _audit_csv_with_waiver_values(waiver_ids: str = "") -> bytes:
+    """Build a full audit-event CSV with configurable waiver enrichment cells."""
+    output = io.StringIO()
+    fieldnames = [
+        "event_id", "event_type", "event_version", "tenant_id", "timestamp",
+        "actor_id", "actor_roles", "resource_type", "resource_id", "action",
+        "trace_id", "request_id", "service", "region",
+        "previous_event_hash", "signature", "waiver_ids",
+    ]
+    writer = csv.DictWriter(output, fieldnames=fieldnames)
+    writer.writeheader()
+    writer.writerow({
+        "event_id": "00000000-0000-0000-0000-000000000000",
+        "event_type": "auth.denied",
+        "event_version": "1.0",
+        "tenant_id": "tenant-001",
+        "timestamp": "2026-01-01T00:00:00Z",
+        "actor_id": "actor-001",
+        "actor_roles": "[]",
+        "resource_type": "policy",
+        "resource_id": "res-001",
+        "action": "evaluate",
+        "trace_id": "trace-001",
+        "request_id": "req-001",
+        "service": "opa",
+        "region": "us-east-1",
+        "previous_event_hash": "",
+        "signature": "",
+        "waiver_ids": waiver_ids,
+    })
+    return output.getvalue().encode("utf-8")
 
 
 def _context(**overrides):
@@ -379,6 +413,51 @@ def test__run_val003_csv_with_all_audit_columns_passes_column_check():
     )
     findings = ev._run_val003(ctx)
     assert findings == []
+
+
+def test__run_val003_csv_without_payload_still_passes_column_check():
+    csv_bytes = (
+        "event_id,event_type,event_version,tenant_id,timestamp,actor_id,"
+        "actor_roles,resource_type,resource_id,action,trace_id,request_id,service,"
+        "region,previous_event_hash,signature,waiver_ids\n"
+        + "00000000-0000-0000-0000-000000000000,auth.denied,1.0,tenant-001,"
+        "2026-01-01T00:00:00Z,actor-001,[],policy,res-001,evaluate,trace-001,"
+        "req-001,opa,us-east-1,,,\n"
+    ).encode("utf-8")
+    csv_path = "control-C-1/evidence.csv"
+    required = ev.RequiredAuditEvidence(pattern="auth.*", filename="evidence")
+    ctx = _context(
+        required_defs=[required],
+        csv_paths=[csv_path],
+        csv_cache={csv_path: (csv_bytes, [])},
+        events_by_csv={csv_path: [{"event_type": "auth.denied", "timestamp": datetime(2026, 1, 1, tzinfo=timezone.utc)}]},
+    )
+    findings = ev._run_val003(ctx)
+    assert findings == []
+
+
+def test__run_val003_csv_missing_waiver_ids_returns_error():
+    original_columns = [
+        "event_id", "event_type", "event_version", "tenant_id", "timestamp",
+        "actor_id", "actor_roles", "resource_type", "resource_id", "action",
+        "payload", "trace_id", "request_id", "service", "region",
+        "previous_event_hash", "signature",
+    ]
+    csv_bytes = (",".join(original_columns) + "\n").encode("utf-8")
+    csv_path = "control-C-1/evidence.csv"
+    ctx = _context(
+        csv_paths=[csv_path],
+        csv_cache={csv_path: (csv_bytes, [])},
+    )
+
+    findings = ev._run_val003(ctx)
+
+    assert any(
+        finding["rule_id"] == "VAL003"
+        and finding["severity"] == "ERROR"
+        and "waiver_ids" in finding["message"]
+        for finding in findings
+    )
 
 
 
@@ -1368,6 +1447,8 @@ async def test_evidencePackValidationService_missing_policy_version_json_produce
     # The pack-level finding must be captured; validate by checking validation_details
     # (findings accumulate into pack_findings → validation_details)
     val_details = response.get("validation_details", {})
+    assert response.get("status") == "failed"
+    assert response.get("validation_status") == "failed"
     assert val_details.get("rules_failed", 0) >= 1 or response.get("status") in (
         "failed", "incomplete"
     )
