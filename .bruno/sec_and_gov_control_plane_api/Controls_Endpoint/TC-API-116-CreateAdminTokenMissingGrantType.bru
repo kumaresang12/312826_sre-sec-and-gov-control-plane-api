@@ -17,6 +17,12 @@ body:form-urlencoded {
   password: {{tenant_password_admin}}
 }
 
+script:pre-request {
+  // Keycloak token request — skip collection-level schema/header checks
+  bru.setVar("responseCode", 400);
+  bru.setVar("responseSchema", null);
+}
+
 tests {
   const body = res.getBody();
 

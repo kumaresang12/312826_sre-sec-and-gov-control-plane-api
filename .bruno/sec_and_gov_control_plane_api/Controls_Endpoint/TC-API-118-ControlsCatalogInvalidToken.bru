@@ -20,6 +20,10 @@ auth:bearer {
 }
 
 script:pre-request {
+  // Response may be 401 or 403 depending on gateway behavior
+  bru.setVar("responseCode", null);
+  bru.setVar("responseSchema", null);
+
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;

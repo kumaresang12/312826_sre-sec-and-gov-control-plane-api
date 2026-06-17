@@ -24,6 +24,10 @@ auth:bearer {
 }
 
 script:pre-request {
+  // SQLi test — response may be 200 (empty) or 400/422; skip strict code/schema check
+  bru.setVar("responseCode", null);
+  bru.setVar("responseSchema", null);
+
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;

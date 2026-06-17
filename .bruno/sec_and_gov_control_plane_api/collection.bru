@@ -2,3 +2,274 @@ meta {
   name: sec_and_gov_control_plane_api
   type: collection
 }
+
+script:pre-request {
+  // ===================================
+  // Shared JSON Schema Validator
+  // ===================================
+  function validateAgainstSchema(value, schema) {
+    if (!schema || typeof schema !== "object" || Array.isArray(schema)) {
+      return false
+    }
+
+    const supportedTypes = ["object", "string", "boolean", "integer", "number", "array"]
+    if (!supportedTypes.includes(schema.type)) {
+      return false
+    }
+
+    if (schema.type === "object") {
+      if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        return false
+      }
+
+      if (schema.required) {
+        for (const key of schema.required) {
+          if (!(key in value)) {
+            return false
+          }
+        }
+      }
+
+      if (schema.additionalProperties === false) {
+        const allowedKeys = Object.keys(schema.properties || {})
+        for (const key of Object.keys(value)) {
+          if (!allowedKeys.includes(key)) {
+            return false
+          }
+        }
+      }
+
+      if (schema.properties) {
+        for (const key of Object.keys(schema.properties)) {
+          if (key in value && !validateAgainstSchema(value[key], schema.properties[key])) {
+            return false
+          }
+        }
+      }
+    }
+
+    if (schema.type === "array") {
+      if (!Array.isArray(value)) {
+        return false
+      }
+
+      if (schema.items) {
+        for (const item of value) {
+          if (!validateAgainstSchema(item, schema.items)) {
+            return false
+          }
+        }
+      }
+    }
+
+    if (schema.type === "string") {
+      if (typeof value !== "string") {
+        return false
+      }
+
+      if (schema.enum && !schema.enum.includes(value)) {
+        return false
+      }
+
+      if (schema.pattern) {
+        const regex = new RegExp(schema.pattern)
+        if (!regex.test(value)) {
+          return false
+        }
+      }
+    }
+
+    if (schema.type === "integer" || schema.type === "number") {
+      if (typeof value !== "number") {
+        return false
+      }
+    }
+
+    if (schema.type === "boolean") {
+      if (typeof value !== "boolean") {
+        return false
+      }
+    }
+
+    return true
+  }
+
+  bru.setVar("Shared_ValidateAgainstSchema_Source", validateAgainstSchema.toString())
+
+
+  // ===================================
+  // ErrorResponse schema (400, 401, 500)
+  // ===================================
+  const ErrorResponseSchema = {
+    type: "object",
+    properties: {
+      error: {
+        type: "string",
+        enum: [
+          "BAD_REQUEST",
+          "UNAUTHORIZED",
+          "FORBIDDEN",
+          "NOT_FOUND",
+          "CONTROL_NOT_FOUND",
+          "VALIDATION_ERROR",
+          "INTERNAL_SERVER_ERROR"
+        ]
+      },
+      message: { type: "string" },
+      timestamp: { type: "integer" }
+    },
+    required: ["error", "message", "timestamp"]
+  }
+
+  bru.setVar("ErrorResponseSchema", ErrorResponseSchema)
+
+
+  // ===================================
+  // AuthorizationResponse schema (200 allow/deny from /v1/policies/decide)
+  // ===================================
+  const AuthorizationResponseSchema = {
+    type: "object",
+    properties: {
+      decision: { type: "string", enum: ["allow", "deny"] },
+      reasons: { type: "array" },
+      waivers_applied: { type: "array" },
+      tenant_id: { type: "string" },
+      policy_version: { type: "string" },
+      timestamp: { type: "integer" }
+    },
+    required: ["decision", "reasons", "waivers_applied", "tenant_id", "policy_version", "timestamp"]
+  }
+
+  bru.setVar("AuthorizationResponseSchema", AuthorizationResponseSchema)
+
+
+  // ===================================
+  // Default 404 response schema
+  // ===================================
+  const HTTP404_ResponseSchema = {
+    type: "object",
+    properties: {
+      detail: {
+        type: "string",
+        enum: ["Not Found"]
+      }
+    },
+    required: ["detail"],
+    additionalProperties: false
+  }
+
+  bru.setVar("HTTP404_ResponseSchema", HTTP404_ResponseSchema)
+
+
+  // ===================================
+  // Default 405 response schema
+  // ===================================
+  const HTTP405_ResponseSchema = {
+    type: "object",
+    properties: {
+      detail: {
+        type: "string",
+        enum: ["Method Not Allowed"]
+      }
+    },
+    required: ["detail"],
+    additionalProperties: false
+  }
+
+  bru.setVar("HTTP405_ResponseSchema", HTTP405_ResponseSchema)
+
+}
+
+tests {
+  // ******************************
+  // *** Common test assertions ***
+  // ******************************
+  const expectedResponseCode = Number(bru.getVar("responseCode") || 200)
+  test(`[Common] HTTP response code is ${expectedResponseCode}`, function () {
+    expect(res.getStatus()).to.equal(expectedResponseCode)
+  })
+
+  const expectedResponseSchema = bru.getVar("responseSchema")
+  if (expectedResponseSchema !== null) {
+    test(`[Common] Response matches JSON schema for response code ${expectedResponseCode}`, function () {
+      const body = res.getBody()
+
+      const sharedValidatorSource = bru.getVar("Shared_ValidateAgainstSchema_Source")
+      expect(sharedValidatorSource).to.be.a("string")
+      expect(sharedValidatorSource.length).to.be.greaterThan(0)
+
+      const validateAgainstSchema = new Function(`return (${sharedValidatorSource});`)()
+      expect(validateAgainstSchema).to.be.a("function")
+
+      // Test: Schema assertion
+      expect(validateAgainstSchema(body, expectedResponseSchema)).to.equal(true)
+    })
+  }
+
+  const expectedResponseContentType = bru.getVar("responseContentType") || "application/json"
+  test(`[Common] Content-Type is ${expectedResponseContentType}`, function () {
+    const contentType = String(res.getHeader("content-type") || "").toLowerCase()
+    expect(
+      contentType.includes(expectedResponseContentType),
+      `Expected content-type to include '${expectedResponseContentType}', got '${contentType}'`
+    ).to.equal(true)
+  })
+
+  const expectedResponseTimeMs = Number(bru.getVar("responseTimeMs") || 3000)
+  const actualResponseTime = Number(res.getResponseTime())
+  test(`[Common] Response time is within ${expectedResponseTimeMs} ms (actual: ${actualResponseTime} ms)`, function () {
+    expect(
+      actualResponseTime <= expectedResponseTimeMs,
+      `Expected response time <= ${expectedResponseTimeMs} ms, got ${actualResponseTime} ms`
+    ).to.equal(true)
+  })
+
+
+
+  // **************************************
+  // *** Generic Security Header Checks ***
+  // **************************************
+  test('[Generic Security Header] Verify "content-security-policy" header to include "default-src \'self\'"', function () {
+    const headerValue = String(res.getHeader("content-security-policy") || "")
+    expect(headerValue).to.include("default-src 'self'")
+  })
+
+  test('[Generic Security Header] Verify "strict-transport-security" header to include "max-age=31536000; includeSubDomains"', function () {
+    const headerValue = String(res.getHeader("strict-transport-security") || "")
+    expect(headerValue).to.include("max-age=31536000; includeSubDomains")
+  })
+
+  test('[Generic Security Header] Verify "x-content-type-options" header to be defined', function () {
+    const headerValue = res.getHeader("x-content-type-options")
+    expect(headerValue).to.not.equal(undefined)
+  })
+
+  test('[Generic Security Header] Verify "x-frame-options" header to be "SAMEORIGIN"', function () {
+    const headerValue = res.getHeader("x-frame-options")
+    expect(headerValue).to.equal("SAMEORIGIN")
+  })
+
+
+
+  // *******************************************
+  // *** Generic Information Exposure Checks ***
+  // *******************************************
+  const responseBody = res.getBody()
+  const responseText = (typeof responseBody === "string" ? responseBody : JSON.stringify(responseBody)).toLowerCase()
+
+  test('[Information Exposure] Response Body does not contain any "SQL" error', function () {
+    expect(responseText).to.not.include('sql')
+  })
+
+  test('[Information Exposure] Response Body does not contain any "stack trace"', function () {
+    expect(responseText).to.not.include('stack trace')
+  })
+
+  test('[Information Exposure] Response Body does not contain any "BEARER TOKEN" error', function () {
+    expect(responseText).to.not.include('bearer:')
+  })
+
+  test('[Information Exposure] Response Body does not contain any "KEY" error"', function () {
+    expect(responseText).to.not.include('key')
+  })
+}

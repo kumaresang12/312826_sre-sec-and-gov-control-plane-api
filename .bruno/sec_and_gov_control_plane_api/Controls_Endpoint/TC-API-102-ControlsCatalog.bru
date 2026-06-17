@@ -29,6 +29,9 @@ auth:bearer {
 }
 
 script:pre-request {
+  bru.setVar("responseCode", 200);
+  bru.setVar("responseSchema", bru.getVar("ControlListResponseSchema"));
+
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;
@@ -38,7 +41,6 @@ script:pre-request {
   }
   
   bru.setEnvVar("generated_uuid", uuidv4());
-  
 }
 
 tests {

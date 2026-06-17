@@ -6,3 +6,75 @@ meta {
 auth {
   mode: inherit
 }
+
+script:pre-request {
+  // ===================================
+  // Controls Endpoint — Response Schemas
+  // ===================================
+
+  // GET /v1/controls (ControlListResponse)
+  const ControlListResponseSchema = {
+    type: "object",
+    properties: {
+      controls: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            control_id: { type: "string" },
+            title: { type: "string" },
+            statement: { type: "string" },
+            frequency: { type: "string", enum: ["every_build", "every_release", "quarterly", "annual"] },
+            owner: { type: "string" },
+            enabled: { type: "boolean" },
+            required_tests: { type: "array" },
+            required_evidence: { type: "array" }
+          },
+          required: ["control_id", "title", "statement", "frequency", "owner", "enabled", "required_tests", "required_evidence"]
+        }
+      },
+      pagination: {
+        type: "object",
+        properties: {
+          page: { type: "number" },
+          page_size: { type: "number" },
+          total_count: { type: "number" },
+          total_pages: { type: "number" }
+        },
+        required: ["page", "page_size", "total_count", "total_pages"]
+      }
+    },
+    required: ["controls", "pagination"]
+  }
+
+  bru.setVar("ControlListResponseSchema", ControlListResponseSchema)
+
+  // GET /v1/controls/{control_id} (ControlDefinition)
+  const ControlDefinitionSchema = {
+    type: "object",
+    properties: {
+      control_id: { type: "string" },
+      title: { type: "string" },
+      statement: { type: "string" },
+      frequency: { type: "string", enum: ["every_build", "every_release", "quarterly", "annual"] },
+      owner: { type: "string" },
+      enabled: { type: "boolean" },
+      required_tests: { type: "array" },
+      required_evidence: { type: "array" }
+    },
+    required: ["control_id", "title", "statement", "frequency", "owner", "enabled", "required_tests", "required_evidence"]
+  }
+
+  bru.setVar("ControlDefinitionSchema", ControlDefinitionSchema)
+
+  // 422 Validation Error (FastAPI style)
+  const HTTP422_ResponseSchema = {
+    type: "object",
+    properties: {
+      detail: { type: "array" }
+    },
+    required: ["detail"]
+  }
+
+  bru.setVar("HTTP422_ResponseSchema", HTTP422_ResponseSchema)
+}

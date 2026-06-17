@@ -57,6 +57,7 @@ jobs:
             /${{ inputs.environment }}/riai/keycloak/tenant_user_password
             /${{ inputs.environment }}/riai/marketplace/keycloak/backend_client_secret
             /${{ inputs.environment }}/riai/canvas/keycloak/backend_client_secret
+            /${{ inputs.environment }}/riai/secgov/keycloak_client_secret
 
   bruno-check:
     name: Bruno collection execution
@@ -181,6 +182,7 @@ jobs:
             --output text 2>/dev/null || echo "")
           echo "::add-mask::${KC_ADMIN_PASSWORD}"
           echo "KEYCLOAK_ADMIN_PASSWORD=${KC_ADMIN_PASSWORD}" >> "$GITHUB_ENV"
+          echo "TENANT_PASSWORD_ADMIN=${KC_ADMIN_PASSWORD}" >> "$GITHUB_ENV"
 
           # --- Resolve tenant user passwords ---
           TENANT_PASSWORD=$(aws ssm get-parameter \
@@ -217,18 +219,25 @@ jobs:
           echo "CBC_CLIENT_SECRET=${CBC_CLIENT_SECRET}" >> "$GITHUB_ENV"
           echo "CWC_CLIENT_SECRET=${CBC_CLIENT_SECRET}" >> "$GITHUB_ENV"
 
+          # --- Resolve SecGov client secret ---
+          SECGOV_CLIENT_SECRET=$(aws ssm get-parameter \
+            --name "/${ENV_NAME}/riai/secgov/keycloak_client_secret" \
+            --region "$AWS_REGION" \
+            --with-decryption \
+            --query 'Parameter.Value' \
+            --output text 2>/dev/null || echo "")
+          echo "::add-mask::${SECGOV_CLIENT_SECRET}"
+          echo "SECGOV_CLIENT_SECRET=${SECGOV_CLIENT_SECRET}" >> "$GITHUB_ENV"
+
           echo "✅ All credentials and URLs resolved from SSM for environment '${ENV_NAME}'"
 
       - name: Generate Bruno environment file
         shell: bash
-        env:
-          SECGOV_CLIENT_SECRET: ${{ secrets.SECGOV_CLIENT_SECRET }}
-          TENANT_PASSWORD_ADMIN: ${{ secrets.TENANT_PASSWORD_ADMIN }}
         run: |
           set -euo pipefail
 
           ENV_NAME="${{ inputs.environment }}"
-          BRUNO_ENV_DIR=".bruno/RIAI_LOCAL/environments"
+          BRUNO_ENV_DIR=".bruno/sec_and_gov_control_plane_api/environments"
           BRUNO_ENV_FILE="${BRUNO_ENV_DIR}/github_default.bru"
 
           mkdir -p "$BRUNO_ENV_DIR"
@@ -321,7 +330,7 @@ jobs:
         id: discover-collections
         shell: bash
         run: |
-          BRUNO_DIR=".bruno/RIAI_LOCAL"
+          BRUNO_DIR=".bruno/sec_and_gov_control_plane_api"
           TARGET="${{ inputs.bruno_collection }}"
 
           echo "📂 Available Bruno collections:"
@@ -343,7 +352,7 @@ jobs:
           fi
 
       - name: Run Bruno collection
-        working-directory: .bruno/RIAI_LOCAL
+        working-directory: .bruno/sec_and_gov_control_plane_api
         env:
           # SSM-resolved variables (already in GITHUB_ENV, listed here for clarity)
           KEYCLOAK_URL: ${{ env.KEYCLOAK_URL }}
@@ -351,7 +360,7 @@ jobs:
           KEYCLOAK_ADMIN_USER: ${{ env.KEYCLOAK_ADMIN_USER }}
           KEYCLOAK_ADMIN_PASSWORD: ${{ env.KEYCLOAK_ADMIN_PASSWORD }}
           # Bruno secret variables (passed via process env with BRUNO_SECRET_ prefix)
-          BRUNO_SECRET_tenant_password_admin: ${{ secrets.TENANT_PASSWORD_ADMIN }}
+          BRUNO_SECRET_tenant_password_admin: ${{ env.TENANT_PASSWORD_ADMIN }}
           BRUNO_SECRET_tenant_password_user: ${{ env.TENANT_PASSWORD }}
           BRUNO_SECRET_tenant_password_invalid: ${{ env.TENANT_PASSWORD }}
           BRUNO_SECRET_tenant_password_manager: ${{ env.TENANT_PASSWORD }}
@@ -363,7 +372,7 @@ jobs:
           BRUNO_SECRET_tenant_marketplace_backend_core_client_secret: ${{ env.MBC_CLIENT_SECRET }}
           BRUNO_SECRET_tenant_canvas_web_core_client_secret: ${{ env.CWC_CLIENT_SECRET }}
           BRUNO_SECRET_tenant_canvas_backend_core_client_secret: ${{ env.CBC_CLIENT_SECRET }}
-          BRUNO_SECRET_tenant_secgov_client_secret: ${{ secrets.SECGOV_CLIENT_SECRET }}
+          BRUNO_SECRET_tenant_secgov_client_secret: ${{ env.SECGOV_CLIENT_SECRET }}
         run: |
           # Strip UTF-8 BOM from .bru files (Bruno CLI cannot parse BOM)
           find . -name '*.bru' -exec sed -i '1s/^\xEF\xBB\xBF//' {} +
