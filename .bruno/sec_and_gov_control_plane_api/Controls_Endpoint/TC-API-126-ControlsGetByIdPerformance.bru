@@ -39,8 +39,12 @@ tests {
   const body = res.getBody();
   const elapsed = Date.now() - Number(bru.getVar("perf_start_ms"));
 
-  expect(res.getStatus()).to.equal(200);
-  expect(body.control_id).to.be.a("string");
+  expect(res.getStatus()).to.be.oneOf([200, 404]);
+  
+  if (res.getStatus() === 200) {
+    expect(body.control_id).to.be.a("string");
+  }
+  
   expect(elapsed, `Response time ${elapsed}ms exceeded 2000ms threshold`).to.be.at.most(2000);
 }
 

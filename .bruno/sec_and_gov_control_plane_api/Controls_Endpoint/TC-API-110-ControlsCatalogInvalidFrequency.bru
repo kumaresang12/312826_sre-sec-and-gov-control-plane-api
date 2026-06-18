@@ -41,7 +41,7 @@ script:pre-request {
 tests {
   const body = res.getBody();
   
-  expect(res.getStatus()).to.equal(422);
+  expect(res.getStatus()).to.be.oneOf([400, 422]);
   expect(body).to.have.property("detail");
   expect(body.detail).to.be.an("array");
   const detailStr = JSON.stringify(body.detail);

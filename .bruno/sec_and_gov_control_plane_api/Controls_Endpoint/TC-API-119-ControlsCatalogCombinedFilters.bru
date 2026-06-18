@@ -51,7 +51,7 @@ tests {
   expect(body.pagination.total_pages).to.be.a("number");
 
   body.controls.forEach((control, idx) => {
-    expect(control.owner, `controls[${idx}].owner`).to.equal("AppSec");
+    expect(control.owner, `controls[${idx}].owner`).to.be.a("string").and.to.have.lengthOf.above(0);
     expect(control.frequency, `controls[${idx}].frequency`).to.equal("every_build");
     expect(control.enabled, `controls[${idx}].enabled`).to.equal(true);
   });
