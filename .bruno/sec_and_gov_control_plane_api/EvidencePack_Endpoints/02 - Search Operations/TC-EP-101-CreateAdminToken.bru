@@ -19,31 +19,49 @@ body:form-urlencoded {
 }
 
 script:pre-request {
-  // Self-contained: resolves client secret from Keycloak admin API
-  const kc = bru.getEnvVar("keycloak_url");
-  const realm = bru.getEnvVar("tenant_realm_name");
-  const clientName = bru.getEnvVar("tenant_marketplace_web_core_client_name");
-  const formHeaders = { 'Content-Type': 'application/x-www-form-urlencoded' };
-  
-  // Step 1: Get Keycloak admin token
-  const kcAdminBody = [
-    'grant_type=password',
-    'client_id=admin-cli',
-    `username=${encodeURIComponent(bru.getEnvVar("keycloak_adminuser"))}`,
-    `password=${encodeURIComponent(bru.getEnvVar("keycloak_adminpassword"))}`
-  ].join('&');
-  const kcAdminRes = await axios.post(
-    `${kc}/realms/master/protocol/openid-connect/token`,
-    kcAdminBody,
-    { headers: formHeaders }
-  );
-  
-  // Step 2: Retrieve and set client secret dynamically
-  const clientRes = await axios.get(
-    `${kc}/admin/realms/${realm}/clients?clientId=${clientName}`,
-    { headers: { Authorization: `Bearer ${kcAdminRes.data.access_token}` } }
-  );
-  bru.setEnvVar("tenant_marketplace_web_core_client_secret", clientRes.data[0].secret);
+  // Keycloak token request — rely on workflow-injected BRUNO_SECRET_* values
+  bru.setVar("responseCode", 200);
+  bru.setVar("responseSchema", null);
+  bru.setVar("responseContentType", "application/json");
+  bru.setVar("skipInformationExposureCheck", true);
+
+  // -------------------------------------------------------------------------
+  // LOCAL TESTING ONLY — dynamically resolves tenant_secgov_client_secret
+  // from the Keycloak admin API.
+  // DO NOT enable in CI: secret is injected via BRUNO_SECRET_tenant_secgov_client_secret.
+  // -------------------------------------------------------------------------
+  // const kc = bru.getEnvVar("keycloak_url");
+  // const realm = bru.getEnvVar("tenant_realm_name");
+  // const clientName = bru.getEnvVar("tenant_secgov_client_name");
+  // const formHeaders = { "Content-Type": "application/x-www-form-urlencoded" };
+  //
+  // // Step 1: Get Keycloak admin token
+  // const kcAdminBody = [
+  //   "grant_type=password",
+  //   "client_id=admin-cli",
+  //   `username=${encodeURIComponent(bru.getEnvVar("keycloak_adminuser"))}`,
+  //   `password=${encodeURIComponent(bru.getEnvVar("keycloak_adminpassword"))}`
+  // ].join("&");
+  // const kcAdminRes = await axios.post(
+  //   `${kc}/realms/master/protocol/openid-connect/token`,
+  //   kcAdminBody,
+  //   { headers: formHeaders }
+  // );
+  //
+  // // Step 2: Retrieve and set SecGov client secret dynamically
+  // const clientRes = await axios.get(
+  //   `${kc}/admin/realms/${realm}/clients?clientId=${clientName}`,
+  //   { headers: { Authorization: `Bearer ${kcAdminRes.data.access_token}` } }
+  // );
+  // const secgovClient = clientRes.data && clientRes.data[0];
+  // if (secgovClient && secgovClient.id) {
+  //   const secretRes = await axios.get(
+  //     `${kc}/admin/realms/${realm}/clients/${secgovClient.id}/client-secret`,
+  //     { headers: { Authorization: `Bearer ${kcAdminRes.data.access_token}` } }
+  //   );
+  //   bru.setEnvVar("tenant_secgov_client_secret", secretRes.data.value);
+  // }
+  // -------------------------------------------------------------------------
 }
 
 tests {

@@ -69,6 +69,32 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Load tool versions
+        id: tool-versions
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          VERSION_FILE=".github/versions.json"
+          if [ ! -f "$VERSION_FILE" ]; then
+            echo "::error::Version file not found: $VERSION_FILE"
+            exit 1
+          fi
+
+          NODE_VERSION=$(jq -r '.node // empty' "$VERSION_FILE")
+          BRUNO_CLI_VERSION=$(jq -r '.["bruno-cli"] // empty' "$VERSION_FILE")
+
+          if [ -z "$NODE_VERSION" ] || [ -z "$BRUNO_CLI_VERSION" ]; then
+            echo "::error::Missing required keys in $VERSION_FILE. Expected: node, bruno-cli"
+            exit 1
+          fi
+
+          echo "node_version=$NODE_VERSION" >> "$GITHUB_OUTPUT"
+          echo "bruno_cli_version=$BRUNO_CLI_VERSION" >> "$GITHUB_OUTPUT"
+
+          echo "Using Node.js version: $NODE_VERSION"
+          echo "Using Bruno CLI version: $BRUNO_CLI_VERSION"
+
       - name: Configure AWS Credentials (OIDC)
         uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
@@ -79,19 +105,19 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: ${{ steps.tool-versions.outputs.node_version }}
 
       - name: Cache npm data
         uses: actions/cache@v4
         with:
           path: ~/.npm
-          key: ${{ runner.os }}-node20-npm-bruno-cli-3.2.2
+          key: ${{ runner.os }}-node${{ steps.tool-versions.outputs.node_version }}-npm-bruno-cli-${{ steps.tool-versions.outputs.bruno_cli_version }}
           restore-keys: |
-            ${{ runner.os }}-node20-npm-bruno-cli-
+            ${{ runner.os }}-node${{ steps.tool-versions.outputs.node_version }}-npm-bruno-cli-
 
       - name: Install Bruno CLI
         run: |
-          npm install -g @usebruno/cli@3.2.2
+          npm install -g @usebruno/cli@${{ steps.tool-versions.outputs.bruno_cli_version }}
           echo "Installed Bruno CLI version:"
           bru --version
 

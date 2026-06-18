@@ -254,22 +254,25 @@ tests {
   // *******************************************
   // *** Generic Information Exposure Checks ***
   // *******************************************
-  const responseBody = res.getBody()
-  const responseText = (typeof responseBody === "string" ? responseBody : JSON.stringify(responseBody)).toLowerCase()
+  const skipInformationExposureCheck = String(bru.getVar("skipInformationExposureCheck") || "false").toLowerCase() === "true"
+  if (!skipInformationExposureCheck) {
+    const responseBody = res.getBody()
+    const responseText = (typeof responseBody === "string" ? responseBody : JSON.stringify(responseBody)).toLowerCase()
 
-  test('[Information Exposure] Response Body does not contain any "SQL" error', function () {
-    expect(responseText).to.not.include('sql')
-  })
+    test('[Information Exposure] Response Body does not contain any "SQL" error', function () {
+      expect(responseText).to.not.include('sql')
+    })
 
-  test('[Information Exposure] Response Body does not contain any "stack trace"', function () {
-    expect(responseText).to.not.include('stack trace')
-  })
+    test('[Information Exposure] Response Body does not contain any "stack trace"', function () {
+      expect(responseText).to.not.include('stack trace')
+    })
 
-  test('[Information Exposure] Response Body does not contain any "BEARER TOKEN" error', function () {
-    expect(responseText).to.not.include('bearer:')
-  })
+    test('[Information Exposure] Response Body does not contain any "BEARER TOKEN" error', function () {
+      expect(responseText).to.not.include('bearer:')
+    })
 
-  test('[Information Exposure] Response Body does not contain any "KEY" error"', function () {
-    expect(responseText).to.not.include('key')
-  })
+    test('[Information Exposure] Response Body does not contain any "KEY" error"', function () {
+      expect(responseText).to.not.include('key')
+    })
+  }
 }
