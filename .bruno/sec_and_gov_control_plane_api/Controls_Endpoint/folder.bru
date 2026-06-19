@@ -66,15 +66,4 @@ script:pre-request {
   }
 
   bru.setVar("ControlDefinitionSchema", ControlDefinitionSchema)
-
-  // 422 Validation Error (FastAPI style)
-  const HTTP422_ResponseSchema = {
-    type: "object",
-    properties: {
-      detail: { type: "array" }
-    },
-    required: ["detail"]
-  }
-
-  bru.setVar("HTTP422_ResponseSchema", HTTP422_ResponseSchema)
 }

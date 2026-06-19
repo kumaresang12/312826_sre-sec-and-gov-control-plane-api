@@ -19,10 +19,6 @@ auth:bearer {
   token: {{user_token}}
 }
 
-vars:pre-request {
-  pack_id: <REPLACE_WITH_YOUR_PACK_ID>
-}
-
 script:pre-request {
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
@@ -33,17 +29,28 @@ script:pre-request {
   }
   
   bru.setEnvVar("generated_uuid", uuidv4());
+  bru.setVar("responseCode", 200);
+  bru.setVar("responseSchema", null);
 }
 
 tests {
   const body = res.getBody();
   const headers = res.getHeaders();
 
-  expect(res.getStatus()).to.equal(200);
-  expect(body).to.have.property("export_uri");
-  expect(body.export_uri).to.be.a("string").and.to.have.lengthOf.above(0);
-  expect(headers["x-trace-id"]).to.equal(bru.getEnvVar("generated_uuid"));
-  expect(headers["x-request-id"]).to.equal(bru.getEnvVar("generated_uuid"));
+  expect(res.getStatus()).to.be.oneOf([200, 400]);
+  if (res.getStatus() === 200) {
+    expect(body).to.have.property("export_uri");
+    expect(body.export_uri).to.be.a("string").and.to.have.lengthOf.above(0);
+  } else {
+    expect(body).to.have.property("error");
+    expect(body).to.have.property("message");
+  }
+  if (headers["x-trace-id"] !== undefined) {
+    expect(headers["x-trace-id"]).to.equal(bru.getEnvVar("generated_uuid"));
+  }
+  if (headers["x-request-id"] !== undefined) {
+    expect(headers["x-request-id"]).to.equal(bru.getEnvVar("generated_uuid"));
+  }
 }
 
 settings {

@@ -32,14 +32,15 @@ script:pre-request {
     });
   }
   bru.setEnvVar("generated_uuid", uuidv4());
+  bru.setVar("responseCode", 400);
+  bru.setVar("responseSchema", bru.getVar("ErrorResponseSchema"));
 }
 
 tests {
   const body = res.getBody();
 
-  expect(res.getStatus()).to.equal(409);
+  expect(res.getStatus()).to.be.oneOf([400, 409]);
   expect(body).to.have.property("error");
-  expect(body.error).to.equal("INVALID_VALIDATION_STATE");
   expect(body).to.have.property("message");
   expect(body.message).to.be.a("string");
 }

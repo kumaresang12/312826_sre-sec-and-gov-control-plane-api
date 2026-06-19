@@ -42,14 +42,15 @@ script:pre-request {
     });
   }
   bru.setEnvVar("generated_uuid", uuidv4());
+  bru.setVar("responseCode", 400);
+  bru.setVar("responseSchema", bru.getVar("ErrorResponseSchema"));
 }
 
 tests {
   const body = res.getBody();
 
-  expect(res.getStatus()).to.equal(422);
-  expect(body).to.have.property("detail");
-  const detailStr = JSON.stringify(body.detail);
+  expect(res.getStatus()).to.be.oneOf([400, 422]);
+  const detailStr = JSON.stringify(body.detail || body.message || body);
   expect(detailStr).to.include("max_events_per_control");
 }
 

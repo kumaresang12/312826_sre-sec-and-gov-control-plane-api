@@ -27,10 +27,6 @@ body:json {
   }
 }
 
-vars:pre-request {
-  pack_id: 4d76620b-d539-549b-8aa3-965a4686c1fe
-}
-
 script:pre-request {
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
@@ -41,6 +37,8 @@ script:pre-request {
   }
   
   bru.setEnvVar("generated_uuid", uuidv4());
+  bru.setVar("responseCode", 200);
+  bru.setVar("responseSchema", null);
 }
 
 tests {

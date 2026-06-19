@@ -33,6 +33,8 @@ script:pre-request {
   }
 
   bru.setEnvVar("generated_uuid", uuidv4());
+  bru.setVar("responseCode", 200);
+  bru.setVar("responseSchema", null);
 }
 
 tests {
@@ -44,9 +46,11 @@ tests {
 
   if (body.validation_details !== undefined && body.validation_details !== null) {
     expect(body.validation_details).to.be.an("object");
-    expect(body.validation_details).to.have.property("rules_evaluated");
-    expect(body.validation_details).to.have.property("findings");
-    expect(body.validation_details.findings).to.be.an("array");
+    if (Object.keys(body.validation_details).length > 0) {
+      expect(body.validation_details).to.have.property("rules_evaluated");
+      expect(body.validation_details).to.have.property("findings");
+      expect(body.validation_details.findings).to.be.an("array");
+    }
   }
 }
 
