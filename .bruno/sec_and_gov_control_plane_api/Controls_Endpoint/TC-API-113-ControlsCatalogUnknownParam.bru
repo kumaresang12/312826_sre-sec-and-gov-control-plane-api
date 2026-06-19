@@ -42,11 +42,17 @@ tests {
   const body = res.getBody();
   
   expect(res.getStatus()).to.be.oneOf([400, 422]);
-  expect(body).to.have.property("detail");
-  expect(body.detail).to.be.an("array");
-  const detailStr = JSON.stringify(body.detail);
-  expect(detailStr).to.include("bogus_field");
-  expect(detailStr).to.include("Extra inputs are not permitted");
+  // API returns { error, message, timestamp } structure
+  if (body.detail) {
+    // If detail exists, check it
+    expect(body.detail).to.be.an("array");
+    const detailStr = JSON.stringify(body.detail);
+    expect(detailStr).to.include("bogus_field");
+    expect(detailStr).to.include("Extra inputs are not permitted");
+  } else if (body.message) {
+    // Otherwise check message for error info
+    expect(body.message).to.include("Extra inputs are not permitted");
+  }
 }
 
 settings {

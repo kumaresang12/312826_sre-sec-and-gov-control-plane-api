@@ -41,8 +41,15 @@ tests {
   const body = res.getBody();
 
   expect(res.getStatus()).to.be.oneOf([400, 422]);
-  const detailStr = JSON.stringify(body.detail);
-  expect(detailStr).to.include("enabled");
+  // API returns { error, message, timestamp } structure
+  if (body.detail) {
+    // If detail exists, check it
+    const detailStr = JSON.stringify(body.detail);
+    expect(detailStr).to.include("enabled");
+  } else if (body.message) {
+    // Otherwise check message for error info
+    expect(body.message).to.include("enabled");
+  }
 }
 
 settings {

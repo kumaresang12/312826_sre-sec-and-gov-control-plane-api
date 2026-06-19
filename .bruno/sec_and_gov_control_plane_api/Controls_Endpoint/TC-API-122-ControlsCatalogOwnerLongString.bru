@@ -41,12 +41,17 @@ tests {
   const status = res.getStatus();
   const body = res.getBody();
 
+  // Long string may be accepted (200) or rejected (400/422)
   expect(status, "must not return 5xx").to.be.below(500);
   expect(status).to.be.oneOf([200, 400, 422]);
   
-  if (status !== 200 && body.detail) {
-    const detailStr = JSON.stringify(body.detail);
-    expect(detailStr).to.include("owner");
+  if (status !== 200) {
+    if (body.detail) {
+      const detailStr = JSON.stringify(body.detail);
+      expect(detailStr).to.include("owner");
+    } else if (body.message) {
+      expect(body.message).to.include("owner");
+    }
   }
 }
 

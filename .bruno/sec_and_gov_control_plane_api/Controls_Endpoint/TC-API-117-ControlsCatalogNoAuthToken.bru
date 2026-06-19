@@ -16,7 +16,7 @@ headers {
 }
 
 script:pre-request {
-  bru.setVar("responseCode", 403);
+  bru.setVar("responseCode", 401);
   bru.setVar("responseSchema", null);
 
   function uuidv4() {

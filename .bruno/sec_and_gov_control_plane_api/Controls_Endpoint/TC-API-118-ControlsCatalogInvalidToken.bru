@@ -20,8 +20,8 @@ auth:bearer {
 }
 
 script:pre-request {
-  // Response may be 401 or 403 depending on gateway behavior
-  bru.setVar("responseCode", null);
+  // Invalid token should return 401 Unauthorized
+  bru.setVar("responseCode", 401);
   bru.setVar("responseSchema", null);
 
   function uuidv4() {
@@ -35,7 +35,8 @@ script:pre-request {
 }
 
 tests {
-  expect([401, 403]).to.include(res.getStatus());
+  // Invalid token should result in 401 Unauthorized
+  expect(res.getStatus()).to.equal(401);
 }
 
 settings {

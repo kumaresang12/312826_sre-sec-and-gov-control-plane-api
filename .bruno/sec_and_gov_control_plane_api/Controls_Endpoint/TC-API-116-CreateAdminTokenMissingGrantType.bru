@@ -11,8 +11,8 @@ post {
 }
 
 body:form-urlencoded {
-  client_id: {{tenant_marketplace_web_core_client_name}}
-  client_secret: {{tenant_marketplace_web_core_client_secret}}
+  client_id: {{tenant_secgov_client_name}}
+  client_secret: {{tenant_secgov_client_secret}}
   username: {{tenant_username_admin}}
   password: {{tenant_password_admin}}
 }
@@ -26,7 +26,7 @@ script:pre-request {
 
 tests {
   const body = res.getBody();
-
+  
   expect(res.getStatus()).to.equal(400);
   expect(body).not.to.have.property("access_token");
 }
