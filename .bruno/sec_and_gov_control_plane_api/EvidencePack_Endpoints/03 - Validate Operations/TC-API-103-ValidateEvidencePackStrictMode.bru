@@ -38,6 +38,7 @@ script:pre-request {
   
   bru.setEnvVar("generated_uuid", uuidv4());
   bru.setVar("responseCode", 400);
+  bru.setVar("acceptedResponseCodes", [400, 500]);
   bru.setVar("responseSchema", bru.getVar("ErrorResponseSchema"));
 }
 

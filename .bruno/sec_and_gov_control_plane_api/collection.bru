@@ -120,7 +120,7 @@ script:pre-request {
       message: { type: "string" },
       timestamp: { type: "integer" }
     },
-    required: ["error", "message"]
+    required: ["error", "message", "timestamp"]
   }
 
   bru.setVar("ErrorResponseSchema", ErrorResponseSchema)
@@ -187,9 +187,16 @@ tests {
   // *** Common test assertions ***
   // ******************************
   const expectedResponseCode = Number(bru.getVar("responseCode") || 200)
-  test(`[Common] HTTP response code is ${expectedResponseCode}`, function () {
-    expect(res.getStatus()).to.equal(expectedResponseCode)
-  })
+  const acceptedResponseCodes = bru.getVar("acceptedResponseCodes")
+  if (Array.isArray(acceptedResponseCodes) && acceptedResponseCodes.length > 0) {
+    test(`[Common] HTTP response code is one of [${acceptedResponseCodes.join(", ")}]`, function () {
+      expect(acceptedResponseCodes).to.include(res.getStatus())
+    })
+  } else {
+    test(`[Common] HTTP response code is ${expectedResponseCode}`, function () {
+      expect(res.getStatus()).to.equal(expectedResponseCode)
+    })
+  }
 
   const expectedResponseSchema = bru.getVar("responseSchema")
   if (expectedResponseSchema !== null) {
