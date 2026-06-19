@@ -197,6 +197,8 @@ tests {
       expect(res.getStatus()).to.equal(expectedResponseCode)
     })
   }
+  // Avoid leaking accepted status overrides into subsequent requests.
+  bru.setVar("acceptedResponseCodes", null)
 
   const expectedResponseSchema = bru.getVar("responseSchema")
   if (expectedResponseSchema !== null) {
