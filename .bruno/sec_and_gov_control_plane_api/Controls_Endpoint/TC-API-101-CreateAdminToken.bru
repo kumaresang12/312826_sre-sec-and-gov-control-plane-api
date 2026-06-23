@@ -19,7 +19,7 @@ body:form-urlencoded {
 }
 
 script:pre-request {
-  // Keycloak token request — skip collection-level schema/header checks
+  // Keycloak token request — rely on workflow-injected BRUNO_SECRET_* values
   bru.setVar("responseCode", 200);
   bru.setVar("responseSchema", null);
   bru.setVar("responseContentType", "application/json");

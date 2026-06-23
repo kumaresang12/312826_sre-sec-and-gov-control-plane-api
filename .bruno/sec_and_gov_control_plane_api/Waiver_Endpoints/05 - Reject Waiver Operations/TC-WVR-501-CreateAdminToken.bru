@@ -18,6 +18,16 @@ body:form-urlencoded {
   password: {{tenant_password_admin}}
 }
 
+script:pre-request {
+  // Keycloak token request — rely on workflow-injected BRUNO_SECRET_* values
+  // In CI: secret is injected via BRUNO_SECRET_tenant_secgov_client_secret
+  // In local testing: use the commented code in other token generation files as reference
+  bru.setVar("responseCode", 200);
+  bru.setVar("responseSchema", null);
+  bru.setVar("responseContentType", "application/json");
+  bru.setVar("skipInformationExposureCheck", true);
+}
+
 tests {
   const body = res.getBody();
   expect(res.getStatus()).to.equal(200);

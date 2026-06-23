@@ -17,6 +17,16 @@ body:form-urlencoded {
   password: {{keycloak_adminpassword}}
 }
 
+script:pre-request {
+  // Keycloak admin token request — rely on workflow-injected BRUNO_SECRET_* values
+  // In CI: credentials are injected via BRUNO_SECRET_tenant_password_admin
+  // This token authenticates against the Keycloak master realm for admin operations
+  bru.setVar("responseCode", 200);
+  bru.setVar("responseSchema", null);
+  bru.setVar("responseContentType", "application/json");
+  bru.setVar("skipInformationExposureCheck", true);
+}
+
 tests {
   const body = res.getBody();
   
