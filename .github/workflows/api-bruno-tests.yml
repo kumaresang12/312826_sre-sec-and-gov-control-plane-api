@@ -158,12 +158,14 @@ jobs:
           CONTROL_ENDPOINT_URL="${BASE_URL}/api/security-api/v1/controls"
           EVIDENCE_PACKS_SEARCH_URL="${BASE_URL}/api/security-api/v1/evidence-packs:search"
           EVIDENCE_PACK_ENDPOINT_URL="${BASE_URL}/api/security-api/v1/evidence-packs"
+          WAIVER_ENDPOINT_URL="${BASE_URL}/api/security-api/v1/waivers"
 
           echo "CANVAS_BASE_URL=${CANVAS_BASE_URL}" >> "$GITHUB_ENV"
           echo "SECGOV_API_URL=${SECGOV_API_URL}" >> "$GITHUB_ENV"
           echo "CONTROL_ENDPOINT_URL=${CONTROL_ENDPOINT_URL}" >> "$GITHUB_ENV"
           echo "EVIDENCE_PACKS_SEARCH_URL=${EVIDENCE_PACKS_SEARCH_URL}" >> "$GITHUB_ENV"
           echo "EVIDENCE_PACK_ENDPOINT_URL=${EVIDENCE_PACK_ENDPOINT_URL}" >> "$GITHUB_ENV"
+          echo "WAIVER_ENDPOINT_URL=${WAIVER_ENDPOINT_URL}" >> "$GITHUB_ENV"
 
           # --- Resolve Keycloak URL ---
           KC_URL=$(aws ssm get-parameter \
@@ -321,6 +323,7 @@ jobs:
             control_endpoint_url: ${CONTROL_ENDPOINT_URL}
             evidence_packs_search_url: ${EVIDENCE_PACKS_SEARCH_URL}
             evidence_pack_endpoint_url: ${EVIDENCE_PACK_ENDPOINT_URL}
+            waiver_endpoint_url: ${WAIVER_ENDPOINT_URL}
             tenant_secgov_client_name: sec-gov-control-plane-backend-core
             tenant_secgov_client_secret: ${SECGOV_CLIENT_SECRET}
             tenant_secgov_client_uuid: <AUTO_GENERATED>
