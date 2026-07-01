@@ -15,32 +15,48 @@ logger = logging.getLogger(__name__)
 
 def extract_dynamic_roles(jwt_payload: Dict[str, Any]) -> List[str]:
     """
-    Extract roles from JWT based on the azp (authorized party) claim.
-    Falls back to realm roles if client-specific roles are not found.
-    
+    Extract roles from JWT based on the aud (audience) claim for OBO tokens,
+    falling back to azp (authorized party) for normal tokens, then realm roles.
+
     This allows the application to work with any Keycloak client (temporal, marketplace, etc.)
     without hardcoding the client name.
-    
+
     Args:
         jwt_payload: The decoded JWT payload
-        
+
     Returns:
         List of role strings
     """
-    # Try azp-based client roles first
-    if 'azp' in jwt_payload:
-        client_name = jwt_payload['azp']
-        client_roles = jwt_payload.get('resource_access', {}).get(client_name, {}).get('roles', [])
-        if client_roles:
-            logger.debug(f"Extracted {len(client_roles)} roles from client '{client_name}'")
-            return client_roles
-    
+    resource_access = jwt_payload.get('resource_access') or {}
+    if not isinstance(resource_access, dict):
+        resource_access = {}
+
+    # OBO detection: Keycloak sets aud as a single string (the requested audience)
+    # in token exchange flows. Normal tokens have aud as a list of service audiences
+    # whose resource_access roles are unrelated service-level permissions — we skip those.
+    aud_claim = jwt_payload.get('aud')
+    azp = jwt_payload.get('azp')
+
+    # Try aud-based roles first (OBO flow: aud is a single string and differs from azp)
+    if isinstance(aud_claim, str) and aud_claim != azp:
+        aud_roles = resource_access.get(aud_claim, {}).get('roles', [])
+        if aud_roles:
+            logger.debug(f"Extracted {len(aud_roles)} roles from audience client '{aud_claim}' (OBO flow)")
+            return aud_roles
+
+    # Try azp-based roles (normal flow)
+    if azp:
+        azp_roles = resource_access.get(azp, {}).get('roles', [])
+        if azp_roles:
+            logger.debug(f"Extracted {len(azp_roles)} roles from client '{azp}'")
+            return azp_roles
+
     # Fallback to realm roles
     realm_roles = jwt_payload.get('realm_access', {}).get('roles', [])
     if realm_roles:
         logger.debug(f"Extracted {len(realm_roles)} realm roles as fallback")
         return realm_roles
-    
+
     logger.warning("No roles found in JWT payload")
     return []
 
