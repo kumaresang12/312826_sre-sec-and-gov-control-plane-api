@@ -225,7 +225,79 @@ class TestConfig:
         roles = extract_dynamic_roles(jwt_payload)
         
         assert roles == []
-    
+
+    def test_extract_dynamic_roles_obo_flow(self):
+        """Test OBO flow: roles extracted from resource_access[aud] when aud != azp."""
+        from service.authorizationService import extract_dynamic_roles
+
+        jwt_payload = {
+            "azp": "canvas-backend-core",
+            "aud": "integration-hub-backend-core",
+            "resource_access": {
+                "integration-hub-backend-core": {
+                    "roles": ["manager"]
+                }
+            }
+        }
+
+        roles = extract_dynamic_roles(jwt_payload)
+
+        assert roles == ["manager"]
+
+    def test_extract_dynamic_roles_obo_flow_aud_as_list(self):
+        """Test OBO flow where aud is a list — first entry used."""
+        from service.authorizationService import extract_dynamic_roles
+
+        jwt_payload = {
+            "azp": "canvas-backend-core",
+            "aud": ["integration-hub-backend-core", "account"],
+            "resource_access": {
+                "integration-hub-backend-core": {
+                    "roles": ["manager", "viewer"]
+                }
+            }
+        }
+
+        roles = extract_dynamic_roles(jwt_payload)
+
+        assert roles == ["manager", "viewer"]
+
+    def test_extract_dynamic_roles_aud_equals_azp(self):
+        """Test normal flow: aud == azp, roles extracted from resource_access[azp]."""
+        from service.authorizationService import extract_dynamic_roles
+
+        jwt_payload = {
+            "azp": "canvas-backend-core",
+            "aud": "canvas-backend-core",
+            "resource_access": {
+                "canvas-backend-core": {
+                    "roles": ["canvas-role-a", "canvas-role-b"]
+                }
+            }
+        }
+
+        roles = extract_dynamic_roles(jwt_payload)
+
+        assert roles == ["canvas-role-a", "canvas-role-b"]
+
+    def test_extract_dynamic_roles_obo_flow_no_aud_roles_falls_back_to_azp(self):
+        """Test OBO flow where aud has no roles — falls back to azp roles."""
+        from service.authorizationService import extract_dynamic_roles
+
+        jwt_payload = {
+            "azp": "canvas-backend-core",
+            "aud": "some-other-service",
+            "resource_access": {
+                "canvas-backend-core": {
+                    "roles": ["canvas-role-a"]
+                }
+            }
+        }
+
+        roles = extract_dynamic_roles(jwt_payload)
+
+        assert roles == ["canvas-role-a"]
+
     def test_aud_is_optional(self):
         """Test that aud is not in required claims (optional)."""
         from config.config import get_jwt_mapper
