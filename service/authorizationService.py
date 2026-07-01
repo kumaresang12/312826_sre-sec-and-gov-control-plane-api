@@ -27,20 +27,21 @@ def extract_dynamic_roles(jwt_payload: Dict[str, Any]) -> List[str]:
     Returns:
         List of role strings
     """
-    resource_access = jwt_payload.get('resource_access', {})
+    resource_access = jwt_payload.get('resource_access') or {}
+    if not isinstance(resource_access, dict):
+        resource_access = {}
 
-    # aud can be a string or a list (Keycloak may return either)
-    aud = jwt_payload.get('aud')
-    if isinstance(aud, list):
-        aud = aud[0] if aud else None
-
+    # OBO detection: Keycloak sets aud as a single string (the requested audience)
+    # in token exchange flows. Normal tokens have aud as a list of service audiences
+    # whose resource_access roles are unrelated service-level permissions — we skip those.
+    aud_claim = jwt_payload.get('aud')
     azp = jwt_payload.get('azp')
 
-    # Try aud-based roles first (covers OBO flow where aud != azp)
-    if aud and aud != azp:
-        aud_roles = resource_access.get(aud, {}).get('roles', [])
+    # Try aud-based roles first (OBO flow: aud is a single string and differs from azp)
+    if isinstance(aud_claim, str) and aud_claim != azp:
+        aud_roles = resource_access.get(aud_claim, {}).get('roles', [])
         if aud_roles:
-            logger.debug(f"Extracted {len(aud_roles)} roles from audience client '{aud}' (OBO flow)")
+            logger.debug(f"Extracted {len(aud_roles)} roles from audience client '{aud_claim}' (OBO flow)")
             return aud_roles
 
     # Try azp-based roles (normal flow)

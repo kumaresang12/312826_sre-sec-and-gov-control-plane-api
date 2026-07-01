@@ -245,22 +245,31 @@ class TestConfig:
         assert roles == ["manager"]
 
     def test_extract_dynamic_roles_obo_flow_aud_as_list(self):
-        """Test OBO flow where aud is a list — first entry used."""
+        """Test that list aud is NOT treated as OBO — falls back to azp roles.
+        
+        Normal client_credentials tokens have aud as a list of service audiences
+        whose resource_access roles are unrelated service-level permissions.
+        Only a single-string aud triggers the OBO branch.
+        """
         from service.authorizationService import extract_dynamic_roles
 
         jwt_payload = {
             "azp": "canvas-backend-core",
             "aud": ["integration-hub-backend-core", "account"],
             "resource_access": {
+                "canvas-backend-core": {
+                    "roles": ["canvas-role-a"]
+                },
                 "integration-hub-backend-core": {
                     "roles": ["manager", "viewer"]
                 }
             }
         }
 
+        # List aud skips OBO branch — falls back to azp roles
         roles = extract_dynamic_roles(jwt_payload)
 
-        assert roles == ["manager", "viewer"]
+        assert roles == ["canvas-role-a"]
 
     def test_extract_dynamic_roles_aud_equals_azp(self):
         """Test normal flow: aud == azp, roles extracted from resource_access[azp]."""
