@@ -1,0 +1,110 @@
+meta {
+  name: TC-API-1105-DecisionMetadataProjection-AttributeCountOverflow
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{security_governance_api_url}}
+  body: json
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+body:json {
+  {
+    "data": {
+      "api": {
+        "uri": "/api/v1/marketplace/orders/create",
+        "verb": "POST"
+      },
+      "metadata": {
+        "attribute01": "value01",
+        "attribute02": "value02",
+        "attribute03": "value03",
+        "attribute04": "value04",
+        "attribute05": "value05",
+        "attribute06": "value06",
+        "attribute07": "value07",
+        "attribute08": "value08",
+        "attribute09": "value09",
+        "attribute10": "value10",
+        "attribute11": "value11",
+        "attribute12": "value12",
+        "attribute13": "value13",
+        "attribute14": "value14",
+        "attribute15": "value15",
+        "attribute16": "value16",
+        "attribute17": "value17",
+        "attribute18": "value18",
+        "attribute19": "value19",
+        "attribute20": "value20",
+        "attribute21": "value21",
+        "attribute22": "value22",
+        "attribute23": "value23",
+        "attribute24": "value24",
+        "attribute25": "value25",
+        "attribute26": "value26",
+        "attribute27": "value27",
+        "attribute28": "value28",
+        "attribute29": "value29",
+        "attribute30": "value30",
+        "attribute31": "value31",
+        "attribute32": "value32",
+        "attribute33": "value33",
+        "attribute34": "value34",
+        "attribute35": "value35",
+        "attribute36": "value36",
+        "attribute37": "value37",
+        "attribute38": "value38",
+        "attribute39": "value39",
+        "attribute40": "value40",
+        "attribute41": "value41",
+        "attribute42": "value42",
+        "attribute43": "value43",
+        "attribute44": "value44",
+        "attribute45": "value45",
+        "attribute46": "value46",
+        "attribute47": "value47",
+        "attribute48": "value48",
+        "attribute49": "value49",
+        "attribute50": "value50",
+        "attribute51": "value51"
+      }
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  test("should return HTTP 400 BAD_REQUEST when metadata exceeds fifty attributes", function() {
+    expect(res.getStatus()).to.equal(400);
+    const body = res.getBody();
+    expect(body.error).to.equal("BAD_REQUEST");
+    expect(body.message).to.include("Metadata attribute count exceeds maximum of 50");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

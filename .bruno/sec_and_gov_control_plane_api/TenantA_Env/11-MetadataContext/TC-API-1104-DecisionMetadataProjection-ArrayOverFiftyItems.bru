@@ -1,0 +1,121 @@
+meta {
+  name: TC-API-1104-DecisionMetadataProjection-ArrayOverFiftyItems
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{security_governance_api_url}}
+  body: json
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+body:json {
+  {
+    "data": {
+      "api": {
+        "uri": "/api/v1/marketplace/orders/create",
+        "verb": "POST"
+      },
+      "metadata": {
+        "customer": {
+          "firstName": "John",
+          "lastName": "Doe",
+          "userId": "user-789"
+        },
+        "tenantId": "tenant_a",
+        "amount": 99.99,
+        "orderDate": "2025-03-15T00:00:00Z",
+        "items": [
+          { "productId": "P001", "qty": 1 },
+          { "productId": "P002", "qty": 1 },
+          { "productId": "P003", "qty": 1 },
+          { "productId": "P004", "qty": 1 },
+          { "productId": "P005", "qty": 1 },
+          { "productId": "P006", "qty": 1 },
+          { "productId": "P007", "qty": 1 },
+          { "productId": "P008", "qty": 1 },
+          { "productId": "P009", "qty": 1 },
+          { "productId": "P010", "qty": 1 },
+          { "productId": "P011", "qty": 1 },
+          { "productId": "P012", "qty": 1 },
+          { "productId": "P013", "qty": 1 },
+          { "productId": "P014", "qty": 1 },
+          { "productId": "P015", "qty": 1 },
+          { "productId": "P016", "qty": 1 },
+          { "productId": "P017", "qty": 1 },
+          { "productId": "P018", "qty": 1 },
+          { "productId": "P019", "qty": 1 },
+          { "productId": "P020", "qty": 1 },
+          { "productId": "P021", "qty": 1 },
+          { "productId": "P022", "qty": 1 },
+          { "productId": "P023", "qty": 1 },
+          { "productId": "P024", "qty": 1 },
+          { "productId": "P025", "qty": 1 },
+          { "productId": "P026", "qty": 1 },
+          { "productId": "P027", "qty": 1 },
+          { "productId": "P028", "qty": 1 },
+          { "productId": "P029", "qty": 1 },
+          { "productId": "P030", "qty": 1 },
+          { "productId": "P031", "qty": 1 },
+          { "productId": "P032", "qty": 1 },
+          { "productId": "P033", "qty": 1 },
+          { "productId": "P034", "qty": 1 },
+          { "productId": "P035", "qty": 1 },
+          { "productId": "P036", "qty": 1 },
+          { "productId": "P037", "qty": 1 },
+          { "productId": "P038", "qty": 1 },
+          { "productId": "P039", "qty": 1 },
+          { "productId": "P040", "qty": 1 },
+          { "productId": "P041", "qty": 1 },
+          { "productId": "P042", "qty": 1 },
+          { "productId": "P043", "qty": 1 },
+          { "productId": "P044", "qty": 1 },
+          { "productId": "P045", "qty": 1 },
+          { "productId": "P046", "qty": 1 },
+          { "productId": "P047", "qty": 1 },
+          { "productId": "P048", "qty": 1 },
+          { "productId": "P049", "qty": 1 },
+          { "productId": "P050", "qty": 1 },
+          { "productId": "P051", "qty": 1 }
+        ]
+      }
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  test("should not fail metadata validation when array exceeds fifty items", function() {
+    expect([200, 403]).to.include(res.getStatus());
+    const body = res.getBody();
+    if (res.getStatus() === 400) {
+      expect(body.message).to.not.include("Metadata attribute count exceeds maximum");
+    }
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
