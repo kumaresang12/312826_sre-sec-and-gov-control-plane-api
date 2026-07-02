@@ -27,11 +27,14 @@ body:json {
       "action": "execute"
     },
     "justification": "This request should be rejected because the caller has a viewer role which lacks permission to create waivers.",
-    "expires_at": "2026-07-01T00:00:00Z"
+    "expires_at": "{{forbidden_role_expires_at}}"
   }
 }
 
 script:pre-request {
+  bru.setVar("responseCode", 403);
+  bru.setVar("responseSchema", bru.getVar("WaiverErrorResponseSchema"));
+
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;
@@ -40,12 +43,16 @@ script:pre-request {
     });
   }
   bru.setEnvVar("generated_uuid", uuidv4());
+  // expires_at must be in future
+  const futureDate = new Date();
+  futureDate.setDate(futureDate.getDate() + 1);
+  const isoDate = futureDate.toISOString().split('T')[0] + "T00:00:00Z";
+  bru.setEnvVar("forbidden_role_expires_at", isoDate);
 }
 
 tests {
-  expect(res.getStatus()).to.equal(403);
   const body = res.getBody();
-  expect(body).to.have.property("error");
+  // Keep only scenario-specific assertion. Shared schema checks run at folder/collection level.
   expect(body.error).to.equal("FORBIDDEN");
 }
 

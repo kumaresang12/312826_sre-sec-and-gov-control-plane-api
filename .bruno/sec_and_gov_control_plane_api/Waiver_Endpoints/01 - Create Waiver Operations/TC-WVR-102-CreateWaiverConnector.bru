@@ -23,13 +23,13 @@ body:json {
   {
     "scope": {
       "resource_type": "connector",
-      "resource_id": "sfdc-connector-v2",
+      "resource_id": "{{connector_resource_id}}",
       "action": "execute",
       "classification": "restricted",
       "region": "us-west-2"
     },
     "justification": "Business-critical integration required for Q1 revenue reporting. Risk assessment completed — see attached evidence.",
-    "expires_at": "2026-07-01T00:00:00Z",
+    "expires_at": "{{connector_expires_at}}",
     "evidence_refs": [
       "https://jira.example.com/RISK-1234",
       "https://docs.example.com/risk-assessment-sfdc-v2.pdf"
@@ -42,6 +42,9 @@ body:json {
 }
 
 script:pre-request {
+  bru.setVar("responseCode", 201);
+  bru.setVar("responseSchema", bru.getVar("WaiverCreateResponseSchema"));
+
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;
@@ -49,25 +52,35 @@ script:pre-request {
       return v.toString(16);
     });
   }
+  // Generate unique resource_id per test run to ensure idempotent execution
+  // Prevents 409 CONFLICT errors from duplicate scope creation
   bru.setEnvVar("generated_uuid", uuidv4());
+  bru.setEnvVar("connector_resource_id", "sfdc-connector-" + Date.now().toString(36));
+  
+  // expires_at must be in future (add 1 day from today)
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const isoDate = tomorrow.toISOString().split('T')[0] + "T00:00:00Z";
+  bru.setEnvVar("connector_expires_at", isoDate);
 }
 
 tests {
   const body = res.getBody();
-  expect(res.getStatus()).to.equal(201);
-  expect(body).to.have.property("waiver_id");
-  expect(body).to.have.property("tenant_id");
-  expect(body).to.have.property("status");
+
+  // Keep only scenario-specific assertions. Shared schema checks run at folder/collection level.
   expect(body.status).to.equal("requested");
-  expect(body).to.have.property("scope");
   expect(body.scope.resource_type).to.equal("connector");
-  expect(body.scope.resource_id).to.equal("sfdc-connector-v2");
-  expect(body).to.have.property("requested_by");
-  expect(body).to.have.property("requested_at");
-  expect(body).to.have.property("expires_at");
-  expect(body).to.have.property("created_at");
+  expect(body.scope.resource_id).to.equal(bru.getEnvVar("connector_resource_id"));
+  expect(body.scope.action).to.equal("execute");
+  expect(body.scope.classification).to.equal("restricted");
+  expect(body.scope.region).to.equal("us-west-2");
+
+  const expiryDate = new Date(body.expires_at);
+  expect(expiryDate.getTime()).to.be.greaterThan(Date.now());
   expect(body.renewal_count).to.equal(0);
-  expect(body.approval_chain).to.be.an("array").that.is.empty;
+  expect(body.approval_chain.length).to.equal(0);
+
+  // Store for downstream tests
   bru.setEnvVar("waiver_id", body.waiver_id);
 }
 

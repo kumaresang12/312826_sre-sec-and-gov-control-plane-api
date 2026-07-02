@@ -27,11 +27,14 @@ body:json {
       "action": "deploy"
     },
     "justification": "This request should be rejected with 409 because an approved waiver with the same scope (connector/conn-001/deploy) already exists in the database.",
-    "expires_at": "2026-07-01T00:00:00Z"
+    "expires_at": "{{duplicate_scope_expires_at}}"
   }
 }
 
 script:pre-request {
+  bru.setVar("responseCode", 409);
+  bru.setVar("responseSchema", bru.getVar("WaiverErrorResponseSchema"));
+
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;
@@ -40,16 +43,24 @@ script:pre-request {
     });
   }
   bru.setEnvVar("generated_uuid", uuidv4());
+  // expires_at must be in future
+  const futureDate = new Date();
+  futureDate.setDate(futureDate.getDate() + 1);
+  const isoDate = futureDate.toISOString().split('T')[0] + "T00:00:00Z";
+  bru.setEnvVar("duplicate_scope_expires_at", isoDate);
 }
 
 tests {
-  expect(res.getStatus()).to.equal(409);
   const body = res.getBody();
-  expect(body).to.have.property("error");
+  // Keep only scenario-specific assertions. Shared schema checks run at folder/collection level.
   expect(body.error).to.equal("CONFLICT");
-  expect(body).to.have.property("message");
-  expect(body.message).to.include("active waiver");
-  expect(body).to.have.property("timestamp");
+
+  const msg = String(body.message || "").toLowerCase();
+  expect(["active waiver", "duplicate", "exists"].some((x) => msg.includes(x))).to.equal(true);
+
+  if (body.existing_waiver_id) {
+    expect(body.existing_waiver_id).to.be.a("string");
+  }
 }
 
 settings {

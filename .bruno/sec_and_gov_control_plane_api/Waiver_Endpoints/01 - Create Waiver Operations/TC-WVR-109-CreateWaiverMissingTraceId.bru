@@ -26,11 +26,14 @@ body:json {
       "action": "deploy"
     },
     "justification": "This request should be rejected because x-trace-id header is missing from the request.",
-    "expires_at": "2026-07-01T00:00:00Z"
+    "expires_at": "{{missing_trace_id_expires_at}}"
   }
 }
 
 script:pre-request {
+  bru.setVar("responseCode", 400);
+  bru.setVar("responseSchema", bru.getVar("WaiverErrorResponseSchema"));
+
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;
@@ -39,11 +42,18 @@ script:pre-request {
     });
   }
   bru.setEnvVar("generated_uuid", uuidv4());
+  // expires_at must be in future
+  const futureDate = new Date();
+  futureDate.setDate(futureDate.getDate() + 1);
+  const isoDate = futureDate.toISOString().split('T')[0] + "T00:00:00Z";
+  bru.setEnvVar("missing_trace_id_expires_at", isoDate);
 }
 
 tests {
-  // Middleware returns 400 for missing required x-trace-id header
-  expect(res.getStatus()).to.equal(400);
+  const body = res.getBody();
+  const msg = String(body.message || "").toLowerCase();
+  // Keep only scenario-specific assertion. Shared schema checks run at folder/collection level.
+  expect(["trace", "header", "required"].some((x) => msg.includes(x))).to.equal(true);
 }
 
 settings {

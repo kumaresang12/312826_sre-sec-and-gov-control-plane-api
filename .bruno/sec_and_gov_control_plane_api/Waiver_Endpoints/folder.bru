@@ -6,3 +6,63 @@ meta {
 auth {
   mode: inherit
 }
+
+script:pre-request {
+  // Common waiver scope schema shared by create/get/search/renew flows.
+  const WaiverScopeSchema = {
+    type: "object",
+    properties: {
+      resource_type: { type: "string" },
+      resource_id: { type: "string" },
+      action: { type: "string" },
+      classification: { type: "string" },
+      region: { type: "string" }
+    },
+    required: ["resource_type", "resource_id", "action"]
+  }
+
+  const WaiverCreateResponseSchema = {
+    type: "object",
+    properties: {
+      waiver_id: { type: "string" },
+      tenant_id: { type: "string" },
+      scope: WaiverScopeSchema,
+      justification: { type: "string" },
+      status: { type: "string" },
+      requested_by: { type: "string" },
+      requested_at: { type: "string" },
+      expires_at: { type: "string" },
+      created_at: { type: "string" },
+      renewal_count: { type: "number" },
+      approval_chain: { type: "array" },
+      evidence_refs: { type: "array" },
+      metadata: { type: "object" }
+    },
+    required: [
+      "waiver_id",
+      "tenant_id",
+      "scope",
+      "status",
+      "requested_by",
+      "requested_at",
+      "expires_at",
+      "created_at",
+      "renewal_count",
+      "approval_chain"
+    ]
+  }
+
+  const WaiverErrorResponseSchema = {
+    type: "object",
+    properties: {
+      error: { type: "string" },
+      message: { type: "string" },
+      existing_waiver_id: { type: "string" }
+    },
+    required: ["error", "message"]
+  }
+
+  bru.setVar("WaiverScopeSchema", WaiverScopeSchema)
+  bru.setVar("WaiverCreateResponseSchema", WaiverCreateResponseSchema)
+  bru.setVar("WaiverErrorResponseSchema", WaiverErrorResponseSchema)
+}
