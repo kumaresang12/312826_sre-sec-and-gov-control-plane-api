@@ -22,7 +22,7 @@ auth:bearer {
 body:json {
   {
     "justification": "Continuing the Salesforce CRM connector integration for Q4 programme delivery. Renewal required to maintain access while the permanent solution is being developed.",
-    "expires_at": "2026-08-15T00:00:00Z",
+    "expires_at": "{{renew_request_expires_at}}",
     "evidence_refs": [
       "https://jira.example.com/RISK-RENEW-001",
       "https://confluence.example.com/q4-remediation-plan"
@@ -40,6 +40,7 @@ script:pre-request {
   }
   bru.setEnvVar("generated_uuid", uuidv4());
   bru.setEnvVar("generated_request_id", uuidv4());
+  bru.setEnvVar("renew_request_expires_at", new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString());
 }
 
 tests {

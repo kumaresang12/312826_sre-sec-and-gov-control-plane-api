@@ -23,13 +23,13 @@ body:json {
   {
     "scope": {
       "resource_type": "connector",
-      "resource_id": "sfdc-connector-approve-test",
+      "resource_id": "{{approve_resource_id}}",
       "action": "execute",
       "classification": "restricted",
       "region": "us-west-2"
     },
     "justification": "Business-critical connector needed for Q1 reporting pipeline. Requires security admin approval.",
-    "expires_at": "2026-07-01T00:00:00Z",
+    "expires_at": "{{approve_expires_at}}",
     "evidence_refs": [
       "https://jira.example.com/RISK-APPROVE-001"
     ]
@@ -44,7 +44,11 @@ script:pre-request {
       return v.toString(16);
     });
   }
+  const uniqueSuffix = Date.now().toString(36);
+  const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
   bru.setEnvVar("generated_uuid", uuidv4());
+  bru.setEnvVar("approve_resource_id", `sfdc-connector-approve-${uniqueSuffix}`);
+  bru.setEnvVar("approve_expires_at", expiresAt);
 }
 
 tests {

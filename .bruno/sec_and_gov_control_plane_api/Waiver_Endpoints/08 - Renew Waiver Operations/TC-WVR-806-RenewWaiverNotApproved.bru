@@ -22,7 +22,7 @@ auth:bearer {
 body:json {
   {
     "justification": "Attempting to renew a waiver that is in requested status — this should be rejected as only approved waivers can be renewed.",
-    "expires_at": "2026-08-15T00:00:00Z",
+    "expires_at": "{{renew_not_approved_expires_at}}",
     "evidence_refs": [
       "https://jira.example.com/RISK-RENEW-INVALID-STATUS"
     ]
@@ -39,6 +39,7 @@ script:pre-request {
   }
   bru.setEnvVar("generated_uuid", uuidv4());
   bru.setEnvVar("generated_request_id", uuidv4());
+  bru.setEnvVar("renew_not_approved_expires_at", new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString());
 }
 
 tests {

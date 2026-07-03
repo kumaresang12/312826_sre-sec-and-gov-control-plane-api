@@ -22,7 +22,7 @@ auth:bearer {
 body:json {
   {
     "justification": "Security-admin role should not be able to submit renewal requests — only tenant-admin can initiate renewals.",
-    "expires_at": "2026-08-15T00:00:00Z",
+    "expires_at": "{{renew_forbidden_expires_at}}",
     "evidence_refs": [
       "https://jira.example.com/RISK-RENEW-FORBIDDEN-ROLE"
     ]
@@ -39,6 +39,7 @@ script:pre-request {
   }
   bru.setEnvVar("generated_uuid", uuidv4());
   bru.setEnvVar("generated_request_id", uuidv4());
+  bru.setEnvVar("renew_forbidden_expires_at", new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString());
 }
 
 tests {

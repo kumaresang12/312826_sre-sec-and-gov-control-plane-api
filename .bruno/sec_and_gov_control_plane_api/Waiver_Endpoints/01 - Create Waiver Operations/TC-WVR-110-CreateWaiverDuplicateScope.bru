@@ -42,6 +42,72 @@ script:pre-request {
       return v.toString(16);
     });
   }
+
+  async function resolveSecurityAdminToken() {
+    const tokenBody = [
+      'grant_type=password',
+      `client_id=${encodeURIComponent(bru.getEnvVar("tenant_secgov_client_name"))}`,
+      `client_secret=${encodeURIComponent(bru.getEnvVar("tenant_secgov_client_secret"))}`,
+      `username=${encodeURIComponent(bru.getEnvVar("tenant_username_security_admin"))}`,
+      `password=${encodeURIComponent(bru.getEnvVar("tenant_password_security_admin"))}`
+    ].join('&');
+
+    const tokenResponse = await axios.post(
+      `${bru.getEnvVar("keycloak_url")}/realms/${bru.getEnvVar("tenant_realm_name")}/protocol/openid-connect/token`,
+      tokenBody,
+      { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }
+    );
+
+    return tokenResponse.data.access_token;
+  }
+
+  async function seedApprovedDuplicateWaiver() {
+    const seedPayload = {
+      scope: {
+        resource_type: "connector",
+        resource_id: "conn-001",
+        action: "deploy"
+      },
+      justification: "Seed waiver used to validate duplicate-scope conflict handling.",
+      expires_at: "2026-07-03T00:00:00Z"
+    };
+
+    const seedResponse = await axios.post(
+      bru.getEnvVar("waiver_endpoint_url"),
+      seedPayload,
+      {
+        validateStatus: () => true,
+        headers: {
+          Authorization: `Bearer ${bru.getEnvVar("user_token")}`,
+          'Content-Type': 'application/json',
+          'x-trace-id': uuidv4(),
+          'x-request-id': uuidv4()
+        }
+      }
+    );
+
+    if (seedResponse.status === 201) {
+      const securityAdminToken = await resolveSecurityAdminToken();
+      await axios.post(
+        `${bru.getEnvVar("waiver_endpoint_url")}/${seedResponse.data.waiver_id}:approve`,
+        {
+          evidence_refs: ["https://jira.example.com/DUPLICATE-SCOPE-SEED"],
+          notes: "Seeded from TC-WVR-110 pre-request to ensure duplicate conflict is deterministic."
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${securityAdminToken}`,
+            'Content-Type': 'application/json',
+            'x-trace-id': uuidv4(),
+            'x-request-id': uuidv4()
+          }
+        }
+      );
+    }
+  }
+
+  await seedApprovedDuplicateWaiver();
+
   bru.setEnvVar("generated_uuid", uuidv4());
   // expires_at must be in future
   const futureDate = new Date();

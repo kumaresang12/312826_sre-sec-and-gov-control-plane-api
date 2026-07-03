@@ -23,11 +23,11 @@ body:json {
   {
     "scope": {
       "resource_type": "tool",
-      "resource_id": "tool-self-approve-test",
+      "resource_id": "{{self_approve_resource_id}}",
       "action": "deploy"
     },
     "justification": "This waiver is created by security_admin so self-approval should be blocked when same user tries to approve.",
-    "expires_at": "2026-07-01T00:00:00Z",
+    "expires_at": "{{self_approve_expires_at}}",
     "evidence_refs": [
       "https://jira.example.com/SELF-APPROVE-001"
     ]
@@ -42,7 +42,11 @@ script:pre-request {
       return v.toString(16);
     });
   }
+  const uniqueSuffix = Date.now().toString(36);
+  const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
   bru.setEnvVar("generated_uuid", uuidv4());
+  bru.setEnvVar("self_approve_resource_id", `tool-self-approve-${uniqueSuffix}`);
+  bru.setEnvVar("self_approve_expires_at", expiresAt);
 }
 
 tests {
