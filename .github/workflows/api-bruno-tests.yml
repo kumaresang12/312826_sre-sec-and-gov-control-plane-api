@@ -55,6 +55,7 @@ jobs:
             /${{ inputs.environment }}/riai/keycloak/admin_user
             /${{ inputs.environment }}/riai/keycloak/admin_password
             /${{ inputs.environment }}/riai/keycloak/tenant_user_password
+            /${{ inputs.environment }}/riai/keycloak/tenant_viewer_password
             /${{ inputs.environment }}/riai/keycloak/security_admin_password
             /${{ inputs.environment }}/riai/marketplace/keycloak/backend_client_secret
             /${{ inputs.environment }}/riai/canvas/keycloak/backend_client_secret
@@ -222,6 +223,15 @@ jobs:
             --output text 2>/dev/null || echo "")
           echo "::add-mask::${TENANT_PASSWORD}"
           echo "TENANT_PASSWORD=${TENANT_PASSWORD}" >> "$GITHUB_ENV"
+
+          TENANT_VIEWER_PASSWORD=$(aws ssm get-parameter \
+            --name "/${ENV_NAME}/riai/keycloak/tenant_viewer_password" \
+            --region "$AWS_REGION" \
+            --with-decryption \
+            --query 'Parameter.Value' \
+            --output text 2>/dev/null || echo "")
+          echo "::add-mask::${TENANT_VIEWER_PASSWORD}"
+          echo "TENANT_VIEWER_PASSWORD=${TENANT_VIEWER_PASSWORD}" >> "$GITHUB_ENV"
 
           SECURITY_ADMIN_PASSWORD=$(aws ssm get-parameter \
             --name "/${ENV_NAME}/riai/keycloak/security_admin_password" \
@@ -403,7 +413,7 @@ jobs:
           BRUNO_SECRET_tenant_password_user: ${{ env.TENANT_PASSWORD }}
           BRUNO_SECRET_tenant_password_invalid: ${{ env.TENANT_PASSWORD }}
           BRUNO_SECRET_tenant_password_manager: ${{ env.TENANT_PASSWORD }}
-          BRUNO_SECRET_tenant_password_viewer: ${{ env.TENANT_PASSWORD }}
+          BRUNO_SECRET_tenant_password_viewer: ${{ env.TENANT_VIEWER_PASSWORD }}
           BRUNO_SECRET_tenant_password_contributor: ${{ env.TENANT_PASSWORD }}
           BRUNO_SECRET_tenant_password_security_admin: ${{ env.SECURITY_ADMIN_PASSWORD }}
           BRUNO_SECRET_tenant_password_audit_viewer: ${{ env.TENANT_PASSWORD }}

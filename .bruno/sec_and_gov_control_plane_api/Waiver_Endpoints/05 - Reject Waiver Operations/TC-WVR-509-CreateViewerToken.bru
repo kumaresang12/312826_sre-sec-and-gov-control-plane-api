@@ -15,17 +15,7 @@ body:form-urlencoded {
   client_id: {{tenant_secgov_client_name}}
   client_secret: {{tenant_secgov_client_secret}}
   username: {{tenant_username_viewer}}
-  password: {{viewer_password}}
-}
-
-script:pre-request {
-  const viewerPwd =
-    bru.getEnvVar("tenant_password_viewer") ||
-    bru.getVar("tenant_password_viewer") ||
-    bru.getEnvVar("tenant_password_user") ||
-    bru.getVar("tenant_password_user") ||
-    "";
-  bru.setVar("viewer_password", viewerPwd);
+  password: {{tenant_password_viewer}}
 }
 
 tests {
