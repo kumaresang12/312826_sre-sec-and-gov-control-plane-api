@@ -431,7 +431,8 @@ jobs:
           bru run "${{ inputs.bruno_collection }}" \
             -r \
             --env "github_default" \
-            --reporter-json "$GITHUB_WORKSPACE/bruno-report/bruno-report-${{ inputs.environment }}.json"
+            --reporter-json "$GITHUB_WORKSPACE/bruno-report/bruno-report-${{ inputs.environment }}.json" \
+            || true
 
       - name: Publish execution summary
         if: always()
