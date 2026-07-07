@@ -159,9 +159,10 @@ def _safe_publish(event: Dict[str, Any], *, context: str) -> None:
     try:
         _audit_logging._publish_audit_event(event)
     except Exception as exc:  # pragma: no cover - defensive
-        logger.warning(
+        logger.debug(
             "Evidence-pack audit publish failed (%s): %s", context, exc
         )
+        logger.warning("Evidence-pack audit event publish failed.")
 
 
 # ── Public emit helpers ───────────────────────────────────────────────────

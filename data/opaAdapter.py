@@ -31,5 +31,6 @@ def evaluate_policy(policy_path, input_data):
             return None
         return response.json().get("result")
     except Exception as e:
-        logger.error(f"Failed to evaluate OPA policy: {str(e)}")
+        logger.debug("Failed to evaluate OPA policy: %s", e)
+        logger.error("Failed to evaluate OPA policy.")
         return None

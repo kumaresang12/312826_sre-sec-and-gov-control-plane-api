@@ -78,7 +78,8 @@ def extract_realm_from_issuer(issuer_url: str) -> str:
             return issuer_url.split('/realms/')[-1].strip('/')
         return "unknown"
     except Exception as e:
-        logger.warning(f"Failed to extract realm from issuer {issuer_url}: {str(e)}")
+        logger.debug("Failed to extract realm from issuer: %s", e)
+        logger.warning("Failed to extract realm from issuer.")
         return "unknown"
 
 
@@ -113,7 +114,8 @@ def load_jwt_mapper():
     try:
         return get_jwt_mapper()
     except Exception as e:
-        logger.error(f"Failed to load JWT mapper: {str(e)}")
+        logger.debug("Failed to load JWT mapper: %s", e)
+        logger.error("Failed to load JWT mapper.")
         return None
 
 def extract_claim_value(jwt_payload: Dict[str, Any], claim_path: str) -> Any:
@@ -436,7 +438,8 @@ def _set_audit_event(audit_sink: Any, audit_event: Dict[str, Any]) -> None:
         try:
             audit_sink.audit_event = audit_event
         except Exception as exc:
-            logger.warning("Failed to set audit event on sink: %s", exc)
+            logger.debug("Failed to set audit event on sink: %s", exc)
+            logger.warning("Failed to set audit event on sink.")
 
 
 def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Dict[str, Any], headers: Optional[Dict[str, Any]] = None, audit_sink: Any = None) -> Dict[str, Any]:
@@ -544,7 +547,8 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
         return response
         
     except Exception as e:
-        logger.error(f"Authorization evaluation failed: {str(e)}")
+        logger.debug("Authorization evaluation failed: %s", e)
+        logger.error("Authorization evaluation failed.")
         response = {
             "decision": "deny",
             "reasons": [{
@@ -580,7 +584,8 @@ def health_check_service() -> Dict[str, Any]:
             if response.status_code != 200:
                 opa_status = "down"
         except Exception as e:
-            logger.error(f"OPA health check failed: {str(e)}")
+            logger.debug("OPA health check failed: %s", e)
+            logger.error("OPA health check failed.")
             opa_status = "down"
         
         # Check JWT mapper
@@ -604,7 +609,8 @@ def health_check_service() -> Dict[str, Any]:
         }
         
     except Exception as e:
-        logger.error(f"Health check failed: {str(e)}")
+        logger.debug("Health check failed: %s", e)
+        logger.error("Health check failed.")
         return {
             "status": "unhealthy",
             "message": "Health check failed",
@@ -638,7 +644,8 @@ def _publish_audit_event(audit_event: Dict[str, Any]) -> None:
         else:
             asyncio.run(_async_publish(topic, audit_event))
     except Exception as exc:
-        logger.error("Failed to publish audit event: %s", exc)
+        logger.debug("Failed to publish audit event: %s", exc)
+        logger.error("Failed to publish audit event.")
 
 
 async def _async_publish(topic: str, audit_event: Dict[str, Any]) -> None:
@@ -653,6 +660,8 @@ async def _async_publish(topic: str, audit_event: Dict[str, Any]) -> None:
         )
         logger.info("Audit event published: event_id=%s", audit_event.get("event_id"))
     except KafkaProducerError as exc:
-        logger.error("Kafka delivery failed for audit event: %s", exc)
+        logger.debug("Kafka delivery failed for audit event: %s", exc)
+        logger.error("Kafka delivery failed for audit event.")
     except Exception as exc:
-        logger.error("Unexpected error publishing audit event: %s", exc)
+        logger.debug("Unexpected error publishing audit event: %s", exc)
+        logger.error("Unexpected error publishing audit event.")

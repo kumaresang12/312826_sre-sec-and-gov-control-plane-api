@@ -91,7 +91,8 @@ def _build_producer(
             )
         return Producer(conf)
     except Exception as exc:
-        logger.error("Failed to create Kafka producer: %s", exc)
+        logger.debug("Failed to create Kafka producer: %s", exc)
+        logger.error("Failed to create Kafka producer.")
         return None
 
 
@@ -171,7 +172,8 @@ def _produce(producer, topic: str, payload: bytes) -> bool:
         producer.poll(0)  # trigger pending delivery callbacks
         return True
     except Exception as exc:
-        logger.error("Kafka produce error [%s]: %s", topic, exc)
+        logger.debug("Kafka produce error [%s]: %s", topic, exc)
+        logger.error("Kafka produce operation failed.")
         return False
 
 
@@ -207,7 +209,8 @@ class KafkaSpanExporter(SpanExporter):
             self._producer.flush(timeout=10)
             return SpanExportResult.SUCCESS
         except Exception as exc:
-            logger.error("Kafka span export failed: %s", exc)
+            logger.debug("Kafka span export failed: %s", exc)
+            logger.error("Kafka span export failed.")
             return SpanExportResult.FAILURE
 
     def shutdown(self, **kwargs):
@@ -247,7 +250,8 @@ class KafkaLogExporter(LogExporter):
             self._producer.flush(timeout=10)
             return LogExportResult.SUCCESS
         except Exception as exc:
-            logger.error("Kafka log export failed: %s", exc)
+            logger.debug("Kafka log export failed: %s", exc)
+            logger.error("Kafka log export failed.")
             return LogExportResult.FAILURE
 
     def shutdown(self, **kwargs):
@@ -289,7 +293,8 @@ class KafkaMetricExporter(MetricExporter):
             self._producer.flush(timeout=10)
             return MetricExportResult.SUCCESS
         except Exception as exc:
-            logger.error("Kafka metric export failed: %s", exc)
+            logger.debug("Kafka metric export failed: %s", exc)
+            logger.error("Kafka metric export failed.")
             return MetricExportResult.FAILURE
 
     def shutdown(self, **kwargs):

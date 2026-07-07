@@ -98,9 +98,10 @@ class OpaPolicyManagerAdapter(PolicyManagerAdapter):
         try:
             response = requests.get(url, timeout=_OPA_TIMEOUT_SECONDS)
         except requests.RequestException as exc:
-            logger.error("OPA request failed for %s: %s", log_label, exc)
+            logger.debug("OPA request failed for %s: %s", log_label, exc)
+            logger.error("Policy engine request failed.")
             raise PolicyRetrievalError(
-                f"Failed to reach OPA at '{url}': {exc}"
+                "Policy engine request failed."
             ) from exc
 
         if response.status_code != 200:

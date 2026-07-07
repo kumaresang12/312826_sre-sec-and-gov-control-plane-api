@@ -95,7 +95,8 @@ class S3StorageAdapter(StorageAdapter):
             logger.error("AWS credentials not found")
             raise
         except Exception as e:
-            logger.error(f"Failed to initialize S3 client: {str(e)}")
+            logger.debug("Failed to initialize S3 client: %s", e)
+            logger.error("Failed to initialize S3 client.")
             raise
     
     @property
@@ -132,7 +133,8 @@ class S3StorageAdapter(StorageAdapter):
             logger.info(f"Downloaded zip file: {zip_key}")
             return zip_buffer
         except ClientError as e:
-            logger.error(f"Failed to download zip file {zip_key}: {str(e)}")
+            logger.debug("Failed to download zip file: %s", e)
+            logger.error("Failed to download zip file.")
             raise
     
     def _upload_zip(self, zip_key: str, zip_buffer: io.BytesIO) -> None:
@@ -149,7 +151,8 @@ class S3StorageAdapter(StorageAdapter):
             )
             logger.info(f"Uploaded zip file: {zip_key}")
         except ClientError as e:
-            logger.error(f"Failed to upload zip file {zip_key}: {str(e)}")
+            logger.debug("Failed to upload zip file: %s", e)
+            logger.error("Failed to upload zip file.")
             raise
     
     def _create_new_zip(
@@ -258,7 +261,8 @@ class S3StorageAdapter(StorageAdapter):
             return s3_url
             
         except Exception as e:
-            logger.error(f"Failed to upload file '{file_path}' to zip: {str(e)}")
+            logger.debug("Failed to upload file to zip: %s", e)
+            logger.error("Failed to upload file to zip.")
             raise
     
     def listFilesInZip(self, pack_id: str) -> list:
@@ -291,7 +295,8 @@ class S3StorageAdapter(StorageAdapter):
         except FileNotFoundError:
             raise
         except Exception as e:
-            logger.error(f"Failed to list files in zip: {str(e)}")
+            logger.debug("Failed to list files in zip: %s", e)
+            logger.error("Failed to list files in zip.")
             raise
     
     def zipDownloadStreaming(
@@ -340,7 +345,8 @@ class S3StorageAdapter(StorageAdapter):
         except FileNotFoundError:
             raise
         except Exception as e:
-            logger.error(f"Failed to download file '{file_path}' from zip: {str(e)}")
+            logger.debug("Failed to download file from zip: %s", e)
+            logger.error("Failed to download file from zip.")
             raise
     
     def get_presigned_url(

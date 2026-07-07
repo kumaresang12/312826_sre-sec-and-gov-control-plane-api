@@ -306,7 +306,8 @@ def _publish_audit_event(audit_event: Dict[str, Any]) -> None:
         else:
             asyncio.run(_async_publish(topic, audit_event))
     except Exception as exc:
-        logger.error("Failed to publish audit event: %s", exc)
+        logger.debug("Failed to publish audit event: %s", exc)
+        logger.error("Failed to publish audit event.")
 
 
 async def _async_publish(topic: str, audit_event: Dict[str, Any]) -> None:
@@ -321,6 +322,8 @@ async def _async_publish(topic: str, audit_event: Dict[str, Any]) -> None:
         )
         logger.info("Audit event published: event_id=%s", audit_event.get("event_id"))
     except KafkaProducerError as exc:
-        logger.error("Kafka delivery failed for audit event: %s", exc)
+        logger.debug("Kafka delivery failed for audit event: %s", exc)
+        logger.error("Kafka delivery failed for audit event.")
     except Exception as exc:
-        logger.error("Unexpected error publishing audit event: %s", exc)
+        logger.debug("Unexpected error publishing audit event: %s", exc)
+        logger.error("Unexpected error publishing audit event.")
