@@ -24,6 +24,11 @@ script:pre-request {
   bru.setVar("responseSchema", null);
   bru.setVar("responseContentType", "application/json");
   bru.setVar("skipInformationExposureCheck", true);
+  
+  // Display credentials being used
+  console.log("🔐 Viewer Token Request:");
+  console.log("  Username:", bru.getVar("tenant_username_viewer"));
+  console.log("  Password:", bru.getVar("tenant_password_viewer"));
 }
 
 tests {
