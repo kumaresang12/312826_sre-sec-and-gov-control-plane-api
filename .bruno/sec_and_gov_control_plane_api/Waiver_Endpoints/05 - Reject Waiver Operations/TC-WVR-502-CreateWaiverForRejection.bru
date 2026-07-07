@@ -38,7 +38,7 @@ body:json {
 script:pre-request {
   bru.setVar("responseCode", 201);
   bru.setVar("responseSchema", bru.getVar("WaiverResponseSchema"));
-
+  
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;

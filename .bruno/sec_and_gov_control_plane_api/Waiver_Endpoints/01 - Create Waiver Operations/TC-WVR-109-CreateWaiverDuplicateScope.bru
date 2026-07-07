@@ -44,6 +44,13 @@ script:pre-request {
   }
 
   async function resolveSecurityAdminToken() {
+    // Prefer the token already set by a prior token-creation test in the run
+    const existingToken = bru.getEnvVar("security_admin_token");
+    if (existingToken && existingToken.trim()) {
+      return existingToken.trim();
+    }
+
+    // Fallback: fetch a fresh token
     const tokenBody = [
       'grant_type=password',
       `client_id=${encodeURIComponent(bru.getEnvVar("tenant_secgov_client_name"))}`,
@@ -55,13 +62,24 @@ script:pre-request {
     const tokenResponse = await axios.post(
       `${bru.getEnvVar("keycloak_url")}/realms/${bru.getEnvVar("tenant_realm_name")}/protocol/openid-connect/token`,
       tokenBody,
-      { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }
+      {
+        validateStatus: () => true,
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
+      }
     );
+
+    if (tokenResponse.status !== 200 || !tokenResponse.data.access_token) {
+      throw new Error(`Failed to obtain security_admin token: HTTP ${tokenResponse.status} — ${JSON.stringify(tokenResponse.data)}`);
+    }
 
     return tokenResponse.data.access_token;
   }
 
   async function seedApprovedDuplicateWaiver() {
+    const seedExpiry = new Date();
+    seedExpiry.setDate(seedExpiry.getDate() + 1);
+    const seedExpiresAt = seedExpiry.toISOString().split('T')[0] + "T00:00:00Z";
+
     const seedPayload = {
       scope: {
         resource_type: "connector",
@@ -69,7 +87,7 @@ script:pre-request {
         action: "deploy"
       },
       justification: "Seed waiver used to validate duplicate-scope conflict handling.",
-      expires_at: "2026-07-03T00:00:00Z"
+      expires_at: seedExpiresAt
     };
 
     const seedResponse = await axios.post(
@@ -88,13 +106,14 @@ script:pre-request {
 
     if (seedResponse.status === 201) {
       const securityAdminToken = await resolveSecurityAdminToken();
-      await axios.post(
+      const approveResponse = await axios.post(
         `${bru.getEnvVar("waiver_endpoint_url")}/${seedResponse.data.waiver_id}:approve`,
         {
           evidence_refs: ["https://jira.example.com/DUPLICATE-SCOPE-SEED"],
-          notes: "Seeded from TC-WVR-110 pre-request to ensure duplicate conflict is deterministic."
+          notes: "Seeded from TC-WVR-109 pre-request to ensure duplicate conflict is deterministic."
         },
         {
+          validateStatus: () => true,
           headers: {
             Authorization: `Bearer ${securityAdminToken}`,
             'Content-Type': 'application/json',
@@ -103,10 +122,21 @@ script:pre-request {
           }
         }
       );
+      if (approveResponse.status !== 200) {
+        console.warn(`Seed waiver approve returned HTTP ${approveResponse.status} — ${JSON.stringify(approveResponse.data)}`);
+      }
+    } else if (seedResponse.status === 409) {
+      console.log("Seed waiver already exists (409) — duplicate scope conflict is already in place.");
+    } else {
+      console.warn(`Seed waiver creation returned unexpected HTTP ${seedResponse.status} — ${JSON.stringify(seedResponse.data)}`);
     }
   }
 
-  await seedApprovedDuplicateWaiver();
+  try {
+    await seedApprovedDuplicateWaiver();
+  } catch (err) {
+    console.warn("seedApprovedDuplicateWaiver failed:", err.message);
+  }
 
   bru.setEnvVar("generated_uuid", uuidv4());
   // expires_at must be in future

@@ -1,7 +1,7 @@
 meta {
-  name: TC-WVR-508-RejectWaiverForbiddenRole
+  name: TC-WVR-510-RejectWaiverForbiddenRole
   type: http
-  seq: 8
+  seq: 10
 }
 
 post {
@@ -16,7 +16,7 @@ headers {
 }
 
 auth:bearer {
-  token: {{admin_token}}
+  token: {{viewer_token}}
 }
 
 body:json {
@@ -28,7 +28,7 @@ body:json {
 script:pre-request {
   bru.setVar("responseCode", 403);
   bru.setVar("responseSchema", bru.getVar("WaiverErrorResponseSchema"));
-
+  
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;

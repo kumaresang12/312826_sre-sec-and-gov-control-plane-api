@@ -1,7 +1,7 @@
 meta {
-  name: TC-WVR-509-CreateViewerToken
+  name: TC-WVR-101b-CreateSecurityAdminToken
   type: http
-  seq: 9
+  seq: 1
 }
 
 post {
@@ -14,11 +14,12 @@ body:form-urlencoded {
   grant_type: password
   client_id: {{tenant_secgov_client_name}}
   client_secret: {{tenant_secgov_client_secret}}
-  username: {{tenant_username_viewer}}
-  password: {{tenant_password_viewer}}
+  username: {{tenant_username_security_admin}}
+  password: {{tenant_password_security_admin}}
 }
 
 script:pre-request {
+  // Keycloak token request — not part of api-spec; disable shared schema/info checks.
   bru.setVar("responseCode", 200);
   bru.setVar("responseSchema", null);
   bru.setVar("responseContentType", "application/json");
@@ -29,7 +30,7 @@ tests {
   const body = res.getBody();
   expect(res.getStatus()).to.equal(200);
   expect(body).to.have.property("access_token");
-  bru.setEnvVar("viewer_token", body.access_token);
+  bru.setEnvVar("security_admin_token", body.access_token);
 }
 
 settings {

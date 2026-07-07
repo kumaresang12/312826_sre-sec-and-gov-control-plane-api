@@ -21,6 +21,7 @@ auth:bearer {
 
 script:pre-request {
   bru.setVar("responseCode", 409);
+  bru.setVar("acceptedResponseCodes", [409]);
   bru.setVar("responseSchema", bru.getVar("WaiverErrorResponseSchema"));
 
   function uuidv4() {
