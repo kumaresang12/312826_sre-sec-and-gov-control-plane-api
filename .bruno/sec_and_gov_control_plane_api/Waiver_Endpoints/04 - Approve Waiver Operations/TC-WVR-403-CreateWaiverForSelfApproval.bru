@@ -1,7 +1,7 @@
 meta {
-  name: TC-WVR-405-CreateWaiverForSelfApproval
+  name: TC-WVR-403-CreateWaiverForSelfApproval
   type: http
-  seq: 5
+  seq: 3
 }
 
 post {
@@ -16,7 +16,7 @@ headers {
 }
 
 auth:bearer {
-  token: {{security_admin_token}}
+  token: {{admin_token}}
 }
 
 body:json {
@@ -26,7 +26,7 @@ body:json {
       "resource_id": "{{self_approve_resource_id}}",
       "action": "deploy"
     },
-    "justification": "This waiver is created by security_admin so self-approval should be blocked when same user tries to approve.",
+    "justification": "This waiver is created by admin so self-approval should be blocked when same user tries to approve.",
     "expires_at": "{{self_approve_expires_at}}",
     "evidence_refs": [
       "https://jira.example.com/SELF-APPROVE-001"
@@ -37,7 +37,7 @@ body:json {
 script:pre-request {
   bru.setVar("responseCode", 201);
   bru.setVar("responseSchema", bru.getVar("WaiverResponseSchema"));
-
+  
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;

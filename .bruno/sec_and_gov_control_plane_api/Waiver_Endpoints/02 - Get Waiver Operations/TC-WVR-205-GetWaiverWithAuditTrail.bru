@@ -24,13 +24,24 @@ auth:bearer {
 }
 
 vars:pre-request {
-  waiver_id: 296613ed-26ac-4ed8-a7a4-a1cf214c6c37
+  waiver_id_override: 
 }
 
 script:pre-request {
   bru.setVar("responseCode", 200);
   bru.setVar("responseSchema", bru.getVar("WaiverResponseSchema"));
 
+  // Resolve waiver_id: use override if set, otherwise fall back to env var from create flow
+  const overrideFromEnv = bru.getEnvVar("waiver_id_override");
+  const overrideFromVar = bru.getVar("waiver_id_override");
+  const effectiveWaiverId = (overrideFromEnv && overrideFromEnv.trim())
+    ? overrideFromEnv.trim()
+    : (overrideFromVar && overrideFromVar.trim())
+      ? overrideFromVar.trim()
+      : bru.getEnvVar("waiver_id");
+  bru.setEnvVar("waiver_id", effectiveWaiverId);
+  bru.setVar("waiver_id", effectiveWaiverId);
+  
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;
@@ -45,11 +56,11 @@ script:pre-request {
 tests {
   // Shared schema checks (WaiverResponseSchema) run at folder/collection level.
   const body = res.getBody();
-
+  
   // Scenario-specific: audit trail must be present and well-formed when include_audit_trail=true
   expect(body).to.have.property("audit_trail");
   expect(body.audit_trail).to.be.an("array");
-
+  
   // Validate structure of each audit trail entry
   body.audit_trail.forEach(function(entry) {
     expect(entry).to.have.property("audit_id");

@@ -24,10 +24,10 @@ vars:pre-request {
 }
 
 script:pre-request {
-  bru.setVar("responseCode", 404);
+  bru.setVar("responseCode", 400);
   bru.setVar("responseSchema", bru.getVar("WaiverErrorResponseSchema"));
   bru.setVar("waiver_id", bru.getVar("waiver_id_not_found"));
-
+  
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;
