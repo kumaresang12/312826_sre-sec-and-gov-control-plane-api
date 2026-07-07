@@ -355,13 +355,9 @@ jobs:
             tenant_username_audit_viewer: test-viewer
             tenant_userid_audit_viewer: <AUTO_GENERATED>
             tenant_password_admin: ${TENANT_PASSWORD_ADMIN}
-            tenant_password_user: <SECRET>
-            tenant_password_viewer: <SECRET>
-            tenant_password_security_admin: <SECRET>
-            tenant_password_manager: <SECRET>
-            tenant_password_contributor: <SECRET>
-            tenant_password_invalid: <SECRET>
-            tenant_password_audit_viewer: <SECRET>
+            tenant_password_viewer: ${TENANT_VIEWER_PASSWORD}
+            tenant_password_security_admin: ${SECURITY_ADMIN_PASSWORD}
+            tenant_password_audit_viewer: ${TENANT_VIEWER_PASSWORD}
           }
           vars:secret [
             user_token,
@@ -382,16 +378,6 @@ jobs:
 
           echo "✅ Bruno environment file generated at: ${BRUNO_ENV_FILE}"
 
-      - name: Verify credentials are set
-        shell: bash
-        run: |
-          echo "🔐 Viewer credentials:"
-          echo "  Username: test-viewer"
-          echo "  Password: ${{ env.TENANT_VIEWER_PASSWORD }}"
-          echo ""
-          echo "🔐 Security Admin credentials:"
-          echo "  Username: test-security-admin"
-          echo "  Password: ${{ env.SECURITY_ADMIN_PASSWORD }}"
 
       - name: Discover and validate Bruno collection target
         id: discover-collections
