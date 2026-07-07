@@ -20,12 +20,13 @@ auth:bearer {
 }
 
 vars:pre-request {
-  waiver_id: invalid-id
+  waiver_id_invalid: invalid-id
 }
 
 script:pre-request {
   bru.setVar("acceptedResponseCodes", [400, 422]);
   bru.setVar("responseSchema", bru.getVar("WaiverErrorResponseSchema"));
+  bru.setVar("waiver_id", bru.getVar("waiver_id_invalid"));
 
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {

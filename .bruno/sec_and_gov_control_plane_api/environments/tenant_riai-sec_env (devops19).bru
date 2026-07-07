@@ -1,0 +1,100 @@
+vars {
+  keycloak_url: https://devops19.riai-le.accenture.com/keycloak
+  tenant_realm_name: riai-sec
+  tenant_username_admin: test-admin
+  tenant_username_user: test-user
+  keycloak_adminuser: admin
+  keycloak_adminpassword: changeme1234!
+  tenant_marketplace_web_core_client_uuid: <AUTO_GENERATED>
+  tenant_marketplace_backend_core_client_uuid: <AUTO_GENERATED>
+  tenant_marketplace_web_core_client_name: marketplace-web-core
+  tenant_marketplace_backend_core_client_name: marketplace-backend-core
+  tenant_admin_role_name: admin
+  tenant_user_role_name: user
+  tenant_userid_admin: <AUTO_GENERATED>
+  tenant_userid_user: <AUTO_GENERATED>
+  tenant_userid_invalid: <AUTO_GENERATED>
+  tenant_username_invalid: invalid_role_user
+  tenant_canvas_web_core_client_name: canvas-web-core
+  tenant_canvas_backend_core_client_name: canvas-backend-core
+  tenant_manager_role_name: manager
+  tenant_viewer_role_name: viewer
+  tenant_username_manager: manager_role_user
+  tenant_userid_manager: <AUTO_GENERATED>
+  tenant_username_viewer: test-viewer
+  tenant_admin_mwc_role_id: <AUTO_GENERATED>
+  tenant_user_mwc_role_id: <AUTO_GENERATED>
+  tenant_manager_cwc_role_id: <AUTO_GENERATED>
+  tenant_viewer_cwc_role_id: <AUTO_GENERATED>
+  tenant_userid_viewer: bb42c5e7-2167-4825-a648-42488e5765a5
+  tenant_invalid_mwc_role_id: <AUTO_GENERATED>
+  tenant_canvas_backend_core_client_uuid: <AUTO_GENERATED>
+  tenant_canvas_web_core_client_uuid: <AUTO_GENERATED>
+  tenant_manager_cbc_role_id: <AUTO_GENERATED>
+  tenant_viewer_cbc_role_id: <AUTO_GENERATED>
+  tenant_invalid_role_name: invalid
+  tenant_region: us-west-2
+  security_governance_api_url: https://devops17.riai-le.accenture.com/api/security-api/v1/policies/decide
+  tenant_mwc_scope_id: <AUTO_GENERATED>
+  tenant_mbc_scope_id: <AUTO_GENERATED>
+  tenant_cwc_scope_id: <AUTO_GENERATED>
+  tenant_cbc_scope_id: <AUTO_GENERATED>
+  generated_uuid: <AUTO_GENERATED>
+  tenant_admin_mbc_role_id: <AUTO_GENERATED>
+  tenant_user_mbc_role_id: <AUTO_GENERATED>
+  tenant_username_contributor: test-contributor
+  tenant_contributor_role_name: contributor
+  tenant_userid_contributor: <AUTO_GENERATED>
+  tenant_contributor_mwc_role_id: <AUTO_GENERATED>
+  tenant_contributor_mbc_role_id: <AUTO_GENERATED>
+  control_endpoint_url: https://devops19.riai-le.accenture.com/api/security-api/v1/controls
+  evidence_packs_search_url: https://devops19.riai-le.accenture.com/api/security-api/v1/evidence-packs:search
+  evidence_pack_endpoint_url: https://devops19.riai-le.accenture.com/api/security-api/v1/evidence-packs
+  waiver_endpoint_url: https://devops19.riai-le.accenture.com/api/security-api/v1/waivers
+  tenant_secgov_client_name: sec-gov-control-plane-backend-core
+  tenant_secgov_client_uuid: <AUTO_GENERATED>
+  tenant_secgov_tenant_admin_role_id: <AUTO_GENERATED>
+  tenant_secgov_security_admin_role_id: <AUTO_GENERATED>
+  tenant_secgov_audit_viewer_role_id: <AUTO_GENERATED>
+  tenant_username_security_admin: test-security-admin
+  tenant_userid_security_admin: <AUTO_GENERATED>
+  tenant_username_audit_viewer: test-viewer
+  tenant_userid_audit_viewer: <AUTO_GENERATED>
+  security_admin_token: eyJhbGciOiJSUzI1NiIsInR5cCIgOiAiSldUIiwia2lkIiA6ICJiYXBaQjEwVEN4YkdkTWRIVS1UdDdFQ1NrU2FYSlkzZkFON1N0bHAzT2M0In0.eyJleHAiOjE3ODAwMzc3NzksImlhdCI6MTc4MDAzNzQ3OSwianRpIjoib25ydHJvOjg2ZjYxN2E2LTE0OGYtY2E2Zi1jNjg0LWQ4MzViZWU0YmQ4ZCIsImlzcyI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvcmlhaS1zZWMiLCJzdWIiOiI3NmIzOWQxNS1kYWQ0LTRjMTItOTkzMi1kZTgwOTEwNDEwOTMiLCJ0eXAiOiJCZWFyZXIiLCJhenAiOiJzZWMtZ292LWNvbnRyb2wtcGxhbmUtYmFja2VuZC1jb3JlIiwic2lkIjoiMGEzODllNjItNDYwZS00OGEyLWEzYjItMjE5YmQ0ZjZmYjZmIiwiYWNyIjoiMSIsImFsbG93ZWQtb3JpZ2lucyI6WyIqIl0sInJlYWxtX2FjY2VzcyI6eyJyb2xlcyI6WyJkZWZhdWx0LXJvbGVzLXJpYWktc2VjIiwib2ZmbGluZV9hY2Nlc3MiLCJ1bWFfYXV0aG9yaXphdGlvbiJdfSwicmVzb3VyY2VfYWNjZXNzIjp7InNlYy1nb3YtY29udHJvbC1wbGFuZS1iYWNrZW5kLWNvcmUiOnsicm9sZXMiOlsic2VjdXJpdHktYWRtaW4iXX0sImFjY291bnQiOnsicm9sZXMiOlsibWFuYWdlLWFjY291bnQiLCJtYW5hZ2UtYWNjb3VudC1saW5rcyIsInZpZXctcHJvZmlsZSJdfX0sInNjb3BlIjoicHJvZmlsZSBlbWFpbCIsImVtYWlsX3ZlcmlmaWVkIjp0cnVlLCJuYW1lIjoiU2VjdXJpdHkgVGVzdFVzZXIiLCJwcmVmZXJyZWRfdXNlcm5hbWUiOiJzZWN1cml0eV9hZG1pbl91c2VyIiwicmVnaW9uIjoidXMtZWFzdC0xIiwiZ2l2ZW5fbmFtZSI6IlNlY3VyaXR5IiwiZmFtaWx5X25hbWUiOiJUZXN0VXNlciIsImVtYWlsIjoic2VjdXJpdHlfYWRtaW5fdXNlckBleGFtcGxlLmNvbSJ9.r067ev5jLZ8BW-DXsskQe-8_pciOgqDi2Wb6jKjAJxprTAXWaxcJbRmX_h_AW_8aOuSzicgOtXJ4W2KHEQdUlEphr9sQBnBUwtd71hw4N8dG7eHEOYFEQk1S8XF6qRC-hem8w0IwDDfjk6j0Rgy6qoXPogeW9ZDmV771iRSGvc95K6uzFFeKEqTAeLTUVwLzZD6Yeh7G5RX-B3qp7crp-7-gRnHO3Qr6rGHev_QbfsAg3rOJxTl0XY18_RJ-fHu53Lq8z7jb25smwm9mFusHARqlLA00xEmGuP07GB5DQGvsohzqJEtokVcXv9FxgXYoHTQ3mgvLEYDT1socZHaTMQ
+  generated_request_id: e8308ac8-8143-43cb-ace6-0cb3a3799a31
+  renew_resource_id: sfdc-connector-renew-mpqkjn4v
+  renew_waiver_id: 06bff119-772c-42ed-9228-e7999e711bc1
+  renewed_waiver_id: c612bc48-87a2-46fb-a16a-02c5c483925a
+  soc2_pack_id: d9c043c7-3494-43dd-a3f2-35116636b306
+  pack_id: d9c043c7-3494-43dd-a3f2-35116636b306
+  admin_token: eyJhbGciOiJSUzI1NiIsInR5cCIgOiAiSldUIiwia2lkIiA6ICI2Q0R0aDNNMmNlbG1rWm9LZllkTW91cE5ybkpaZ014Wl80dWpfcUUzS1BFIn0.eyJleHAiOjE3ODI0NjYxNTUsImlhdCI6MTc4MjQ2NDM1NSwianRpIjoib25ydHJvOjg4MmYzZjU0LWQzNGUtMWMzNC00MWVlLWFmMWEyNDNkNDJiYSIsImlzcyI6Imh0dHBzOi8vZGV2b3BzMTkucmlhaS1sZS5hY2NlbnR1cmUuY29tL2tleWNsb2FrL3JlYWxtcy9yaWFpLXNlYyIsInN1YiI6IjJiMTY5MzFhLTZkYjgtNDg5NS1iYTVlLTA0YjlhYTQ2NmE0MCIsInR5cCI6IkJlYXJlciIsImF6cCI6InNlYy1nb3YtY29udHJvbC1wbGFuZS1iYWNrZW5kLWNvcmUiLCJzaWQiOiJBdzRsZDBxeE56Y0RXZ2lvMW9LODRHNXYiLCJhY3IiOiIxIiwicmVzb3VyY2VfYWNjZXNzIjp7InNlYy1nb3YtY29udHJvbC1wbGFuZS1iYWNrZW5kLWNvcmUiOnsicm9sZXMiOlsidGVuYW50LWFkbWluIiwic2VjdXJpdHktYWRtaW4iXX19LCJzY29wZSI6ImVtYWlsIHByb2ZpbGUiLCJlbWFpbF92ZXJpZmllZCI6dHJ1ZSwibmFtZSI6IlRlc3QgQWRtaW4iLCJwcmVmZXJyZWRfdXNlcm5hbWUiOiJ0ZXN0LWFkbWluIiwiZ2l2ZW5fbmFtZSI6IlRlc3QiLCJmYW1pbHlfbmFtZSI6IkFkbWluIiwiZW1haWwiOiJ0ZXN0LWFkbWluQGV4YW1wbGUuY29tIn0.IhXwqFcCUjfkmVen6ez52SqH2wGEYGypUgYOBl-TiPTzMv0lyERZSxEW0JrPLniG6TBYjb3s-4G3r6Fze3DTChrV90Cu6KZvtOXEg04Vb9SVJzEmdhPcrT0wki5G8NS9yYMWvxffbzk_Pz0L3zJlnWD7xw33xVaiIk_DjfqGu1kn_0ITcOYlYboxHw276y1UGespnVUO2RelLb7L9swCTHaWgjFB53Fubf5c2FGdlTh-WdtKV79ZUq1NvadzeTOaZ6XPQ_LzaH-97oR-XgIsa4wQDOe-E1IN6zYas0mhqgDvBFd8gYSZ2Sdi7QmG7mfYOO8JR5pDD8RqgLpfJdK48g
+  waiver_id: 6b92bef0-d2b1-4cd6-9c26-0e10254f139a
+  connector_resource_id: sfdc-connector-mr33a6nm
+  connector_expires_at: 2026-07-03T00:00:00Z
+  tool_resource_id: code-analysis-tool-mr33ax68
+  tool_expires_at: 2026-07-05T00:00:00Z
+  tool_waiver_id: 8ac7b554-35b5-4287-9bd7-5fa64733f104
+  invalid_scope_expires_at: 2026-07-03T00:00:00Z
+  approve_resource_id: sfdc-connector-approve-mr3bqvze
+  approve_expires_at: 2026-07-16T09:51:01.994Z
+  approve_waiver_id: 797d4ec2-1b18-4eae-b561-33a09c182f19
+  self_approve_resource_id: tool-self-approve-mr8wsr71
+  self_approve_expires_at: 2026-07-20T07:39:11.917Z
+  approver_uuid: 00000000-0000-0000-0000-000000000001
+}
+vars:secret [
+  user_token,
+  tenant_password_admin,
+  tenant_password_user,
+  kc_admin_token,
+  tenant_password_invalid,
+  tenant_password_manager,
+  tenant_password_viewer,
+  tenant_password_contributor,
+  tenant_marketplace_backend_core_client_secret,
+  tenant_canvas_backend_core_client_secret,
+  tenant_canvas_web_core_client_secret,
+  tenant_secgov_client_secret,
+  tenant_password_security_admin,
+  tenant_password_audit_viewer
+]

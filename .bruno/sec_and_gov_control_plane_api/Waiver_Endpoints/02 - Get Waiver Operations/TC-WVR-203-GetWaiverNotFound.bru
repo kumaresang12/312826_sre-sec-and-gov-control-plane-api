@@ -20,12 +20,13 @@ auth:bearer {
 }
 
 vars:pre-request {
-  waiver_id: 00000000-0000-0000-0000-000000000000
+  waiver_id_not_found: 00000000-0000-0000-0000-000000000000
 }
 
 script:pre-request {
   bru.setVar("responseCode", 404);
   bru.setVar("responseSchema", bru.getVar("WaiverErrorResponseSchema"));
+  bru.setVar("waiver_id", bru.getVar("waiver_id_not_found"));
 
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
