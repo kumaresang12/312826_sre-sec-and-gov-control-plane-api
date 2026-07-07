@@ -10,6 +10,11 @@ get {
   auth: none
 }
 
+script:pre-request {
+  bru.setVar("responseCode", 200);
+  bru.setVar("responseSchema", null);
+}
+
 tests {
   const body = res.getBody();
   expect(res.getStatus()).to.equal(200);

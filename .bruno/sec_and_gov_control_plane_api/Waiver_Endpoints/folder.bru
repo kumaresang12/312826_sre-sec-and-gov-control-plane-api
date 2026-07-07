@@ -19,6 +19,11 @@ script:pre-request {
     required: ["resource_type", "resource_id", "action"]
   }
 
+  // Full single-waiver response body (POST create / GET by id / cancel / approve /
+  // reject / renew). Mirrors WaiverResponse in api-spec.yaml. Nullable fields
+  // (parent_waiver_id, metadata, audit_trail) are intentionally NOT declared in
+  // `properties` because the shared validator has no `nullable` support and would
+  // reject explicit nulls returned by the API.
   const WaiverCreateResponseSchema = {
     type: "object",
     properties: {
@@ -31,6 +36,7 @@ script:pre-request {
       requested_at: { type: "string" },
       expires_at: { type: "string" },
       created_at: { type: "string" },
+      updated_at: { type: "string" },
       renewal_count: { type: "number" },
       approval_chain: { type: "array" },
       evidence_refs: { type: "array" }
@@ -49,6 +55,12 @@ script:pre-request {
     ]
   }
 
+  // Alias for readability on GET / cancel / approve / reject / renew flows.
+  const WaiverResponseSchema = WaiverCreateResponseSchema
+
+  // Error body for 4xx/5xx waiver responses. `error` enum is intentionally open
+  // because waiver errors include CONFLICT, which is not part of the collection-level
+  // ErrorResponseSchema enum. `timestamp` is optional (not all error bodies include it).
   const WaiverErrorResponseSchema = {
     type: "object",
     properties: {
@@ -59,7 +71,31 @@ script:pre-request {
     required: ["error", "message"]
   }
 
+  // POST /v1/waivers:search -> SearchWaiversResponse (waivers[] + pagination).
+  const WaiverSearchResponseSchema = {
+    type: "object",
+    properties: {
+      waivers: { type: "array" },
+      pagination: { type: "object" }
+    },
+    required: ["waivers", "pagination"]
+  }
+
+  // GET /v1/waivers:active -> ActiveWaiversResponse (waivers[] + count + sync_timestamp).
+  const WaiverActiveResponseSchema = {
+    type: "object",
+    properties: {
+      waivers: { type: "array" },
+      count: { type: "number" },
+      sync_timestamp: { type: "string" }
+    },
+    required: ["waivers", "count", "sync_timestamp"]
+  }
+
   bru.setVar("WaiverScopeSchema", WaiverScopeSchema)
   bru.setVar("WaiverCreateResponseSchema", WaiverCreateResponseSchema)
+  bru.setVar("WaiverResponseSchema", WaiverResponseSchema)
   bru.setVar("WaiverErrorResponseSchema", WaiverErrorResponseSchema)
-}
+  bru.setVar("WaiverSearchResponseSchema", WaiverSearchResponseSchema)
+  bru.setVar("WaiverActiveResponseSchema", WaiverActiveResponseSchema)
+} 

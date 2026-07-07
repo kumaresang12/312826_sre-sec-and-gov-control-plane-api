@@ -29,6 +29,7 @@ body:json {
 
 script:pre-request {
   bru.setVar("acceptedResponseCodes", [400, 422]);
+  bru.setVar("responseSchema", bru.getVar("WaiverErrorResponseSchema"));
 
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
@@ -42,9 +43,7 @@ script:pre-request {
 }
 
 tests {
-  expect(res.getStatus()).to.be.oneOf([400, 422]);
-  const body = res.getBody();
-  expect(body).to.have.property("error");
+  // Status code and error schema validated by shared collection-level assertions.
 }
 
 settings {

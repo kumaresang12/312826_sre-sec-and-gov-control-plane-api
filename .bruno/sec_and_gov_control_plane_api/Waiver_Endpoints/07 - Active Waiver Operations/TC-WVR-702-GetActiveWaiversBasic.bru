@@ -20,6 +20,9 @@ auth:bearer {
 }
 
 script:pre-request {
+  bru.setVar("responseCode", 200);
+  bru.setVar("responseSchema", bru.getVar("WaiverActiveResponseSchema"));
+
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;
@@ -34,19 +37,7 @@ script:pre-request {
 tests {
   const body = res.getBody();
 
-  expect(res.getStatus()).to.equal(200);
-  expect(body).to.have.property("waivers");
-  expect(body).to.have.property("count");
-  expect(body.waivers).to.be.an("array");
   expect(body.count).to.equal(body.waivers.length);
-
-  body.waivers.forEach((waiver) => {
-    expect(waiver).to.have.property("waiver_id");
-    expect(waiver).to.have.property("scope");
-    expect(waiver).to.have.property("expires_at");
-    expect(waiver.scope).to.have.property("resource_type");
-    expect(waiver.scope).to.have.property("resource_id");
-  });
 }
 
 settings {

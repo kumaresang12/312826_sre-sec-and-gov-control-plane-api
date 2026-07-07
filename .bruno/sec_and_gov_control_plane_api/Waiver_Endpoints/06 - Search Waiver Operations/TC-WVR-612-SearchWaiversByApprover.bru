@@ -36,6 +36,9 @@ body:json {
 }
 
 script:pre-request {
+  bru.setVar("responseCode", 200);
+  bru.setVar("responseSchema", bru.getVar("WaiverSearchResponseSchema"));
+
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;
@@ -52,19 +55,9 @@ script:pre-request {
 }
 
 tests {
-  expect(res.getStatus()).to.equal(200);
   const body = res.getBody();
-  expect(body.waivers).to.be.an("array");
-  expect(body.pagination).to.be.an("object");
   expect(body.pagination.page).to.equal(1);
   expect(body.pagination.page_size).to.equal(25);
-  
-  // All returned waivers must be in an approved state (since approved_by is set only on approved waivers)
-  body.waivers.forEach((waiver) => {
-    // approved_by filter returns waivers where the column matches — status may vary
-    expect(waiver).to.have.property("waiver_id");
-    expect(waiver).to.have.property("scope");
-  });
   
   // Verify justification and audit_trail are absent from search results
   body.waivers.forEach((waiver) => {

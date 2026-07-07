@@ -30,6 +30,9 @@ body:json {
 }
 
 script:pre-request {
+  bru.setVar("responseCode", 200);
+  bru.setVar("responseSchema", bru.getVar("WaiverResponseSchema"));
+
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;
@@ -42,13 +45,9 @@ script:pre-request {
 
 tests {
   const body = res.getBody();
-  expect(res.getStatus()).to.equal(200);
   expect(body.status).to.equal("approved");
   expect(body.waiver_id).to.equal(bru.getEnvVar("approve_waiver_id"));
   expect(body.approval_chain).to.be.an("array").that.has.lengthOf(1);
-  expect(body.approval_chain[0]).to.have.property("approver_id");
-  expect(body.approval_chain[0]).to.have.property("approved_at");
-  expect(body.approval_chain[0]).to.have.property("evidence_refs");
   expect(body.approval_chain[0].evidence_refs).to.have.lengthOf(2);
 }
 

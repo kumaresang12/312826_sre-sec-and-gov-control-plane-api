@@ -27,6 +27,9 @@ body:json {
 }
 
 script:pre-request {
+  bru.setVar("responseCode", 400);
+  bru.setVar("responseSchema", bru.getVar("WaiverErrorResponseSchema"));
+
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;
@@ -38,7 +41,7 @@ script:pre-request {
 }
 
 tests {
-  expect(res.getStatus()).to.equal(400);
+  // Shared schema checks (WaiverErrorResponseSchema) run at folder/collection level.
 }
 
 settings {

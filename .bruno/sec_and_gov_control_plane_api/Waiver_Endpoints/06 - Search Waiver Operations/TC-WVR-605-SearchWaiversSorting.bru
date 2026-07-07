@@ -27,6 +27,9 @@ body:json {
 }
 
 script:pre-request {
+  bru.setVar("responseCode", 200);
+  bru.setVar("responseSchema", bru.getVar("WaiverSearchResponseSchema"));
+
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;
@@ -39,9 +42,7 @@ script:pre-request {
 }
 
 tests {
-  expect(res.getStatus()).to.equal(200);
   const body = res.getBody();
-  expect(body.waivers).to.be.an("array");
   // verify created_at ascending order when values exist
   const dates = body.waivers.map(w => w.created_at).filter(Boolean).map(d => new Date(d).getTime());
   for (let i = 1; i < dates.length; i++) {

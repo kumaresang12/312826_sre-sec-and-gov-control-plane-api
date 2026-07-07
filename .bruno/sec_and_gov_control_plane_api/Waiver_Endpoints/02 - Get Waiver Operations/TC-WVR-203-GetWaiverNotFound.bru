@@ -25,6 +25,7 @@ vars:pre-request {
 
 script:pre-request {
   bru.setVar("responseCode", 404);
+  bru.setVar("responseSchema", bru.getVar("WaiverErrorResponseSchema"));
 
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
@@ -38,9 +39,7 @@ script:pre-request {
 }
 
 tests {
-  expect(res.getStatus()).to.equal(404);
-  const body = res.getBody();
-  expect(body).to.have.property("error");
+  // Shared checks (responseCode 404 + WaiverErrorResponseSchema) run at folder/collection level.
 }
 
 settings {

@@ -24,6 +24,9 @@ vars:pre-request {
 }
 
 script:pre-request {
+  bru.setVar("responseCode", 200);
+  bru.setVar("responseSchema", bru.getVar("WaiverResponseSchema"));
+
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;
@@ -36,17 +39,9 @@ script:pre-request {
 }
 
 tests {
+  // Shared schema checks (WaiverResponseSchema) run at folder/collection level.
   const body = res.getBody();
-  expect(res.getStatus()).to.equal(200);
-  expect(body).to.have.property("waiver_id");
-  expect(body).to.have.property("tenant_id");
-  expect(body).to.have.property("scope");
-  expect(body).to.have.property("justification");
-  expect(body).to.have.property("status");
-  expect(body).to.have.property("requested_by");
-  expect(body).to.have.property("requested_at");
-  expect(body).to.have.property("expires_at");
-  expect(body).to.have.property("created_at");
+  // Scenario-specific: updated_at is not part of the shared required set.
   expect(body).to.have.property("updated_at");
 }
 

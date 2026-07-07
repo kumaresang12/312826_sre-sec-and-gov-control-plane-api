@@ -20,6 +20,9 @@ auth:bearer {
 }
 
 script:pre-request {
+  bru.setVar("responseCode", 200);
+  bru.setVar("responseSchema", bru.getVar("WaiverResponseSchema"));
+
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;
@@ -32,7 +35,6 @@ script:pre-request {
 
 tests {
   const body = res.getBody();
-  expect(res.getStatus()).to.equal(200);
   expect(body.status).to.equal("cancelled");
   expect(body.waiver_id).to.equal(bru.getEnvVar("cancel_requested_waiver_id"));
 }

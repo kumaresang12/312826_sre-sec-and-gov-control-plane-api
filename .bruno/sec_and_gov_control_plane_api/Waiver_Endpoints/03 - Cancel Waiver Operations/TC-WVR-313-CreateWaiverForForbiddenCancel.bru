@@ -36,6 +36,7 @@ body:json {
 
 script:pre-request {
   bru.setVar("responseCode", 201);
+  bru.setVar("responseSchema", bru.getVar("WaiverResponseSchema"));
 
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
@@ -53,7 +54,6 @@ script:pre-request {
 
 tests {
   const body = res.getBody();
-  expect(res.getStatus()).to.equal(201);
   expect(body.status).to.equal("requested");
   bru.setEnvVar("cancel_forbidden_waiver_id", body.waiver_id);
 }

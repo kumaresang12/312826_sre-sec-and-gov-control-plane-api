@@ -36,6 +36,9 @@ body:json {
 }
 
 script:pre-request {
+  bru.setVar("responseCode", 200);
+  bru.setVar("responseSchema", bru.getVar("WaiverSearchResponseSchema"));
+
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;
@@ -52,17 +55,13 @@ script:pre-request {
 }
 
 tests {
-  expect(res.getStatus()).to.equal(200);
   const body = res.getBody();
-  expect(body.waivers).to.be.an("array");
-  expect(body.pagination).to.be.an("object");
   expect(body.pagination.page).to.equal(1);
   expect(body.pagination.page_size).to.equal(25);
 
   // All returned waivers must have the matching parent_waiver_id (i.e. they are renewals)
   const parentId = bru.getEnvVar("parent_waiver_id");
   body.waivers.forEach((waiver) => {
-    expect(waiver).to.have.property("parent_waiver_id");
     expect(waiver.parent_waiver_id).to.equal(parentId);
   });
 

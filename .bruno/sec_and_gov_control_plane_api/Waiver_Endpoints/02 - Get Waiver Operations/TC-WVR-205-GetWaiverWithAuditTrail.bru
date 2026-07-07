@@ -28,6 +28,9 @@ vars:pre-request {
 }
 
 script:pre-request {
+  bru.setVar("responseCode", 200);
+  bru.setVar("responseSchema", bru.getVar("WaiverResponseSchema"));
+
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;
@@ -40,17 +43,10 @@ script:pre-request {
 }
 
 tests {
+  // Shared schema checks (WaiverResponseSchema) run at folder/collection level.
   const body = res.getBody();
 
-  expect(res.getStatus()).to.equal(200);
-
-  // Core waiver fields
-  expect(body).to.have.property("waiver_id");
-  expect(body).to.have.property("tenant_id");
-  expect(body).to.have.property("scope");
-  expect(body).to.have.property("status");
-
-  // Audit trail must be present and be an array when include_audit_trail=true
+  // Scenario-specific: audit trail must be present and well-formed when include_audit_trail=true
   expect(body).to.have.property("audit_trail");
   expect(body.audit_trail).to.be.an("array");
 

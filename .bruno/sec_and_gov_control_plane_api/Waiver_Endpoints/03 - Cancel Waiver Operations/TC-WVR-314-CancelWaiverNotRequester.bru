@@ -20,6 +20,9 @@ auth:bearer {
 }
 
 script:pre-request {
+  bru.setVar("responseCode", 403);
+  bru.setVar("responseSchema", bru.getVar("WaiverErrorResponseSchema"));
+
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;
@@ -33,7 +36,7 @@ script:pre-request {
 tests {
   // Security admin does not have DELETE /waivers/* access per OPA rules
   // So this should be blocked at the OPA authorization level (403)
-  expect(res.getStatus()).to.equal(403);
+  // Shared checks (responseCode 403 + WaiverErrorResponseSchema) run at folder/collection level.
 }
 
 settings {

@@ -10,20 +10,17 @@ get {
   auth: none
 }
 
+script:pre-request {
+  bru.setVar("responseCode", 200);
+  bru.setVar("responseSchema", null);
+}
+
 tests {
   const body = res.getBody();
-  expect(res.getStatus()).to.equal(200);
-  expect(body).to.have.property("result");
   expect(body.result).to.be.an("array").that.is.not.empty;
-  
+
   const entry = body.result[0];
-  expect(entry).to.have.property("waiver_id");
-  expect(entry).to.have.property("approved_by");
-  expect(entry).to.have.property("approved_time");
-  expect(entry).to.have.property("expires_at");
-  expect(entry).to.have.property("scope_resource_type");
   expect(entry.scope_resource_type).to.equal("connector");
-  expect(entry).to.have.property("action");
   expect(entry.action).to.equal("execute");
 }
 

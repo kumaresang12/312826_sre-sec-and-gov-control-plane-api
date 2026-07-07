@@ -10,6 +10,12 @@ get {
   auth: none
 }
 
+script:pre-request {
+  // OPA key may be removed (404) or resolve empty (200) after cancellation.
+  bru.setVar("acceptedResponseCodes", [200, 404]);
+  bru.setVar("responseSchema", null);
+}
+
 tests {
   const status = res.getStatus();
   const body = res.getBody();

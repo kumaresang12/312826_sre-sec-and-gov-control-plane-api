@@ -21,6 +21,7 @@ auth:bearer {
 
 script:pre-request {
   bru.setVar("responseCode", 401);
+  bru.setVar("responseSchema", bru.getVar("WaiverErrorResponseSchema"));
 
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
@@ -36,7 +37,6 @@ script:pre-request {
 tests {
   const body = res.getBody();
 
-  expect(res.getStatus()).to.equal(401);
   expect(body.error).to.equal("UNAUTHORIZED");
 }
 

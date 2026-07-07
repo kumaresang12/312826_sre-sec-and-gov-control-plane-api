@@ -18,6 +18,14 @@ body:form-urlencoded {
   password: {{tenant_password_viewer}}
 }
 
+script:pre-request {
+  // Keycloak token request — not part of api-spec; disable shared schema/info checks.
+  bru.setVar("responseCode", 200);
+  bru.setVar("responseSchema", null);
+  bru.setVar("responseContentType", "application/json");
+  bru.setVar("skipInformationExposureCheck", true);
+}
+
 tests {
   const body = res.getBody();
   expect(res.getStatus()).to.equal(200);
