@@ -1,7 +1,7 @@
 meta {
-  name: TC-WVR-107-CreateWaiverForbiddenRole
+  name: TC-WVR-107-CreateWaiverInvalidResourceType
   type: http
-  seq: 8
+  seq: 7
 }
 
 post {
@@ -16,23 +16,23 @@ headers {
 }
 
 auth:bearer {
-  token: {{viewer_token}}
+  token: {{user_token}}
 }
 
 body:json {
   {
     "scope": {
-      "resource_type": "connector",
-      "resource_id": "conn-forbidden-test",
-      "action": "execute"
+      "resource_type": "database",
+      "resource_id": "db-prod-001",
+      "action": "read"
     },
-    "justification": "This request should be rejected because the caller has a viewer role which lacks permission to create waivers.",
-    "expires_at": "{{forbidden_role_expires_at}}"
+    "justification": "This request should be rejected because 'database' is not an allowed resource type. Only connector, tool, product, marketplace_asset, export, agent, and model are permitted.",
+    "expires_at": "{{invalid_resource_type_expires_at}}"
   }
 }
 
 script:pre-request {
-  bru.setVar("responseCode", 403);
+  bru.setVar("responseCode", 400);
   bru.setVar("responseSchema", bru.getVar("WaiverErrorResponseSchema"));
 
   function uuidv4() {
@@ -47,13 +47,15 @@ script:pre-request {
   const futureDate = new Date();
   futureDate.setDate(futureDate.getDate() + 1);
   const isoDate = futureDate.toISOString().split('T')[0] + "T00:00:00Z";
-  bru.setEnvVar("forbidden_role_expires_at", isoDate);
+  bru.setEnvVar("invalid_resource_type_expires_at", isoDate);
 }
 
 tests {
   const body = res.getBody();
-  // Keep only scenario-specific assertion. Shared schema checks run at folder/collection level.
-  expect(body.error).to.equal("FORBIDDEN");
+  // Keep only scenario-specific assertions. Shared schema checks run at folder/collection level.
+  expect(body.error).to.equal("BAD_REQUEST");
+  const msg = String(body.message || "").toLowerCase();
+  expect(["resource_type", "database"].some((x) => msg.includes(x))).to.equal(true);
 }
 
 settings {

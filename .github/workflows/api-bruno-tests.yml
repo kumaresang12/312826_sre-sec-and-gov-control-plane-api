@@ -366,12 +366,10 @@ jobs:
             kc_admin_token,
             tenant_password_invalid,
             tenant_password_manager,
-            tenant_password_viewer,
             tenant_password_contributor,
             tenant_marketplace_backend_core_client_secret,
             tenant_canvas_backend_core_client_secret,
             tenant_canvas_web_core_client_secret,
-            tenant_password_security_admin,
             tenant_password_audit_viewer
           ]
           EOF

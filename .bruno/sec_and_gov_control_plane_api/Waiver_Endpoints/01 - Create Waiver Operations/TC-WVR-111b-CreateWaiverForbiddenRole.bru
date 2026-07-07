@@ -1,7 +1,7 @@
 meta {
-  name: TC-WVR-109-CreateWaiverMissingTraceId
+  name: TC-WVR-111b-CreateWaiverForbiddenRole
   type: http
-  seq: 9
+  seq: 11
 }
 
 post {
@@ -11,27 +11,28 @@ post {
 }
 
 headers {
+  x-trace-id: {{generated_uuid}}
   x-request-id: {{generated_uuid}}
 }
 
 auth:bearer {
-  token: {{user_token}}
+  token: {{viewer_token}}
 }
 
 body:json {
   {
     "scope": {
       "resource_type": "connector",
-      "resource_id": "conn-trace-test",
-      "action": "deploy"
+      "resource_id": "conn-forbidden-test",
+      "action": "execute"
     },
-    "justification": "This request should be rejected because x-trace-id header is missing from the request.",
-    "expires_at": "{{missing_trace_id_expires_at}}"
+    "justification": "This request should be rejected because the caller has a viewer role which lacks permission to create waivers.",
+    "expires_at": "{{forbidden_role_expires_at}}"
   }
 }
 
 script:pre-request {
-  bru.setVar("responseCode", 400);
+  bru.setVar("responseCode", 403);
   bru.setVar("responseSchema", bru.getVar("WaiverErrorResponseSchema"));
 
   function uuidv4() {
@@ -46,14 +47,13 @@ script:pre-request {
   const futureDate = new Date();
   futureDate.setDate(futureDate.getDate() + 1);
   const isoDate = futureDate.toISOString().split('T')[0] + "T00:00:00Z";
-  bru.setEnvVar("missing_trace_id_expires_at", isoDate);
+  bru.setEnvVar("forbidden_role_expires_at", isoDate);
 }
 
 tests {
   const body = res.getBody();
-  const msg = String(body.message || "").toLowerCase();
   // Keep only scenario-specific assertion. Shared schema checks run at folder/collection level.
-  expect(["trace", "header", "required"].some((x) => msg.includes(x))).to.equal(true);
+  expect(body.error).to.equal("FORBIDDEN");
 }
 
 settings {
