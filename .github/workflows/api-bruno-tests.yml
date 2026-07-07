@@ -355,6 +355,13 @@ jobs:
             tenant_username_audit_viewer: test-viewer
             tenant_userid_audit_viewer: <AUTO_GENERATED>
             tenant_password_admin: ${TENANT_PASSWORD_ADMIN}
+            tenant_password_user: <SECRET>
+            tenant_password_viewer: <SECRET>
+            tenant_password_security_admin: <SECRET>
+            tenant_password_manager: <SECRET>
+            tenant_password_contributor: <SECRET>
+            tenant_password_invalid: <SECRET>
+            tenant_password_audit_viewer: <SECRET>
           }
           vars:secret [
             user_token,
