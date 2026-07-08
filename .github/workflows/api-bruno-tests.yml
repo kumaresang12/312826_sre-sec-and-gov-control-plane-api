@@ -376,6 +376,17 @@ jobs:
 
           echo "✅ Bruno environment file generated at: ${BRUNO_ENV_FILE}"
 
+      - name: Remove local-only test files
+        shell: bash
+        run: |
+          # These tests are intended for local execution only (e.g. OPA localhost verification)
+          # and must not run in CI
+          find .bruno/sec_and_gov_control_plane_api -name "*.bru" | while read f; do
+            if grep -q "skip: true" "$f" || echo "$f" | grep -qi "local"; then
+              echo "Excluding local-only test: $f"
+              rm -f "$f"
+            fi
+          done
 
       - name: Discover and validate Bruno collection target
         id: discover-collections

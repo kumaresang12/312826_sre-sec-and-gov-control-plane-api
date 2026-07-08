@@ -33,6 +33,7 @@ tests {
   expect(res.getStatus()).to.equal(200);
   expect(body).to.have.property("access_token");
   bru.setEnvVar("admin_token", body.access_token);
+  bru.setEnvVar("user_token", body.access_token);
 }
 
 settings {
