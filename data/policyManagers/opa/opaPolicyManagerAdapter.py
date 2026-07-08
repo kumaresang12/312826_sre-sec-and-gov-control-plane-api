@@ -98,7 +98,7 @@ class OpaPolicyManagerAdapter(PolicyManagerAdapter):
         try:
             response = requests.get(url, timeout=_OPA_TIMEOUT_SECONDS)
         except requests.RequestException as exc:
-            logger.debug("OPA request failed for %s: %s", log_label, exc)
+            logger.debug("Policy engine request failed for %s: %s", log_label, exc)
             logger.error("Policy engine request failed.")
             raise PolicyRetrievalError(
                 "Policy engine request failed."

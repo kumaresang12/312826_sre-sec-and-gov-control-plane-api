@@ -345,7 +345,7 @@ class S3StorageAdapter(StorageAdapter):
         except FileNotFoundError:
             raise
         except Exception as e:
-            logger.debug("Failed to download file from zip: %s", e)
+            logger.debug("Failed to download file '%s' from zip '%s': %s", file_path, zip_key, e)
             logger.error("Failed to download file from zip.")
             raise
     

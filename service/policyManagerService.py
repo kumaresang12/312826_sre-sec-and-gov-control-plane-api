@@ -110,7 +110,7 @@ class PolicyManagerService:
             )
         except (ValueError, PolicyRetrievalError, requests.RequestException, RuntimeError) as exc:
             logger.debug(
-                "OPA waiver sync failed for tenant '%s' resource '%s': %s",
+                "Policy engine waiver sync failed for tenant '%s' resource '%s': %s",
                 tenant,
                 resource_id,
                 exc,
@@ -137,7 +137,7 @@ class PolicyManagerService:
             )
         except (ValueError, PolicyRetrievalError, requests.RequestException, RuntimeError) as exc:
             logger.debug(
-                "OPA waiver removal failed for tenant '%s' resource '%s': %s",
+                "Policy engine waiver removal failed for tenant '%s' resource '%s': %s",
                 tenant,
                 resource_id,
                 exc,
