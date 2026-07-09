@@ -445,6 +445,32 @@ jobs:
             --reporter-json "$GITHUB_WORKSPACE/bruno-report/bruno-report-${{ inputs.environment }}.json" \
             --reporter-html "$GITHUB_WORKSPACE/bruno-report/bruno-report-${{ inputs.environment }}.html"
 
+      - name: Scrub sensitive values from report
+        if: always()
+        shell: bash
+        run: |
+          REPORT_FILE="$GITHUB_WORKSPACE/bruno-report/bruno-report-${{ inputs.environment }}.json"
+          if [ ! -f "$REPORT_FILE" ]; then
+            exit 0
+          fi
+
+          # Redact credential and token fields from request/response bodies.
+          # Targets: access_token, refresh_token, id_token (Keycloak response bodies)
+          # and password, client_secret (request form bodies).
+          jq 'walk(
+            if type == "object" then
+              with_entries(
+                if (.key | test("^(access_token|refresh_token|id_token|session_state|password|client_secret)$"; "i"))
+                then .value = "[REDACTED]"
+                else .
+                end
+              )
+            else .
+            end
+          )' "$REPORT_FILE" > "${REPORT_FILE}.tmp" && mv "${REPORT_FILE}.tmp" "$REPORT_FILE"
+
+          echo "✅ Sensitive fields redacted from Bruno report"
+
       - name: Publish execution summary
         if: always()
         shell: bash

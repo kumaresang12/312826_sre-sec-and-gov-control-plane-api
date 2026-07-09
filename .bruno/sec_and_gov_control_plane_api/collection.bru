@@ -181,6 +181,45 @@ script:pre-request {
 
   bru.setVar("HTTP405_ResponseSchema", HTTP405_ResponseSchema)
 
+
+  // ============================================================
+  // GitHub Actions log masking
+  // Emits ::add-mask:: for every known credential and previously
+  // obtained token BEFORE Bruno logs the request to stdout.
+  // Covers: Controls_Endpoint, EvidencePack_Endpoints, Waiver_Endpoints
+  // (and all other collections — masking is safe to apply globally).
+  // No-op outside GitHub Actions.
+  // ============================================================
+  const _ciSecretVars = [
+    // Passwords
+    "keycloak_adminpassword",
+    "tenant_password_admin",
+    "tenant_password_user",
+    "tenant_password_viewer",
+    "tenant_password_security_admin",
+    "tenant_password_audit_viewer",
+    "tenant_password_manager",
+    "tenant_password_contributor",
+    "tenant_password_invalid",
+    // Client secrets
+    "tenant_secgov_client_secret",
+    "tenant_marketplace_backend_core_client_secret",
+    "tenant_marketplace_web_core_client_secret",
+    "tenant_canvas_backend_core_client_secret",
+    "tenant_canvas_web_core_client_secret",
+    // Tokens (populated by prior requests in the run)
+    "user_token",
+    "kc_admin_token",
+    "viewer_token",
+    "security_admin_token",
+  ];
+  for (const _v of _ciSecretVars) {
+    const _val = bru.getEnvVar(_v) || bru.getVar(_v);
+    if (_val && typeof _val === "string" && _val.length > 8 && _val !== "<AUTO_GENERATED>") {
+      console.log(`::add-mask::${_val}`);
+    }
+  }
+
 }
 
 tests {
