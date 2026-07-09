@@ -136,4 +136,5 @@ class AuditEventQueryService:
             )
         except DatabaseServiceError as exc:
             logger.debug("Failed to retrieve audit events: %s", exc)
+            logger.error("Failed to retrieve audit events.")
             raise AuditEventQueryError("Failed to retrieve audit events.") from exc

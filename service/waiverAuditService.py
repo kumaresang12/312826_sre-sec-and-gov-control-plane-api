@@ -127,7 +127,8 @@ def _safe_publish(event: Dict[str, Any], *, context: str) -> None:
     try:
         _audit_logging._publish_audit_event(event)
     except Exception as exc:
-        logger.warning("Waiver audit publish failed (%s): %s", context, exc)
+        logger.debug("Waiver audit publish failed (%s): %s", context, exc)
+        logger.warning("Waiver audit event publish failed.")
 
 
 # ── Public emit helpers ───────────────────────────────────────────────────
@@ -166,7 +167,8 @@ def emit_waiver_requested(
     try:
         _safe_publish(event, context="waiver.requested")
     except Exception as exc:
-        logger.warning("Unexpected error in emit_waiver_requested: %s", exc)
+        logger.debug("Unexpected error in emit_waiver_requested: %s", exc)
+        logger.warning("Waiver audit event emission failed.")
     return event
 
 
@@ -202,7 +204,8 @@ def emit_waiver_approved(
     try:
         _safe_publish(event, context="waiver.approved")
     except Exception as exc:
-        logger.warning("Unexpected error in emit_waiver_approved: %s", exc)
+        logger.debug("Unexpected error in emit_waiver_approved: %s", exc)
+        logger.warning("Waiver audit event emission failed.")
     return event
 
 
@@ -238,7 +241,8 @@ def emit_waiver_rejected(
     try:
         _safe_publish(event, context="waiver.rejected")
     except Exception as exc:
-        logger.warning("Unexpected error in emit_waiver_rejected: %s", exc)
+        logger.debug("Unexpected error in emit_waiver_rejected: %s", exc)
+        logger.warning("Waiver audit event emission failed.")
     return event
 
 
@@ -270,7 +274,8 @@ def emit_waiver_cancelled(
     try:
         _safe_publish(event, context="waiver.cancelled")
     except Exception as exc:
-        logger.warning("Unexpected error in emit_waiver_cancelled: %s", exc)
+        logger.debug("Unexpected error in emit_waiver_cancelled: %s", exc)
+        logger.warning("Waiver audit event emission failed.")
     return event
 
 
@@ -314,5 +319,6 @@ def emit_waiver_renewal_requested(
     try:
         _safe_publish(event, context="waiver.renewal_requested")
     except Exception as exc:
-        logger.warning("Unexpected error in emit_waiver_renewal_requested: %s", exc)
+        logger.debug("Unexpected error in emit_waiver_renewal_requested: %s", exc)
+        logger.warning("Waiver audit event emission failed.")
     return event

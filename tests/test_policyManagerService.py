@@ -45,7 +45,7 @@ class TestGetPolicy:
         adapter.get_policy.side_effect = PolicyRetrievalError("OPA unreachable")
         svc = _service(adapter)
 
-        with pytest.raises(PolicyManagerServiceError, match="Failed to retrieve policy"):
+        with pytest.raises(PolicyManagerServiceError, match="Policy retrieval failed"):
             svc.get_policy("tenant-1", "authz/v1/decision")
 
     def test_get_policy_error_preserves_original_cause(self):
@@ -166,7 +166,7 @@ class TestSyncPolicyWaiver:
         adapter.sync_policy_waiver.side_effect = original
         svc = _service(adapter)
 
-        with pytest.raises(PolicyManagerServiceError, match="Failed to sync waiver to OPA") as exc_info:
+        with pytest.raises(PolicyManagerServiceError, match="Failed to sync waiver to policy engine") as exc_info:
             svc.sync_policy_waiver(
                 "tenant-1",
                 "asset",
@@ -182,7 +182,7 @@ class TestSyncPolicyWaiver:
         adapter.sync_policy_waiver.side_effect = original
         svc = _service(adapter)
 
-        with pytest.raises(PolicyManagerServiceError, match="Failed to sync waiver to OPA") as exc_info:
+        with pytest.raises(PolicyManagerServiceError, match="Failed to sync waiver to policy engine") as exc_info:
             svc.sync_policy_waiver(
                 "tenant-1",
                 "asset",

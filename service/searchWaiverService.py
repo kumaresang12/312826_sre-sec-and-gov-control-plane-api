@@ -113,7 +113,8 @@ async def search_waivers(
             order_dir=sort_order,
         )
     except DatabaseServiceError as exc:
-        logger.error("Failed to search waivers: %s", exc)
+        logger.debug("Failed to search waivers: %s", exc)
+        logger.error("Failed to search waivers.")
         raise WaiverServiceError(
             "Failed to search waivers",
             code="INTERNAL_ERROR",

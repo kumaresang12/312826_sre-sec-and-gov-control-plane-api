@@ -63,9 +63,10 @@ class PolicyManagerService:
         try:
             return self._adapter.get_policy(tenant_id, path)
         except PolicyRetrievalError as exc:
-            logger.error("Policy retrieval failed for path '%s': %s", path, exc)
+            logger.debug("Policy retrieval failed for path '%s': %s", path, exc)
+            logger.error("Policy retrieval failed.")
             raise PolicyManagerServiceError(
-                f"Failed to retrieve policy '{path}': {exc}"
+                "Policy retrieval failed."
             ) from exc
 
     def get_policy_bundle_revision(
@@ -77,14 +78,15 @@ class PolicyManagerService:
         try:
             return self._adapter.get_policy_bundle_revision(tenant_id, bundle_name)
         except PolicyRetrievalError as exc:
-            logger.error(
+            logger.debug(
                 "OPA bundle revision retrieval failed for tenant '%s' bundle '%s': %s",
                 tenant_id,
                 bundle_name,
                 exc,
             )
+            logger.error("Failed to retrieve deployed policy version.")
             raise PolicyManagerServiceError(
-                f"Failed to retrieve deployed policy version: {exc}"
+                "Failed to retrieve deployed policy version."
             ) from exc
 
     def sync_policy_waiver(
@@ -107,14 +109,15 @@ class PolicyManagerService:
                 waiver_entry=waiver_entry,
             )
         except (ValueError, PolicyRetrievalError, requests.RequestException, RuntimeError) as exc:
-            logger.error(
-                "OPA waiver sync failed for tenant '%s' resource '%s': %s",
+            logger.debug(
+                "Policy engine waiver sync failed for tenant '%s' resource '%s': %s",
                 tenant,
                 resource_id,
                 exc,
             )
+            logger.error("Failed to sync waiver to policy engine.")
             raise PolicyManagerServiceError(
-                f"Failed to sync waiver to OPA: {exc}"
+                "Failed to sync waiver to policy engine."
             ) from exc
 
     def remove_policy_waiver(
@@ -133,12 +136,13 @@ class PolicyManagerService:
                 waiver_id=waiver_id,
             )
         except (ValueError, PolicyRetrievalError, requests.RequestException, RuntimeError) as exc:
-            logger.error(
-                "OPA waiver removal failed for tenant '%s' resource '%s': %s",
+            logger.debug(
+                "Policy engine waiver removal failed for tenant '%s' resource '%s': %s",
                 tenant,
                 resource_id,
                 exc,
             )
+            logger.error("Failed to remove waiver from policy engine.")
             raise PolicyManagerServiceError(
-                f"Failed to remove waiver from OPA: {exc}"
+                "Failed to remove waiver from policy engine."
             ) from exc
