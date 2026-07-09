@@ -443,7 +443,7 @@ jobs:
             -r \
             --env "github_default" \
             --reporter-json "$GITHUB_WORKSPACE/bruno-report/bruno-report-${{ inputs.environment }}.json" \
-            || true
+            --reporter-html "$GITHUB_WORKSPACE/bruno-report/bruno-report-${{ inputs.environment }}.html"
 
       - name: Publish execution summary
         if: always()
@@ -462,7 +462,7 @@ jobs:
               echo "|---|---|"
               echo "| Status | ❌ No report generated |"
             } >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            exit 1
           fi
 
           REQUESTS_TOTAL=$(jq -r '((if type=="array" then (.[0] // {}) else . end) as $r | (try $r.summary.totalRequests catch null) // (try $r.stats.requests.total catch null) // (try $r.requests.total catch null) // 0)' "$REPORT_FILE")
@@ -496,6 +496,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: bruno-report-${{ inputs.environment }}
-          path: bruno-report/bruno-report-${{ inputs.environment }}.json
+          path: |
+            bruno-report/bruno-report-${{ inputs.environment }}.json
+            bruno-report/bruno-report-${{ inputs.environment }}.html
           if-no-files-found: warn
           retention-days: 7
