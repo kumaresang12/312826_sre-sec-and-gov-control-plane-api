@@ -2,7 +2,7 @@
 Tests for app.main module.
 """
 import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch, MagicMock, AsyncMock
 from fastapi.testclient import TestClient
 import jwt as pyjwt
 
@@ -778,7 +778,7 @@ class TestInputValidation:
         with patch('jwt.decode') as mock_decode, \
              patch('jwt.get_unverified_header') as mock_header, \
              patch('app.main.validate_issuer') as mock_validate, \
-             patch('app.main.authorize_request') as mock_authorize, \
+             patch('app.main.authorize_request', new_callable=AsyncMock) as mock_authorize, \
              patch('service.activeWaiversService.get_active_waivers') as mock_service:
             mock_validate.return_value = True
             mock_header.return_value = {"alg": "RS256"}
