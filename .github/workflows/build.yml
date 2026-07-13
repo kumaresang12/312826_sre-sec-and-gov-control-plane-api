@@ -1,36 +1,35 @@
- # =============================================================================
-# Build Workflow - SRE Security & Governance Control Plane API
 # =============================================================================
-# Implements the "build-once" part of the build-once-deploy-many strategy.
+# Build Workflow for Control Plane API (BODM Pattern)
+# =============================================================================
+# This workflow implements the Build-Once-Deploy-Many (BODM) pattern:
+# - Builds, tests, and publishes artifacts to ECR and S3
+# - Deployment is handled separately via 312826_ci-cd workflows
 #
-# This workflow calls the centralized reusable workflow which handles:
-# 1. Testing and linting
-# 2. Building Docker image and pushing to DEV account ECR
-# 3. Packaging K8s manifests (kustomize)
-# 4. Publishing artifact-manifest.json and manifests to S3
-#
-# After the build, use the deploy workflows in 312826_ci-cd to promote
-# and deploy to target environments (sandbox, dev, staging, production).
+# To deploy, use the deploy-application workflow in 312826_ci-cd after
+# a successful build, selecting the version and target environment.
 # =============================================================================
 
-name: Build Control Plane API
+name: Build
 
 on:
   push:
-    branches: [main, dev, release]
+    branches: [main, dev]
     tags: ['v*']
-    paths-ignore: ['**/**.md', 'docs/**']
-
+    paths-ignore: ['**.md', 'docs/**']
+  
   pull_request:
-    branches: [dev]
-    paths-ignore: ['**/**.md', 'docs/**']
+    branches: [main, dev]
+    paths-ignore: ['**.md', 'docs/**']
 
   workflow_dispatch:
     inputs:
       version-override:
-        description: 'Override version (leave empty for auto-detection from git)'
+        description: 'Override version (leave empty for auto)'
         required: false
         type: string
+
+  repository_dispatch:
+    types: [build]
 
 permissions:
   contents: read
@@ -42,26 +41,44 @@ jobs:
     uses: Accenture-NEU/312826_ci-cd/.github/workflows/py-build-publish.yml@dev
     with:
       # ════════════════════════════════════════════════════════════════════════
-      # REQUIRED
+      # APPLICATION CONFIGURATION
       # ════════════════════════════════════════════════════════════════════════
       app-name: sec-gov-control-plane-api
       ecr-repository: sre-devops/security-api
-
+      
+      # Working directory (repository root)
+      working-directory: '.'
+      
       # ════════════════════════════════════════════════════════════════════════
-      # OPTIONAL
+      # TEST & LINT CONFIGURATION
       # ════════════════════════════════════════════════════════════════════════
       python-version: '3.14'
       lint-paths: 'app service data middleware schemas utils config'
+      coverage-threshold: '80'
+      
+      # ════════════════════════════════════════════════════════════════════════
+      # DEPLOYMENT ARTIFACT CONFIGURATION
+      # ════════════════════════════════════════════════════════════════════════
+      # Using Kustomize for manifests
       deployment-type: kustomize
       manifests-path: 'k8s/'
+      deploy-values-path: 'deploy/'
       dockerfile: 'Dockerfile'
 
       # ════════════════════════════════════════════════════════════════════════
-      # PASS-THROUGH - Required for correct version detection
+      # AUTO-DEPLOY CONFIGURATION
       # ════════════════════════════════════════════════════════════════════════
-      version-override: ${{ inputs.version-override || '' }}
-      caller-ref: ${{ github.ref }}
-      caller-ref-name: ${{ github.ref_name }}
-      caller-sha: ${{ github.sha }}
-
+      # When true, triggers auto-deploy after successful build:
+      # - push to dev → deploys to dev01
+      # - PR to dev → deploys to test01
+      auto-deploy: false
+      
+      # ════════════════════════════════════════════════════════════════════════
+      # VERSION DETECTION (pass-through)
+      # ════════════════════════════════════════════════════════════════════════
+      version-override: ${{ inputs.version-override || github.event.client_payload.version || '' }}
+      caller-ref: ${{ github.event.client_payload.ref || github.ref }}
+      caller-ref-name: ${{ github.event.client_payload.ref_name || github.ref_name }}
+      caller-sha: ${{ github.event.client_payload.sha || github.sha }}
+    
     secrets: inherit
