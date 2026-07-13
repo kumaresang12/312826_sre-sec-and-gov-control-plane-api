@@ -53,7 +53,7 @@ jobs:
       # TEST & LINT CONFIGURATION
       # ════════════════════════════════════════════════════════════════════════
       python-version: '3.14'
-      lint-paths: 'app service data middleware schemas utils config'
+      lint-paths: 'app service middleware data tests'
       coverage-threshold: '80'
       
       # ════════════════════════════════════════════════════════════════════════
@@ -61,7 +61,7 @@ jobs:
       # ════════════════════════════════════════════════════════════════════════
       # Using Kustomize for manifests
       deployment-type: kustomize
-      manifests-path: 'k8s/'
+      manifests-path: 'k8s/base'
       deploy-values-path: 'deploy/'
       dockerfile: 'Dockerfile'
 
