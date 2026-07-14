@@ -1,0 +1,47 @@
+meta {
+  name: TC-API-107-ExportEvidencePackHijackedToken
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{evidence_pack_endpoint_url}}/00000000-0000-4000-8000-000000000000:export
+  body: none
+  auth: bearer
+}
+
+headers {
+  x-request-id: {{generated_uuid}}
+  x-trace-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{manipulated_token}}
+}
+
+script:pre-request {
+  // Token hijacking test: the manipulated_token has a tampered payload but the original
+  // signature, so the server's JWT verification must reject it with 401 UNAUTHORIZED.
+  bru.setVar("responseCode", 401);
+  bru.setVar("responseSchema", bru.getVar("ErrorResponseSchema"));
+  bru.setVar("skipInformationExposureCheck", false);
+  bru.setVar("isTokenHijackingTest", true);
+
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  // All assertions delegated to collection-level Token Hijacking Checks.
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

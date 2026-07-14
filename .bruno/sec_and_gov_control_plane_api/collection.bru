@@ -98,6 +98,56 @@ script:pre-request {
 
 
   // ===================================
+  // JWT Token Manipulation Helper
+  // Accepts an access_token string; returns the tampered token string (exp + 100 years)
+  // or an empty string on failure.
+  // ===================================
+  const manipulateToken = (accessToken) => {
+    if (!accessToken || typeof accessToken !== "string") return "";
+
+    // Decode JWT payload (base64url → JSON)
+    const tokenParts = accessToken.split(".");
+    if (tokenParts.length !== 3) return "";
+
+    const base64Url = tokenParts[1];
+    const base64 = base64Url.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+
+    let decodedPayload;
+    try {
+      const json = typeof atob === "function"
+        ? atob(padded)
+        : Buffer.from(padded, "base64").toString("utf8");
+      decodedPayload = JSON.parse(json);
+    } catch (err) {
+      return "";
+    }
+
+    // Bump exp by 100 years
+    const increaseExpBySeconds = 100 * 365 * 24 * 60 * 60;
+    const currentExp = Number(decodedPayload.exp);
+    if (!Number.isFinite(currentExp)) return "";
+
+    const tamperedPayload = { ...decodedPayload, exp: currentExp + increaseExpBySeconds };
+    const tamperedJson = JSON.stringify(tamperedPayload);
+
+    let encodedPayload;
+    try {
+      const raw = typeof btoa === "function"
+        ? btoa(tamperedJson)
+        : Buffer.from(tamperedJson, "utf8").toString("base64");
+      encodedPayload = raw.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+    } catch (err) {
+      return "";
+    }
+
+    return `${tokenParts[0]}.${encodedPayload}.${tokenParts[2]}`;
+  };
+
+  bru.setVar("Shared_ManipulateToken_Source", manipulateToken.toString())
+
+
+  // ===================================
   // ErrorResponse schema (400, 401, 404, 500)
   // ===================================
   const ErrorResponseSchema = {
@@ -190,6 +240,7 @@ tests {
   // ******************************
   const expectedResponseCode = Number(bru.getVar("responseCode") || 200)
   const acceptedResponseCodes = bru.getVar("acceptedResponseCodes")
+
   if (Array.isArray(acceptedResponseCodes) && acceptedResponseCodes.length > 0) {
     test(`[Common] HTTP response code is one of [${acceptedResponseCodes.join(", ")}]`, function () {
       expect(acceptedResponseCodes).to.include(res.getStatus())
@@ -199,6 +250,7 @@ tests {
       expect(res.getStatus()).to.equal(expectedResponseCode)
     })
   }
+
   // Avoid leaking accepted status overrides into subsequent requests.
   bru.setVar("acceptedResponseCodes", null)
   bru.setVar("skipInformationExposureCheck", false)
@@ -289,4 +341,26 @@ tests {
       expect(responseText).to.not.include('api_key')
     })
   }
+
+  // *******************************************
+  // *** Token Hijacking Checks ***
+  // Fires only when a request sets bru.setVar("isTokenHijackingTest", true).
+  // Individual hijacking test files set the flag and leave their tests {} empty.
+  // *******************************************
+  const isTokenHijackingTest = String(bru.getVar("isTokenHijackingTest") || "false").toLowerCase() === "true"
+  bru.setVar("isTokenHijackingTest", false)
+
+  if (isTokenHijackingTest) {
+    const hijackBody = res.getBody()
+
+    test("[Token Hijacking] Server rejects tampered JWT with 401 UNAUTHORIZED", function () {
+      expect(res.getStatus()).to.equal(401)
+    })
+
+    test("[Token Hijacking] Response body contains UNAUTHORIZED error code", function () {
+      expect(hijackBody).to.be.an("object")
+      expect(hijackBody.error).to.equal("UNAUTHORIZED")
+    })
+  }
+
 }

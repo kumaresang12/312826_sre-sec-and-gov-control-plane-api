@@ -30,7 +30,7 @@ vars:pre-request {
 script:pre-request {
   bru.setVar("responseCode", 200);
   bru.setVar("responseSchema", bru.getVar("WaiverResponseSchema"));
-
+  
   // Resolve waiver_id: use override if set, otherwise fall back to env var from create flow
   const overrideFromEnv = bru.getEnvVar("waiver_id_override");
   const overrideFromVar = bru.getVar("waiver_id_override");

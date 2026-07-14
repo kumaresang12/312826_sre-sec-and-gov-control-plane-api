@@ -1,0 +1,47 @@
+meta {
+  name: TC-WVR-208-GetWaiverHijackedToken
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{waiver_endpoint_url}}/00000000-0000-4000-8000-000000000000
+  body: none
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{manipulated_token}}
+}
+
+script:pre-request {
+  // Token hijacking test: the manipulated_token has a tampered payload but the original
+  // signature, so the server's JWT verification must reject it with 401 UNAUTHORIZED.
+  bru.setVar("responseCode", 401);
+  bru.setVar("responseSchema", bru.getVar("WaiverErrorResponseSchema"));
+  bru.setVar("skipInformationExposureCheck", false);
+  bru.setVar("isTokenHijackingTest", true);
+
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  // All assertions delegated to collection-level Token Hijacking Checks.
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

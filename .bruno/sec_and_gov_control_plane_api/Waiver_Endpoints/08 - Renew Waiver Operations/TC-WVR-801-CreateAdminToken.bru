@@ -28,6 +28,15 @@ script:pre-request {
   bru.setVar("skipInformationExposureCheck", true);
 }
 
+script:post-response {
+  // --- Token hijacking simulation ---
+  const accessToken = res.getBody()?.access_token;
+  if (!accessToken) return;
+
+  const manipulateToken = new Function(`return (${bru.getVar("Shared_ManipulateToken_Source")});`)();
+  bru.setEnvVar("manipulated_token", manipulateToken(accessToken));
+}
+
 tests {
   const body = res.getBody();
   expect(res.getStatus()).to.equal(200);
