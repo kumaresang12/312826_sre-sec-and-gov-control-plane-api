@@ -1722,12 +1722,12 @@ async def get_active_waivers_endpoint(
     response.headers["x-request-id"] = x_request_id
     response.headers["Cache-Control"] = "max-age=60, private"
 
-    # await authorize_request(
-    #     request,
-    #     "/waivers:active",
-    #     "GET",
-    #     {"x-trace-id": x_trace_id, "x-request-id": x_request_id or ""},
-    # )
+    await authorize_request(
+        request,
+        "/waivers:active",
+        "GET",
+        {"x-trace-id": x_trace_id, "x-request-id": x_request_id or ""},
+    )
 
     try:
         from service.activeWaiversService import get_active_waivers
