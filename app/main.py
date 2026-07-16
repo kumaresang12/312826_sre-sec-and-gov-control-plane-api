@@ -128,9 +128,11 @@ app = FastAPI(title="Authorization Decision API", version="1.0.0", lifespan=life
 app.mount("/swagger-static", StaticFiles(directory=swagger_ui_path), name="swagger-ui-static")
 
 # Custom static files for CSP-compliant Swagger UI initialization
+# Fail fast if directory is missing - /docs endpoint requires static/swagger-init.js
 _CUSTOM_STATIC_PATH = FilePath(__file__).parent.parent / "static"
-if _CUSTOM_STATIC_PATH.is_dir():
-    app.mount("/static", StaticFiles(directory=str(_CUSTOM_STATIC_PATH)), name="custom-static")
+if not _CUSTOM_STATIC_PATH.is_dir():
+    raise RuntimeError(f"Required static directory not found: {_CUSTOM_STATIC_PATH}")
+app.mount("/static", StaticFiles(directory=str(_CUSTOM_STATIC_PATH)), name="custom-static")
 
 # ensuring the contract is stable across FastAPI versions.
 security = HTTPBearer(auto_error=False)

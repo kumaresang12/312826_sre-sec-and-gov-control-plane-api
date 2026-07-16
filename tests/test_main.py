@@ -1157,6 +1157,18 @@ class TestDocsEndpoints:
         assert "static/swagger-init.js" in response.text
         assert "swagger-static/swagger-ui.css" in response.text
 
+    def test_swagger_init_js_is_served(self, client):
+        """GET /static/swagger-init.js returns 200 with JavaScript content.
+        
+        Ensures the external init script referenced by /docs is actually served,
+        preventing regressions where the HTML references a missing asset.
+        """
+        response = client.get("/static/swagger-init.js")
+
+        assert response.status_code == 200
+        assert "javascript" in response.headers["content-type"]
+        assert "SwaggerUIBundle" in response.text
+
     def test_docs_contains_swagger_ui_bundle(self, client, tmp_path, monkeypatch):
         """GET /docs response includes the Swagger UI bundle script tag, external
         init script (for CSP compliance), and does not reference the standalone 
