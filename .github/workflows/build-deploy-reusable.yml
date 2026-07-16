@@ -51,8 +51,9 @@ on:
           - dev01
           - demo01
           - demo02
-          - uat01
+          - sbeng50
           - test01
+          - uat01
         default: 'devops11'
       
       deploy:
