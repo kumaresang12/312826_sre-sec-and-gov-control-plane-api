@@ -1131,8 +1131,12 @@ class TestDocsEndpoints:
     """Test suite for /docs and /openapi.yaml endpoints."""
 
     @pytest.fixture
-    def client(self):
-        """Create test client."""
+    def client(self, mock_external_dependencies):
+        """Create test client.
+        
+        Uses mock_external_dependencies fixture to ensure config is mocked before
+        importing app.main (which triggers module-level config reads).
+        """
         from app.main import app
         return TestClient(app)
 
@@ -1149,13 +1153,14 @@ class TestDocsEndpoints:
         assert response.status_code == 200
         assert "text/html" in response.headers["content-type"]
         assert "swagger-ui" in response.text.lower()
-        assert "openapi.yaml" in response.text
+        # External init script is referenced (CSP compliance - no inline JS)
+        assert "static/swagger-init.js" in response.text
         assert "swagger-static/swagger-ui.css" in response.text
 
     def test_docs_contains_swagger_ui_bundle(self, client, tmp_path, monkeypatch):
-        """GET /docs response includes the Swagger UI bundle script tag and does
-        not reference the standalone preset (which requires a separate script that
-        is not loaded and would cause a runtime error in the browser)."""
+        """GET /docs response includes the Swagger UI bundle script tag, external
+        init script (for CSP compliance), and does not reference the standalone 
+        preset or contain inline JavaScript."""
         spec_file = tmp_path / "api-spec.yaml"
         spec_file.write_text("openapi: 3.0.3\ninfo:\n  title: Test\n  version: 1.0.0\npaths: {}\n")
 
@@ -1165,11 +1170,15 @@ class TestDocsEndpoints:
         response = client.get("/docs")
 
         assert "swagger-static/swagger-ui-bundle.js" in response.text
+        # External init script for CSP compliance (no inline scripts)
+        assert "static/swagger-init.js" in response.text
         # The standalone preset script is not loaded, so it must not be referenced
         # in the JS config either — referencing it without the script causes a
         # runtime ReferenceError and breaks /docs in the browser.
         assert "swagger-ui-standalone-preset.js" not in response.text
         assert "SwaggerUIStandalonePreset" not in response.text
+        # Ensure no inline script (CSP compliance) - should use external file
+        assert "const ui = SwaggerUIBundle" not in response.text
 
     def test_openapi_yaml_returns_spec(self, client, tmp_path, monkeypatch):
         """GET /openapi.yaml returns 200 with the spec file contents."""

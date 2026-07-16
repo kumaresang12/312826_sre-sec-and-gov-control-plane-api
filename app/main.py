@@ -127,6 +127,11 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Authorization Decision API", version="1.0.0", lifespan=lifespan, docs_url=None, openapi_url=None)
 app.mount("/swagger-static", StaticFiles(directory=swagger_ui_path), name="swagger-ui-static")
 
+# Custom static files for CSP-compliant Swagger UI initialization
+_CUSTOM_STATIC_PATH = FilePath(__file__).parent.parent / "static"
+if _CUSTOM_STATIC_PATH.is_dir():
+    app.mount("/static", StaticFiles(directory=str(_CUSTOM_STATIC_PATH)), name="custom-static")
+
 # ensuring the contract is stable across FastAPI versions.
 security = HTTPBearer(auto_error=False)
 
@@ -865,7 +870,10 @@ def get_openapi_yaml(request: Request):
 
 @app.get("/docs", include_in_schema=False)
 def get_docs(request: Request):
-    """Serve Swagger UI backed by /openapi.yaml."""
+    """Serve Swagger UI backed by /openapi.yaml.
+    
+    Uses external JavaScript file for CSP compliance (no inline scripts).
+    """
     logger.info("GET /docs - URL: %s", request.url)
     html = """
     <!DOCTYPE html>
@@ -877,17 +885,7 @@ def get_docs(request: Request):
     <body>
     <div id="swagger-ui"></div>
     <script src="swagger-static/swagger-ui-bundle.js"></script>
-    <script>
-    const ui = SwaggerUIBundle({
-        url: 'openapi.yaml',
-        dom_id: '#swagger-ui',
-        layout: 'BaseLayout',
-        deepLinking: true,
-        showExtensions: true,
-        showCommonExtensions: true,
-        presets: [SwaggerUIBundle.presets.apis],
-    })
-    </script>
+    <script src="static/swagger-init.js"></script>
     </body>
     </html>
     """

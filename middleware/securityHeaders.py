@@ -18,7 +18,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         logger.info("Security headers middleware initialized")
     
     _DOCS_PATHS = {"/docs", "/openapi.yaml"}
-    _DOCS_PATH_PREFIXES = ("/swagger-static/",)
+    _DOCS_PATH_PREFIXES = ("/swagger-static/", "/static/")
 
     # Headers that conflict with Swagger UI CDN assets or YAML content-type serving.
     # All other configured headers (HSTS, X-Frame-Options, X-Content-Type-Options, etc.)
