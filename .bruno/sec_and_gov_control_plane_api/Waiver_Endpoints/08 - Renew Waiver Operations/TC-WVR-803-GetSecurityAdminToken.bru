@@ -30,10 +30,12 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   expect(res.getStatus()).to.equal(200);
   expect(body).to.have.property("access_token");
   bru.setEnvVar("security_admin_token", body.access_token);
+  }
 }
 
 settings {

@@ -39,6 +39,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const status = res.getStatus();
   const body = res.getBody();
   
@@ -51,6 +52,7 @@ tests {
     // Accept any behavior that doesn't cause a 5xx error
   } else {
     expect(status).to.be.oneOf([400, 422]);
+  }
   }
 }
 

@@ -43,6 +43,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   const status = res.getStatus();
   
@@ -67,6 +68,7 @@ tests {
   } else if ([400, 404, 500].includes(status)) {
     // Pack doesn't exist or is invalid - tolerate it
     expect(body).to.be.an("object");
+  }
   }
 }
 

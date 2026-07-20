@@ -51,9 +51,11 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   // Keep only scenario-specific assertion. Shared schema checks run at folder/collection level.
   expect(body.message.toLowerCase()).to.include("resource_type");
+  }
 }
 
 settings {

@@ -39,6 +39,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
 
   expect(res.getStatus()).to.equal(400);
@@ -46,6 +47,7 @@ tests {
   expect(body).to.have.property("message");
   expect(body.message).to.include("time_window");
   expect(body).to.have.property("timestamp");
+  }
 }
 
 settings {

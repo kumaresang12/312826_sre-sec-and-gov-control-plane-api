@@ -147,6 +147,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   // Keep only scenario-specific assertions. Shared schema checks run at folder/collection level.
   expect(body.error).to.equal("CONFLICT");
@@ -156,6 +157,7 @@ tests {
 
   if (body.existing_waiver_id) {
     expect(body.existing_waiver_id).to.be.a("string");
+  }
   }
 }
 

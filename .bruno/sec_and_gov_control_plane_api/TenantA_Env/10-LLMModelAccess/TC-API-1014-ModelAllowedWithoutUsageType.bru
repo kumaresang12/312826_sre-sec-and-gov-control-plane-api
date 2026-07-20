@@ -45,6 +45,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   // usage_type is optional — omitting it should still allow access
   test("should return HTTP 200 allow without usage_type", function() {
     expect(res.getStatus()).to.equal(200);
@@ -52,6 +53,7 @@ tests {
     expect(result.decision).to.equal("allow");
     expect(result.reasons).to.deep.equal([]);
   });
+  }
 }
 
 settings {

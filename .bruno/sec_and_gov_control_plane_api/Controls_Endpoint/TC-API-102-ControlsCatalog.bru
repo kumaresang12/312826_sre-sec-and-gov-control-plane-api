@@ -42,6 +42,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   
   expect(res.getStatus()).to.equal(200);
@@ -57,6 +58,7 @@ tests {
     expect(control.frequency).to.equal("every_build");
     expect(control.enabled).to.equal(true);
   });
+  }
 }
 
 settings {

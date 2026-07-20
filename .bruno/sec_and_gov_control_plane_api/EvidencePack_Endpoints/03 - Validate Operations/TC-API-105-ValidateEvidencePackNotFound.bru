@@ -38,10 +38,12 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
 
   expect(res.getStatus()).to.equal(404);
   expect(body.error).to.equal("PACK_NOT_FOUND");
+  }
 }
 
 settings {

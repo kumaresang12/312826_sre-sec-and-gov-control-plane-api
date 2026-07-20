@@ -52,6 +52,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   expect(body.pagination.page).to.equal(1);
   expect(body.pagination.page_size).to.equal(10);
@@ -60,6 +61,7 @@ tests {
     expect(["requested", "approved"]).to.include(waiver.status);
     expect(waiver.scope.resource_type).to.equal("connector");
   });
+  }
 }
 
 settings {

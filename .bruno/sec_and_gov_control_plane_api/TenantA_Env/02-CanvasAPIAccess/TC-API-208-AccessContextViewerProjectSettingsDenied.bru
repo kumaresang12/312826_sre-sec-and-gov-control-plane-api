@@ -48,6 +48,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   test("should return HTTP 403 deny viewer cannot edit project settings", function() {
     expect(res.getStatus()).to.equal(403);
     const result = res.getBody().result;
@@ -55,6 +56,7 @@ tests {
     expect(result.reasons).to.be.an("array").that.is.not.empty;
     expect(JSON.stringify(result.reasons)).to.include("ACCESS_CONTEXT_ACTION_DENIED");
   });
+  }
 }
 
 settings {

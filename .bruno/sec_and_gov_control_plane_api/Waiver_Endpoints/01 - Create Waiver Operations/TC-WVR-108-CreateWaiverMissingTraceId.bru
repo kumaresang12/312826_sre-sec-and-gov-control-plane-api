@@ -50,10 +50,12 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   const msg = String(body.message || "").toLowerCase();
   // Keep only scenario-specific assertion. Shared schema checks run at folder/collection level.
   expect(["trace", "header", "required"].some((x) => msg.includes(x))).to.equal(true);
+  }
 }
 
 settings {

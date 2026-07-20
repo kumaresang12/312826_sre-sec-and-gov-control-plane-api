@@ -34,9 +34,11 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   expect(body.status).to.equal("cancelled");
   expect(body.waiver_id).to.equal(bru.getEnvVar("cancel_requested_waiver_id"));
+  }
 }
 
 settings {

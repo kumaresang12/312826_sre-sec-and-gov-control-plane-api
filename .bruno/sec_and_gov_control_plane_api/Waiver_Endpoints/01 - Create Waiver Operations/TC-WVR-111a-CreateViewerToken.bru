@@ -27,10 +27,12 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   expect(res.getStatus()).to.equal(200);
   const body = res.getBody();
   expect(body).to.have.property("access_token");
   bru.setEnvVar("viewer_token", body.access_token);
+  }
 }
 
 settings {

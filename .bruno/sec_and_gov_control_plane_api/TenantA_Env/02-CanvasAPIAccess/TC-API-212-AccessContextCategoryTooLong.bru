@@ -50,6 +50,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   test("should return HTTP 400 BAD_REQUEST access_context category exceeds 100 chars", function() {
     expect(res.getStatus()).to.equal(400);
     const body = res.getBody();
@@ -57,6 +58,7 @@ tests {
     expect(body.message).to.include("data.access_context.category");
     expect(body.message).to.include("100");
   });
+  }
 }
 
 settings {

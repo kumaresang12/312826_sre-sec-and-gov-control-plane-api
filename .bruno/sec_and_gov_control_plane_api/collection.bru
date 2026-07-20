@@ -232,125 +232,203 @@ script:pre-request {
   bru.setVar("HTTP405_ResponseSchema", HTTP405_ResponseSchema)
 
 
+  // ===================================
+  // Test Profile — Feature Matrix
+  //
+  // Read at runtime via: --env-var "testProfile=<profile>" in Bruno CLI.
+  // Falls back to "full" when not set (preserves current behavior).
+  //
+  // Feature flags used by the tests {} block:
+  //   statusCode          — HTTP status code check
+  //   responseReceived    — reserved for future "is body non-empty" assertion
+  //   responseTime        — response time threshold
+  //   contentType         — Content-Type header check
+  //   functionalBasic     — reserved for per-endpoint basic functional assertions
+  //   schemaValidation    — full JSON schema validation
+  //   requiredHeaders     — required response header checks
+  //   securityHeaders     — generic security header suite (CSP, HSTS, etc.)
+  //   authorization       — reserved for per-endpoint auth assertions (Phase 2)
+  //   tokenHijacking      — tampered JWT rejection checks
+  //   informationExposure — response body leakage checks
+  //   regression          — deep endpoint-specific assertions in TC-*.bru files
+  // ===================================
+  const PROFILE_MATRIX = {
+    health:     { statusCode: true,  responseReceived: true,  responseTime: true,  contentType: true,  functionalBasic: false, schemaValidation: false, requiredHeaders: false, securityHeaders: false, authorization: false, tokenHijacking: false, informationExposure: false, regression: false },
+    smoke:      { statusCode: true,  responseReceived: true,  responseTime: true,  contentType: true,  functionalBasic: true,  schemaValidation: false, requiredHeaders: false, securityHeaders: false, authorization: false, tokenHijacking: false, informationExposure: false, regression: false },
+    contract:   { statusCode: true,  responseReceived: true,  responseTime: true,  contentType: true,  functionalBasic: true,  schemaValidation: true,  requiredHeaders: true,  securityHeaders: false, authorization: false, tokenHijacking: false, informationExposure: false, regression: false },
+    security:   { statusCode: true,  responseReceived: true,  responseTime: false, contentType: false, functionalBasic: false, schemaValidation: false, requiredHeaders: false, securityHeaders: true,  authorization: true,  tokenHijacking: true,  informationExposure: true,  regression: false },
+    regression: { statusCode: true,  responseReceived: true,  responseTime: true,  contentType: true,  functionalBasic: true,  schemaValidation: false, requiredHeaders: false, securityHeaders: false, authorization: false, tokenHijacking: false, informationExposure: false, regression: true  },
+    full:       { statusCode: true,  responseReceived: true,  responseTime: true,  contentType: true,  functionalBasic: true,  schemaValidation: true,  requiredHeaders: true,  securityHeaders: true,  authorization: true,  tokenHijacking: true,  informationExposure: true,  regression: true  }
+  }
+
+  const _activeProfile = (bru.getEnvVar("testProfile") || "full").trim().toLowerCase()
+  if (!PROFILE_MATRIX[_activeProfile]) {
+    throw new Error(`Unknown testProfile '${_activeProfile}'. Valid profiles: ${Object.keys(PROFILE_MATRIX).join(", ")}`)
+  }
+  bru.setVar("activeProfile", _activeProfile)
+  bru.setVar("features", PROFILE_MATRIX[_activeProfile])
+
+  // Shared gate helper — expose as source string for optional reuse in tests {} blocks:
+  //   const _gate = new Function(`return (${bru.getVar("Shared_Gate_Source")})`)()
+  //   if (_gate(bru.getVar("features"), "regression")) { /* scoped assertions */ }
+  bru.setVar("Shared_Gate_Source", ((features, featureName) => features[featureName] === true).toString())
+
+
 }
 
 tests {
-  // ******************************
-  // *** Common test assertions ***
-  // ******************************
+  // ===================================
+  // Profile gate — resolves which assertion groups run this execution.
+  // Set profile via: --env-var "testProfile=<profile>" passed to Bruno CLI.
+  // Falls back to "full" (all assertions) when not set.
+  // ===================================
+  const features = bru.getVar("features") || {}
+  const gate = (featureName) => features[featureName] === true
+
+  // State cleanup — always runs regardless of profile.
+  // Capture flags set by individual pre-request scripts before clearing them.
   const expectedResponseCode = Number(bru.getVar("responseCode") || 200)
   const acceptedResponseCodes = bru.getVar("acceptedResponseCodes")
-
-  if (Array.isArray(acceptedResponseCodes) && acceptedResponseCodes.length > 0) {
-    test(`[Common] HTTP response code is one of [${acceptedResponseCodes.join(", ")}]`, function () {
-      expect(acceptedResponseCodes).to.include(res.getStatus())
-    })
-  } else {
-    test(`[Common] HTTP response code is ${expectedResponseCode}`, function () {
-      expect(res.getStatus()).to.equal(expectedResponseCode)
-    })
-  }
-
-  // Avoid leaking accepted status overrides into subsequent requests.
   bru.setVar("acceptedResponseCodes", null)
   bru.setVar("skipInformationExposureCheck", false)
-
-  const expectedResponseSchema = bru.getVar("responseSchema")
-  if (expectedResponseSchema !== null) {
-    test(`[Common] Response matches JSON schema for response code ${expectedResponseCode}`, function () {
-      const body = res.getBody()
-
-      const sharedValidatorSource = bru.getVar("Shared_ValidateAgainstSchema_Source")
-      expect(sharedValidatorSource).to.be.a("string")
-      expect(sharedValidatorSource.length).to.be.greaterThan(0)
-
-      const validateAgainstSchema = new Function(`return (${sharedValidatorSource});`)()
-      expect(validateAgainstSchema).to.be.a("function")
-
-      // Test: Schema assertion
-      expect(validateAgainstSchema(body, expectedResponseSchema)).to.equal(true)
-    })
-  }
-
-  const expectedResponseContentType = bru.getVar("responseContentType") || "application/json"
-  test(`[Common] Content-Type is ${expectedResponseContentType}`, function () {
-    const contentType = String(res.getHeader("content-type") || "").toLowerCase()
-    expect(
-      contentType.includes(expectedResponseContentType),
-      `Expected content-type to include '${expectedResponseContentType}', got '${contentType}'`
-    ).to.equal(true)
-  })
-
-  const expectedResponseTimeMs = Number(bru.getVar("responseTimeMs") || 3000)
-  const actualResponseTime = Number(res.getResponseTime())
-  test(`[Common] Response time is within ${expectedResponseTimeMs} ms (actual: ${actualResponseTime} ms)`, function () {
-    expect(
-      actualResponseTime <= expectedResponseTimeMs,
-      `Expected response time <= ${expectedResponseTimeMs} ms, got ${actualResponseTime} ms`
-    ).to.equal(true)
-  })
-
-
-
-  // **************************************
-  // *** Generic Security Header Checks ***
-  // **************************************
-  test('[Generic Security Header] Verify "content-security-policy" header to include "default-src \'self\'"', function () {
-    const headerValue = String(res.getHeader("content-security-policy") || "")
-    expect(headerValue).to.include("default-src 'self'")
-  })
-
-  test('[Generic Security Header] Verify "strict-transport-security" header to include "max-age=31536000; includeSubDomains"', function () {
-    const headerValue = String(res.getHeader("strict-transport-security") || "")
-    expect(headerValue).to.include("max-age=31536000; includeSubDomains")
-  })
-
-  test('[Generic Security Header] Verify "x-content-type-options" header to be defined', function () {
-    const headerValue = res.getHeader("x-content-type-options")
-    expect(headerValue).to.not.equal(undefined)
-  })
-
-  test('[Generic Security Header] Verify "x-frame-options" header to be "SAMEORIGIN"', function () {
-    const headerValue = res.getHeader("x-frame-options")
-    expect(headerValue).to.equal("SAMEORIGIN")
-  })
-
-
-
-  // *******************************************
-  // *** Generic Information Exposure Checks ***
-  // *******************************************
-  const skipInformationExposureCheck = String(bru.getVar("skipInformationExposureCheck") || "false").toLowerCase() === "true"
-  if (!skipInformationExposureCheck) {
-    const responseBody = res.getBody()
-    const responseText = (typeof responseBody === "string" ? responseBody : JSON.stringify(responseBody)).toLowerCase()
-
-    test('[Information Exposure] Response Body does not contain any "SQL" error', function () {
-      expect(responseText).to.not.include('sql')
-    })
-
-    test('[Information Exposure] Response Body does not contain any "stack trace"', function () {
-      expect(responseText).to.not.include('stack trace')
-    })
-
-    test('[Information Exposure] Response Body does not contain any "BEARER TOKEN" error', function () {
-      expect(responseText).to.not.include('bearer:')
-    })
-
-    test('[Information Exposure] Response Body does not contain any "API KEY" exposure', function () {
-      expect(responseText).to.not.include('api_key')
-    })
-  }
-
-  // *******************************************
-  // *** Token Hijacking Checks ***
-  // Fires only when a request sets bru.setVar("isTokenHijackingTest", true).
-  // Individual hijacking test files set the flag and leave their tests {} empty.
-  // *******************************************
   const isTokenHijackingTest = String(bru.getVar("isTokenHijackingTest") || "false").toLowerCase() === "true"
   bru.setVar("isTokenHijackingTest", false)
 
-  if (isTokenHijackingTest) {
+
+  // ===================================
+  // [statusCode] HTTP response code validation
+  // Profiles: health, smoke, contract, security, regression, full
+  // ===================================
+  if (gate("statusCode")) {
+    if (Array.isArray(acceptedResponseCodes) && acceptedResponseCodes.length > 0) {
+      test(`[Common] HTTP response code is one of [${acceptedResponseCodes.join(", ")}]`, function () {
+        expect(acceptedResponseCodes).to.include(res.getStatus())
+      })
+    } else {
+      test(`[Common] HTTP response code is ${expectedResponseCode}`, function () {
+        expect(res.getStatus()).to.equal(expectedResponseCode)
+      })
+    }
+  }
+
+
+  // ===================================
+  // [schemaValidation] JSON schema validation
+  // Profiles: contract, full
+  // ===================================
+  if (gate("schemaValidation")) {
+    const expectedResponseSchema = bru.getVar("responseSchema")
+    if (expectedResponseSchema !== null) {
+      test(`[Common] Response matches JSON schema for response code ${expectedResponseCode}`, function () {
+        const body = res.getBody()
+
+        const sharedValidatorSource = bru.getVar("Shared_ValidateAgainstSchema_Source")
+        expect(sharedValidatorSource).to.be.a("string")
+        expect(sharedValidatorSource.length).to.be.greaterThan(0)
+
+        const validateAgainstSchema = new Function(`return (${sharedValidatorSource});`)()
+        expect(validateAgainstSchema).to.be.a("function")
+
+        expect(validateAgainstSchema(body, expectedResponseSchema)).to.equal(true)
+      })
+    }
+  }
+
+
+  // ===================================
+  // [contentType] Content-Type header validation
+  // Profiles: health, smoke, contract, regression, full
+  // ===================================
+  if (gate("contentType")) {
+    const expectedResponseContentType = bru.getVar("responseContentType") || "application/json"
+    test(`[Common] Content-Type is ${expectedResponseContentType}`, function () {
+      const contentType = String(res.getHeader("content-type") || "").toLowerCase()
+      expect(
+        contentType.includes(expectedResponseContentType),
+        `Expected content-type to include '${expectedResponseContentType}', got '${contentType}'`
+      ).to.equal(true)
+    })
+  }
+
+
+  // ===================================
+  // [responseTime] Response time threshold
+  // Profiles: health, smoke, contract, regression, full
+  // ===================================
+  if (gate("responseTime")) {
+    const expectedResponseTimeMs = Number(bru.getVar("responseTimeMs") || 3000)
+    const actualResponseTime = Number(res.getResponseTime())
+    test(`[Common] Response time is within ${expectedResponseTimeMs} ms (actual: ${actualResponseTime} ms)`, function () {
+      expect(
+        actualResponseTime <= expectedResponseTimeMs,
+        `Expected response time <= ${expectedResponseTimeMs} ms, got ${actualResponseTime} ms`
+      ).to.equal(true)
+    })
+  }
+
+
+  // ===================================
+  // [securityHeaders] Generic security header suite
+  // Profiles: security, full
+  // ===================================
+  if (gate("securityHeaders")) {
+    test('[Generic Security Header] Verify "content-security-policy" header to include "default-src \'self\'"', function () {
+      const headerValue = String(res.getHeader("content-security-policy") || "")
+      expect(headerValue).to.include("default-src 'self'")
+    })
+
+    test('[Generic Security Header] Verify "strict-transport-security" header to include "max-age=31536000; includeSubDomains"', function () {
+      const headerValue = String(res.getHeader("strict-transport-security") || "")
+      expect(headerValue).to.include("max-age=31536000; includeSubDomains")
+    })
+
+    test('[Generic Security Header] Verify "x-content-type-options" header to be defined', function () {
+      const headerValue = res.getHeader("x-content-type-options")
+      expect(headerValue).to.not.equal(undefined)
+    })
+
+    test('[Generic Security Header] Verify "x-frame-options" header to be "SAMEORIGIN"', function () {
+      const headerValue = res.getHeader("x-frame-options")
+      expect(headerValue).to.equal("SAMEORIGIN")
+    })
+  }
+
+
+  // ===================================
+  // [informationExposure] Response body leakage checks
+  // Profiles: security, full
+  // ===================================
+  if (gate("informationExposure")) {
+    const skipInformationExposureCheck = String(bru.getVar("skipInformationExposureCheck") || "false").toLowerCase() === "true"
+    if (!skipInformationExposureCheck) {
+      const responseBody = res.getBody()
+      const responseText = (typeof responseBody === "string" ? responseBody : JSON.stringify(responseBody)).toLowerCase()
+
+      test('[Information Exposure] Response Body does not contain any "SQL" error', function () {
+        expect(responseText).to.not.include('sql')
+      })
+
+      test('[Information Exposure] Response Body does not contain any "stack trace"', function () {
+        expect(responseText).to.not.include('stack trace')
+      })
+
+      test('[Information Exposure] Response Body does not contain any "BEARER TOKEN" error', function () {
+        expect(responseText).to.not.include('bearer:')
+      })
+
+      test('[Information Exposure] Response Body does not contain any "API KEY" exposure', function () {
+        expect(responseText).to.not.include('api_key')
+      })
+    }
+  }
+
+
+  // ===================================
+  // [tokenHijacking] Tampered JWT rejection checks
+  // Profiles: security, full
+  // Fires only when individual .bru pre-request sets bru.setVar("isTokenHijackingTest", true).
+  // ===================================
+  if (gate("tokenHijacking") && isTokenHijackingTest) {
     const hijackBody = res.getBody()
 
     test("[Token Hijacking] Server rejects tampered JWT with 401 UNAUTHORIZED", function () {

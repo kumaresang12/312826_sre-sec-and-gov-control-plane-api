@@ -39,6 +39,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   
   expect(res.getStatus()).to.equal(200);
@@ -47,6 +48,7 @@ tests {
   body.controls.forEach((control) => {
     expect(control.enabled).to.equal(false);
   });
+  }
 }
 
 settings {

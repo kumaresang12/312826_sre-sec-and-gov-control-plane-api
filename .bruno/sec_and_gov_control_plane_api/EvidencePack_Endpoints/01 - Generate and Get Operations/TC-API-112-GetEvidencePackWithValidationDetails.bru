@@ -38,6 +38,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
 
   expect(res.getStatus()).to.equal(200);
@@ -51,6 +52,7 @@ tests {
       expect(body.validation_details).to.have.property("findings");
       expect(body.validation_details.findings).to.be.an("array");
     }
+  }
   }
 }
 

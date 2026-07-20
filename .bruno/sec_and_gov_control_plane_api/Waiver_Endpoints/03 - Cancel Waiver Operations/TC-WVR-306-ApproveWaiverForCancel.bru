@@ -43,8 +43,10 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   expect(body.status).to.equal("approved");
+  }
 }
 
 settings {

@@ -46,6 +46,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   // waiver-model-001 covers summarization + restricted + us-east-1
   // tenant_a_env region is us-west-2 — waiver region is us-east-1
   // Waiver may or may not match depending on region mapping
@@ -60,6 +61,7 @@ tests {
     expect(w.policy).to.equal("model_access");
     expect(w.overridden_reasons).to.be.an("array").that.is.not.empty;
   });
+  }
 }
 
 settings {

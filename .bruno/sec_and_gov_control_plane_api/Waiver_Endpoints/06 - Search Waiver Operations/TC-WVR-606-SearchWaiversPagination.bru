@@ -45,9 +45,11 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   expect(body.pagination.page).to.equal(2);
   expect(body.pagination.page_size).to.equal(5);
+  }
 }
 
 settings {

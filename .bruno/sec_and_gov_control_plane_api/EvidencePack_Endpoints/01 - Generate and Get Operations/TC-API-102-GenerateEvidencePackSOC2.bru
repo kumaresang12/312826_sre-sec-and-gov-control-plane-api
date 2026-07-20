@@ -49,6 +49,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
 
   expect(res.getStatus()).to.equal(202);
@@ -59,6 +60,7 @@ tests {
   expect(body).to.have.property("estimated_completion_seconds");
   bru.setEnvVar("soc2_pack_id", body.pack_id);
   bru.setEnvVar("pack_id", body.pack_id);
+  }
 }
 
 settings {

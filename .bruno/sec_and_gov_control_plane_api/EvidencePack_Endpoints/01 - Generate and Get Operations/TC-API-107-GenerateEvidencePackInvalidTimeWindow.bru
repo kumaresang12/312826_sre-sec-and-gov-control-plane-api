@@ -49,7 +49,9 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   expect(res.getStatus()).to.be.oneOf([400, 422]);
+  }
 }
 
 settings {

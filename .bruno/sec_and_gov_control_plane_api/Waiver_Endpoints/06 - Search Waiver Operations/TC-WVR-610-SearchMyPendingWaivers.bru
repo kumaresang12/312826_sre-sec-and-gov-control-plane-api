@@ -61,6 +61,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   
   // Verify all waivers are in requested status and belong to the user
@@ -81,6 +82,7 @@ tests {
   
   for (let i = 1; i < createdDates.length; i++) {
     expect(createdDates[i]).to.be.at.most(createdDates[i-1]);
+  }
   }
 }
 

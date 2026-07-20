@@ -44,6 +44,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   
   expect(res.getStatus()).to.equal(200);
@@ -53,6 +54,7 @@ tests {
   expect(body.pagination).to.be.an("object");
   expect(body.pagination.total_count).to.equal(0);
   expect(body.pagination.total_pages).to.equal(0);
+  }
 }
 
 settings {

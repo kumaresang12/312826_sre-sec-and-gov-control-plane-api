@@ -44,11 +44,13 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   expect(body.status).to.equal("approved");
   expect(body.waiver_id).to.equal(bru.getEnvVar("approve_waiver_id"));
   expect(body.approval_chain).to.be.an("array").that.has.lengthOf(1);
   expect(body.approval_chain[0].evidence_refs).to.have.lengthOf(2);
+  }
 }
 
 settings {

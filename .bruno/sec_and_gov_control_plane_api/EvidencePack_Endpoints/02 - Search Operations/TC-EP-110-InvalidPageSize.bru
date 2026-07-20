@@ -44,6 +44,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
 
   expect(res.getStatus()).to.equal(400);
@@ -51,6 +52,7 @@ tests {
   expect(detailStr.toLowerCase()).to.satisfy(msg =>
     msg.includes("page_size") || msg.includes("less than or equal to 100")
   );
+  }
 }
 
 settings {

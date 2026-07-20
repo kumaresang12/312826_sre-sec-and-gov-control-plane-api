@@ -47,11 +47,13 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   const bodyStr = JSON.stringify(body);
 
   expect(res.getStatus()).to.equal(400);
   expect(bodyStr).to.include("max_events_per_control");
+  }
 }
 
 settings {

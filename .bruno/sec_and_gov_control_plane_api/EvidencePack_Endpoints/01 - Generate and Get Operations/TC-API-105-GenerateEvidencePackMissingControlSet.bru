@@ -48,6 +48,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
 
   expect(res.getStatus()).to.equal(202);
@@ -55,6 +56,7 @@ tests {
   expect(body).to.have.property("status");
   expect(body.status).to.equal("in_progress");
   bru.setEnvVar("pack_id", body.pack_id);
+  }
 }
 
 settings {

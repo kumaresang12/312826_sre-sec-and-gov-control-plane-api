@@ -58,6 +58,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
 
   // Keep only scenario-specific assertions. Shared schema checks run at folder/collection level.
@@ -72,6 +73,7 @@ tests {
   expect(Array.isArray(body.approval_chain)).to.equal(true);
   
   bru.setEnvVar("tool_waiver_id", body.waiver_id);
+  }
 }
 
 settings {

@@ -35,6 +35,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   
   expect(res.getStatus()).to.equal(200);
@@ -53,6 +54,7 @@ tests {
     expect(control).to.have.property("owner");
     expect(control).to.have.property("enabled");
   });
+  }
 }
 
 settings {

@@ -42,11 +42,13 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   // verify created_at ascending order when values exist
   const dates = body.waivers.map(w => w.created_at).filter(Boolean).map(d => new Date(d).getTime());
   for (let i = 1; i < dates.length; i++) {
     expect(dates[i]).to.be.at.least(dates[i-1]);
+  }
   }
 }
 

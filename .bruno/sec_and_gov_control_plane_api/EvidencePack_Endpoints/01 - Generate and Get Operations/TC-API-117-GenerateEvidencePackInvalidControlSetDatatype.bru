@@ -43,6 +43,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
 
   expect(res.getStatus()).to.equal(400);
@@ -50,6 +51,7 @@ tests {
   expect(body.error).to.equal("BAD_REQUEST");
   expect(body).to.have.property("message");
   expect(body.message).to.include("control_set");
+  }
 }
 
 settings {

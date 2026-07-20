@@ -46,6 +46,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   // gpt-5-1 only allows us-east-1; tenant_a env region is us-west-2
   // The JWT region claim from tenant_a_env is us-west-2, so this will be region denied
   test("should return HTTP 403 MODEL_REGION_DENIED", function() {
@@ -56,6 +57,7 @@ tests {
     const codes = result.reasons.map(r => r.code);
     expect(codes).to.include("MODEL_REGION_DENIED");
   });
+  }
 }
 
 settings {

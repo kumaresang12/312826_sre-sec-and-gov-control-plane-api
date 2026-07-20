@@ -35,6 +35,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   const VALID_FREQUENCIES = ["every_build", "every_release", "quarterly", "annual"];
   const status = res.getStatus();
@@ -57,5 +58,6 @@ tests {
       expect(ev.type, `required_evidence[${idx}].type`).to.be.oneOf(["audit_event", "policy"]);
       expect(ev.filename, `required_evidence[${idx}].filename`).to.be.a("string");
     });
+  }
   }
 }

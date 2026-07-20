@@ -55,9 +55,11 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   expect(body.status).to.equal("requested");
   bru.setEnvVar("cancel_requested_waiver_id", body.waiver_id);
+  }
 }
 
 settings {

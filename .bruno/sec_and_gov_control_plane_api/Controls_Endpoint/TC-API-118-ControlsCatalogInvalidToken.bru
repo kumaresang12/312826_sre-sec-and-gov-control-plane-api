@@ -35,8 +35,10 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   // Invalid token should result in 401 Unauthorized
   expect(res.getStatus()).to.equal(401);
+  }
 }
 
 settings {

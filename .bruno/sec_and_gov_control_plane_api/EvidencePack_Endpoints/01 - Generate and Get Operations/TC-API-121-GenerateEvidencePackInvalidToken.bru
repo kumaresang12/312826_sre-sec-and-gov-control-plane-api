@@ -43,7 +43,9 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   expect(res.getStatus()).to.equal(401);
+  }
 }
 
 settings {

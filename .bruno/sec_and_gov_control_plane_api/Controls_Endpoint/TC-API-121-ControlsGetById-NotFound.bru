@@ -35,6 +35,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
 
   expect(res.getStatus()).to.equal(404);
@@ -44,4 +45,5 @@ tests {
   expect(body.message).to.be.a("string").and.to.include("DOES-NOT-EXIST");
   expect(body).to.have.property("timestamp");
   expect(body.timestamp).to.be.a("number").and.to.be.above(0);
+  }
 }

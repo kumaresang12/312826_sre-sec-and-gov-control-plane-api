@@ -40,6 +40,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
 
   expect(res.getStatus()).to.equal(200);
@@ -57,6 +58,7 @@ tests {
       expect(control.frequency, `controls[${idx}].frequency`).to.be.oneOf(["every_build", "every_release", "quarterly", "annual"]);
       expect(control.enabled, `controls[${idx}].enabled`).to.equal(true);
     });
+  }
   }
 }
 

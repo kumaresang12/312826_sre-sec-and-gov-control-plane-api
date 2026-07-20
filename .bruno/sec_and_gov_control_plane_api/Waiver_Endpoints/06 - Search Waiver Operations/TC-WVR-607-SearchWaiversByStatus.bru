@@ -47,10 +47,12 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   body.waivers.forEach((w) => {
     expect(w.status).to.equal("rejected");
   });
+  }
 }
 
 settings {

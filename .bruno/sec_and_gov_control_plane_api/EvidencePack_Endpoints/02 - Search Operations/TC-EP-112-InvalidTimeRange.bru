@@ -49,6 +49,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   
   expect(res.getStatus()).to.equal(400);
@@ -59,6 +60,7 @@ tests {
   expect(detailStr.toLowerCase()).to.satisfy(msg => 
     msg.includes("end_time") || msg.includes("start_time") || msg.includes("after")
   );
+  }
 }
 
 settings {

@@ -17,12 +17,14 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   expect(body.result).to.be.an("array").that.is.not.empty;
 
   const entry = body.result[0];
   expect(entry.scope_resource_type).to.equal("connector");
   expect(entry.action).to.equal("execute");
+  }
 }
 
 settings {

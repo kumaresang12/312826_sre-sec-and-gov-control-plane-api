@@ -38,6 +38,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const status = res.getStatus();
   const body = res.getBody();
   
@@ -52,6 +53,7 @@ tests {
     } else if (body.message) {
       expect(body.message).to.include("owner");
     }
+  }
   }
 }
 

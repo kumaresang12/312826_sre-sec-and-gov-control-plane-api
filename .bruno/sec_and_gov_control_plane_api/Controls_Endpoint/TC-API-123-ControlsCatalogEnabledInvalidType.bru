@@ -38,6 +38,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   
   expect(res.getStatus()).to.be.oneOf([400, 422]);
@@ -49,6 +50,7 @@ tests {
   } else if (body.message) {
     // Otherwise check message for error info
     expect(body.message).to.include("enabled");
+  }
   }
 }
 

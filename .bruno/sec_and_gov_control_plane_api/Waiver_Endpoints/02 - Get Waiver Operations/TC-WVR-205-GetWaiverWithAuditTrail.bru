@@ -54,6 +54,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   // Shared schema checks (WaiverResponseSchema) run at folder/collection level.
   const body = res.getBody();
   
@@ -71,6 +72,7 @@ tests {
     expect(["created", "approved", "rejected", "cancelled", "expired", "renewed"])
       .to.include(entry.action);
   });
+  }
 }
 
 settings {

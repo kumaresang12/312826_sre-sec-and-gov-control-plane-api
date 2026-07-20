@@ -39,6 +39,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
 
   expect(res.getStatus()).to.be.oneOf([200, 400]);
@@ -49,6 +50,7 @@ tests {
   } else {
     expect(body).to.have.property("error");
     expect(body).to.have.property("message");
+  }
   }
 }
 

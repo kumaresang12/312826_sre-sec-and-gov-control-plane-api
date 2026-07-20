@@ -19,6 +19,7 @@ body:form-urlencoded {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   test("should return HTTP 200", function() {
     expect(res.getStatus()).to.equal(200);
   });
@@ -27,4 +28,5 @@ tests {
     expect(body.access_token).to.be.a("string").and.not.be.empty;
     bru.setEnvVar("user_token", body.access_token);
   });
+  }
 }

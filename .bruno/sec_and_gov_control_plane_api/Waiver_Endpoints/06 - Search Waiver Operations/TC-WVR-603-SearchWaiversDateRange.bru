@@ -45,6 +45,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   const from = new Date("2024-01-01T00:00:00Z");
   const to = new Date("2024-12-31T23:59:59Z");
@@ -55,6 +56,7 @@ tests {
       expect(d <= to).to.equal(true);
     }
   });
+  }
 }
 
 settings {

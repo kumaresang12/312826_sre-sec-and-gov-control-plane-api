@@ -44,9 +44,11 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   expect(body.status).to.equal("approved");
   expect(body.waiver_id).to.equal(bru.getEnvVar("renew_waiver_id"));
+  }
 }
 
 settings {

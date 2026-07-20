@@ -42,11 +42,13 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   test("should return HTTP 400 BAD_REQUEST missing graphql type", function() {
     expect(res.getStatus()).to.equal(400);
     const body = res.getBody();
     expect(body.error).to.equal("BAD_REQUEST");
   });
+  }
 }
 
 settings {

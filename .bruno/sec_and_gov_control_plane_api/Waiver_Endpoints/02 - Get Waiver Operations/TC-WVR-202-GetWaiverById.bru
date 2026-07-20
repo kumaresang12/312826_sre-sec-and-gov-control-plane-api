@@ -47,10 +47,12 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   // Shared schema checks (WaiverResponseSchema) run at folder/collection level.
   const body = res.getBody();
   // Scenario-specific: updated_at is not part of the shared required set.
   expect(body).to.have.property("updated_at");
+  }
 }
 
 settings {

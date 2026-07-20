@@ -17,6 +17,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   expect(res.getStatus()).to.equal(200);
   expect(body).to.have.property("result");
@@ -25,6 +26,7 @@ tests {
   const entry = body.result[0];
   expect(entry).to.have.property("waiver_id");
   expect(entry.waiver_id).to.equal(bru.getEnvVar("cancel_approved_waiver_id"));
+  }
 }
 
 settings {

@@ -1,5 +1,5 @@
 name: API Bruno Tests Workflow
-run-name: "API Bruno Tests Workflow —> [${{ inputs.environment }}] — Collection: ${{ inputs.bruno_collection }}"
+run-name: "API Bruno Tests Workflow —> [${{ inputs.environment }}] — Profile: ${{ inputs.testProfile }} — Collection: ${{ inputs.bruno_collection }}"
 
 on:
   workflow_dispatch:
@@ -14,7 +14,18 @@ on:
         required: true
         type: string
         default: '.'
-
+      testProfile:
+        description: 'Test profile — controls which assertion groups are executed (health < smoke < contract | security | regression < full).'
+        required: true
+        type: choice
+        default: 'full'
+        options:
+          - health
+          - smoke
+          - contract
+          - security
+          - regression
+          - full
 permissions:
   id-token: write
   contents: read
@@ -30,6 +41,8 @@ jobs:
           echo "This workflow runs Bruno collection checks for the specified AWS test environment."
           echo "Triggered from branch: ${{ github.ref_name }}"
           echo "Target environment: ${{ inputs.environment }}"
+          echo "Test profile:       ${{ inputs.testProfile }}"
+          echo "Bruno collection:   ${{ inputs.bruno_collection }}"
 
   validate-environment:
     name: Validate target environment
@@ -442,6 +455,7 @@ jobs:
           bru run "${{ inputs.bruno_collection }}" \
             -r \
             --env "github_default" \
+            --env-var "testProfile=${{ inputs.testProfile }}" \
             --reporter-json "$GITHUB_WORKSPACE/bruno-report/bruno-report-${{ inputs.environment }}.json" \
             --reporter-html "$GITHUB_WORKSPACE/bruno-report/bruno-report-${{ inputs.environment }}.html"
 
@@ -478,7 +492,7 @@ jobs:
           REPORT_FILE="$GITHUB_WORKSPACE/bruno-report/bruno-report-${{ inputs.environment }}.json"
 
           {
-            echo "## 📊 Execution Summary (${{ inputs.environment }})"
+            echo "## 📊 Execution Summary (${{ inputs.environment }}) — Profile: \`${{ inputs.testProfile }}\`"
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
 

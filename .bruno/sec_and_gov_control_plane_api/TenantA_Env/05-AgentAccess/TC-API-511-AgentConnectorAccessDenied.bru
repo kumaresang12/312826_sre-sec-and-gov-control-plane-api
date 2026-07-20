@@ -44,6 +44,7 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   test("should return HTTP 403 AGENT_CONNECTOR_ACCESS_DENIED", function() {
     expect(res.getStatus()).to.equal(403);
     const result = res.getBody().result;
@@ -52,6 +53,7 @@ tests {
     const codes = result.reasons.map(r => r.code);
     expect(codes).to.include("AGENT_CONNECTOR_ACCESS_DENIED");
   });
+  }
 }
 
 settings {

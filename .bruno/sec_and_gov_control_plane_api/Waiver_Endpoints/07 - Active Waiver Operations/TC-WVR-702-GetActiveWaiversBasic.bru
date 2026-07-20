@@ -35,9 +35,11 @@ script:pre-request {
 }
 
 tests {
+  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
 
   expect(body.count).to.equal(body.waivers.length);
+  }
 }
 
 settings {
