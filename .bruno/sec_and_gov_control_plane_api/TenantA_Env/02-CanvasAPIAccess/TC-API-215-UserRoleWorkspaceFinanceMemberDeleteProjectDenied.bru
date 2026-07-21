@@ -1,7 +1,7 @@
 meta {
-  name: TC-API-204-ViewerUserCreatesCanvasDesign
+  name: TC-API-215-UserRoleWorkspaceFinanceMemberDeleteProjectDenied
   type: http
-  seq: 4
+  seq: 15
 }
 
 post {
@@ -23,8 +23,14 @@ body:json {
   {
     "data": {
       "api": {
-        "uri": "/api/v1/canvas/designs/create",
-        "verb": "POST"
+        "uri": "/api/v1/canvas/projects/prj-1234",
+        "verb": "DELETE"
+      },
+      "access_context": {
+        "category": "workspace",
+        "workspace_id": "workspace_finance",
+        "action": "workspace.projects.delete",
+        "role": "member"
       }
     }
   }
@@ -43,11 +49,12 @@ script:pre-request {
 }
 
 tests {
-  test("should return HTTP 403 deny viewer cannot create", function() {
+  test("should return HTTP 403 deny: workspace_finance member has no workspace.projects.delete action", function() {
     expect(res.getStatus()).to.equal(403);
     const result = res.getBody().result;
     expect(result.decision).to.equal("deny");
     expect(result.reasons).to.be.an("array").that.is.not.empty;
+    expect(JSON.stringify(result.reasons)).to.include("WORKSPACE_ACTION_DENIED");
   });
 }
 

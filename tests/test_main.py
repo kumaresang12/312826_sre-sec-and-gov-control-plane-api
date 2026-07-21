@@ -1127,6 +1127,111 @@ class TestInputValidation:
             )
         assert resp.status_code == 200
 
+    # ── access_context.workspace_id (category == "workspace") ───────────
+
+    def test_access_context_workspace_missing_workspace_id_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """category=='workspace' without workspace_id → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                         "access_context": {"category": "workspace",
+                                            "action": "workspace.settings.view",
+                                            "role": "admin"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "workspace_id" in resp.json()["message"]
+
+    def test_access_context_workspace_empty_workspace_id_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """category=='workspace' with empty workspace_id → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                         "access_context": {"category": "workspace",
+                                            "workspace_id": "",
+                                            "action": "workspace.settings.view",
+                                            "role": "admin"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "workspace_id" in resp.json()["message"]
+
+    def test_access_context_workspace_id_too_long_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """category=='workspace' with workspace_id > 100 chars → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                         "access_context": {"category": "workspace",
+                                            "workspace_id": "w" * 101,
+                                            "action": "workspace.settings.view",
+                                            "role": "admin"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "workspace_id" in resp.json()["message"]
+        assert "100" in resp.json()["message"]
+
+    def test_access_context_workspace_with_workspace_id_passes(self, client, valid_token, trace_headers, authed_decode):
+        """category=='workspace' with valid workspace_id → 200 and workspace_id is forwarded to OPA."""
+        captured = {}
+        with patch('jwt.decode') as mock_decode, \
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate, \
+             patch('service.authorizationService.evaluate_authorization_service') as mock_svc:
+            mock_validate.return_value = True
+            mock_header.return_value = {"alg": "RS256"}
+            mock_decode.return_value = authed_decode
+
+            def _capture(jwt_payload, request_data, headers=None, audit_sink=None):
+                captured["request_data"] = request_data
+                return {"decision": "allow", "reasons": [], "waivers_applied": [],
+                        "tenant_id": "tenant_a", "policy_version": "v1.0.0", "timestamp": 1000000000}
+
+            mock_svc.side_effect = _capture
+            resp = client.post(
+                "/v1/policies/decide",
+                json={"data": {
+                    "api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "DELETE"},
+                    "access_context": {
+                        "category": "workspace",
+                        "workspace_id": "workspace_finance",
+                        "action": "workspace.projects.delete",
+                        "role": "admin"
+                    }
+                }},
+                headers={**trace_headers, "Authorization": valid_token}
+            )
+        assert resp.status_code == 200
+        forwarded_ac = captured["request_data"]["data"]["access_context"]
+        assert forwarded_ac["workspace_id"] == "workspace_finance"
+        assert forwarded_ac["category"] == "workspace"
+
+    def test_access_context_non_workspace_strips_workspace_id_from_payload(self, client, valid_token, trace_headers, authed_decode):
+        """category != 'workspace' with workspace_id present → 200 and workspace_id is stripped before forwarding."""
+        captured = {}
+        with patch('jwt.decode') as mock_decode, \
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate, \
+             patch('service.authorizationService.evaluate_authorization_service') as mock_svc:
+            mock_validate.return_value = True
+            mock_header.return_value = {"alg": "RS256"}
+            mock_decode.return_value = authed_decode
+
+            def _capture(jwt_payload, request_data, headers=None, audit_sink=None):
+                captured["request_data"] = request_data
+                return {"decision": "allow", "reasons": [], "waivers_applied": [],
+                        "tenant_id": "tenant_a", "policy_version": "v1.0.0", "timestamp": 1000000000}
+
+            mock_svc.side_effect = _capture
+            resp = client.post(
+                "/v1/policies/decide",
+                json={"data": {
+                    "api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                    "access_context": {
+                        "category": "project",
+                        "workspace_id": "workspace_finance",  # should be dropped
+                        "action": "project.metadata.view",
+                        "role": "owner"
+                    }
+                }},
+                headers={**trace_headers, "Authorization": valid_token}
+            )
+        assert resp.status_code == 200
+        forwarded_ac = captured["request_data"]["data"]["access_context"]
+        assert "workspace_id" not in forwarded_ac
+        assert forwarded_ac["category"] == "project"
+
 class TestDocsEndpoints:
     """Test suite for /docs and /openapi.yaml endpoints."""
 
