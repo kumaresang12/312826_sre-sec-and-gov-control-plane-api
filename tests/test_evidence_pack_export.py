@@ -60,14 +60,14 @@ def client():
         mock_db.disconnect = AsyncMock()
         mock_db_cls.return_value = mock_db
 
-        from app.main import app, verify_token, verify_pack_tenant_access
+        from app.main import app, verify_token, get_pack_tenant_id
         app.dependency_overrides[verify_token] = lambda: {"sub": "test-user", "tenant_id": "test-tenant", "iss": "https://keycloak.example.com/realms/test-tenant"}
-        app.dependency_overrides[verify_pack_tenant_access] = lambda: None
+        app.dependency_overrides[get_pack_tenant_id] = lambda: "test-tenant"
         with patch("app.main.authorize_request", new_callable=AsyncMock):
             with TestClient(app) as test_client:
                 yield test_client
         app.dependency_overrides.pop(verify_token, None)
-        app.dependency_overrides.pop(verify_pack_tenant_access, None)
+        app.dependency_overrides.pop(get_pack_tenant_id, None)
 
 
 @pytest.fixture

@@ -1,0 +1,74 @@
+meta {
+  name: TC-API-1103-DecisionMetadataProjection-UnsupportedItemNull
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{security_governance_api_url}}
+  body: json
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+body:json {
+  {
+    "data": {
+      "api": {
+        "uri": "/api/v1/marketplace/orders/create",
+        "verb": "POST"
+      },
+      "metadata": {
+        "customer": {
+          "firstName": "John",
+          "lastName": "Doe",
+          "userId": "user-789"
+        },
+        "tenantId": "tenant_a",
+        "amount": 99.99,
+        "orderDate": "2025-03-15T00:00:00Z",
+        "items": [
+          {
+            "productId": "P001",
+            "qty": 1
+          },
+          null
+        ]
+      }
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  test("should return HTTP 400 BAD_REQUEST unsupported null item", function() {
+    expect(res.getStatus()).to.equal(400);
+    const body = res.getBody();
+    expect(body.error).to.equal("BAD_REQUEST");
+    expect(body.message).to.include("Unsupported array item type");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

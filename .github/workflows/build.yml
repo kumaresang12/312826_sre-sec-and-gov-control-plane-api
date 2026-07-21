@@ -1,0 +1,84 @@
+# =============================================================================
+# Build Workflow for Control Plane API (BODM Pattern)
+# =============================================================================
+# This workflow implements the Build-Once-Deploy-Many (BODM) pattern:
+# - Builds, tests, and publishes artifacts to ECR and S3
+# - Deployment is handled separately via 312826_ci-cd workflows
+#
+# To deploy, use the deploy-application workflow in 312826_ci-cd after
+# a successful build, selecting the version and target environment.
+# =============================================================================
+
+name: Build
+
+on:
+  push:
+    branches: [main, dev]
+    tags: ['v*']
+    paths-ignore: ['**.md', 'docs/**']
+  
+  pull_request:
+    branches: [main, dev]
+    paths-ignore: ['**.md', 'docs/**']
+
+  workflow_dispatch:
+    inputs:
+      version-override:
+        description: 'Override version (leave empty for auto)'
+        required: false
+        type: string
+
+  repository_dispatch:
+    types: [build]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build:
+    name: Build & Publish
+    uses: Accenture-NEU/312826_ci-cd/.github/workflows/py-build-publish.yml@dev
+    with:
+      # ════════════════════════════════════════════════════════════════════════
+      # APPLICATION CONFIGURATION
+      # ════════════════════════════════════════════════════════════════════════
+      app-name: sec-gov-control-plane-api
+      ecr-repository: sre-devops/security-api
+      
+      # Working directory (repository root)
+      working-directory: '.'
+      
+      # ════════════════════════════════════════════════════════════════════════
+      # TEST & LINT CONFIGURATION
+      # ════════════════════════════════════════════════════════════════════════
+      python-version: '3.14'
+      lint-paths: 'app service middleware data tests'
+      coverage-threshold: '80'
+      
+      # ════════════════════════════════════════════════════════════════════════
+      # DEPLOYMENT ARTIFACT CONFIGURATION
+      # ════════════════════════════════════════════════════════════════════════
+      # Using Kustomize for manifests
+      deployment-type: kustomize
+      manifests-path: 'k8s/base'
+      deploy-values-path: 'deploy/'
+      dockerfile: 'Dockerfile'
+
+      # ════════════════════════════════════════════════════════════════════════
+      # AUTO-DEPLOY CONFIGURATION
+      # ════════════════════════════════════════════════════════════════════════
+      # When true, triggers auto-deploy after successful build:
+      # - push to dev → deploys to dev01
+      # - PR to dev → deploys to test01
+      auto-deploy: false
+      
+      # ════════════════════════════════════════════════════════════════════════
+      # VERSION DETECTION (pass-through)
+      # ════════════════════════════════════════════════════════════════════════
+      version-override: ${{ inputs.version-override || github.event.client_payload.version || '' }}
+      caller-ref: ${{ github.event.client_payload.ref || github.ref }}
+      caller-ref-name: ${{ github.event.client_payload.ref_name || github.ref_name }}
+      caller-sha: ${{ github.event.client_payload.sha || github.sha }}
+    
+    secrets: inherit

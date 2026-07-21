@@ -145,7 +145,8 @@ class DatabaseService:
             )
         except (AdapterError, ValueError) as exc:
             logger.debug("Database error in find: %s", exc)
-            raise DatabaseServiceError(str(exc)) from exc
+            logger.error("Database query failed.")
+            raise DatabaseServiceError("Database query failed.") from exc
 
     async def delete(
         self,
@@ -164,7 +165,8 @@ class DatabaseService:
             return await self._adapter.delete(table=table, primary_key=primary_key)
         except (AdapterError, ValueError) as exc:
             logger.debug("Database error in delete: %s", exc)
-            raise DatabaseServiceError(str(exc)) from exc
+            logger.error("Database delete operation failed.")
+            raise DatabaseServiceError("Database delete operation failed.") from exc
 
     async def count(
         self,
@@ -189,7 +191,8 @@ class DatabaseService:
             )
         except (AdapterError, ValueError) as exc:
             logger.debug("Database error in count: %s", exc)
-            raise DatabaseServiceError(str(exc)) from exc
+            logger.error("Database count operation failed.")
+            raise DatabaseServiceError("Database count operation failed.") from exc
 
     async def update(
         self,
@@ -215,7 +218,8 @@ class DatabaseService:
             )
         except (AdapterError, ValueError) as exc:
             logger.debug("Database error in update: %s", exc)
-            raise DatabaseServiceError(str(exc)) from exc
+            logger.error("Database update operation failed.")
+            raise DatabaseServiceError("Database update operation failed.") from exc
 
     async def insert(
         self,
@@ -233,4 +237,5 @@ class DatabaseService:
             await self._adapter.insert(table=table, row=row)
         except (AdapterError, ValueError) as exc:
             logger.debug("Database error in insert: %s", exc)
-            raise DatabaseServiceError(str(exc)) from exc
+            logger.error("Database insert operation failed.")
+            raise DatabaseServiceError("Database insert operation failed.") from exc

@@ -40,6 +40,7 @@ def mock_external_dependencies():
                     'evidence_packs': 'evidence_packs',
                     'evidence_pack_items': 'evidence_pack_items',
                     'controls': 'controls',
+                    'waivers': 'waivers',
                 },
             },
             'cors': {

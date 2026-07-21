@@ -15,32 +15,48 @@ logger = logging.getLogger(__name__)
 
 def extract_dynamic_roles(jwt_payload: Dict[str, Any]) -> List[str]:
     """
-    Extract roles from JWT based on the azp (authorized party) claim.
-    Falls back to realm roles if client-specific roles are not found.
-    
+    Extract roles from JWT based on the aud (audience) claim for OBO tokens,
+    falling back to azp (authorized party) for normal tokens, then realm roles.
+
     This allows the application to work with any Keycloak client (temporal, marketplace, etc.)
     without hardcoding the client name.
-    
+
     Args:
         jwt_payload: The decoded JWT payload
-        
+
     Returns:
         List of role strings
     """
-    # Try azp-based client roles first
-    if 'azp' in jwt_payload:
-        client_name = jwt_payload['azp']
-        client_roles = jwt_payload.get('resource_access', {}).get(client_name, {}).get('roles', [])
-        if client_roles:
-            logger.debug(f"Extracted {len(client_roles)} roles from client '{client_name}'")
-            return client_roles
-    
+    resource_access = jwt_payload.get('resource_access') or {}
+    if not isinstance(resource_access, dict):
+        resource_access = {}
+
+    # OBO detection: Keycloak sets aud as a single string (the requested audience)
+    # in token exchange flows. Normal tokens have aud as a list of service audiences
+    # whose resource_access roles are unrelated service-level permissions — we skip those.
+    aud_claim = jwt_payload.get('aud')
+    azp = jwt_payload.get('azp')
+
+    # Try aud-based roles first (OBO flow: aud is a single string and differs from azp)
+    if isinstance(aud_claim, str) and aud_claim != azp:
+        aud_roles = resource_access.get(aud_claim, {}).get('roles', [])
+        if aud_roles:
+            logger.debug(f"Extracted {len(aud_roles)} roles from audience client '{aud_claim}' (OBO flow)")
+            return aud_roles
+
+    # Try azp-based roles (normal flow)
+    if azp:
+        azp_roles = resource_access.get(azp, {}).get('roles', [])
+        if azp_roles:
+            logger.debug(f"Extracted {len(azp_roles)} roles from client '{azp}'")
+            return azp_roles
+
     # Fallback to realm roles
     realm_roles = jwt_payload.get('realm_access', {}).get('roles', [])
     if realm_roles:
         logger.debug(f"Extracted {len(realm_roles)} realm roles as fallback")
         return realm_roles
-    
+
     logger.warning("No roles found in JWT payload")
     return []
 
@@ -62,7 +78,8 @@ def extract_realm_from_issuer(issuer_url: str) -> str:
             return issuer_url.split('/realms/')[-1].strip('/')
         return "unknown"
     except Exception as e:
-        logger.warning(f"Failed to extract realm from issuer {issuer_url}: {str(e)}")
+        logger.debug("Failed to extract realm from issuer: %s", e)
+        logger.warning("Failed to extract realm from issuer.")
         return "unknown"
 
 
@@ -97,7 +114,8 @@ def load_jwt_mapper():
     try:
         return get_jwt_mapper()
     except Exception as e:
-        logger.error(f"Failed to load JWT mapper: {str(e)}")
+        logger.debug("Failed to load JWT mapper: %s", e)
+        logger.error("Failed to load JWT mapper.")
         return None
 
 def extract_claim_value(jwt_payload: Dict[str, Any], claim_path: str) -> Any:
@@ -214,6 +232,8 @@ def build_opa_input(mapped_claims: Dict[str, Any], request_data: Dict[str, Any],
                 "model_id": model_data.get("model_id"),
                 "usage_type": model_data.get("usage_type")
             }
+        if "metadata" in request_data.get("data", {}):
+            result.setdefault("jsonRequest", {})["data"] = request_data["data"]["metadata"]
         if "classification_context" in request_data.get("data", {}):
             result["classification_context"] = request_data["data"]["classification_context"]
         if "access_context" in request_data.get("data", {}):
@@ -418,7 +438,8 @@ def _set_audit_event(audit_sink: Any, audit_event: Dict[str, Any]) -> None:
         try:
             audit_sink.audit_event = audit_event
         except Exception as exc:
-            logger.warning("Failed to set audit event on sink: %s", exc)
+            logger.debug("Failed to set audit event on sink: %s", exc)
+            logger.warning("Failed to set audit event on sink.")
 
 
 def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Dict[str, Any], headers: Optional[Dict[str, Any]] = None, audit_sink: Any = None) -> Dict[str, Any]:
@@ -526,7 +547,8 @@ def evaluate_authorization_service(jwt_payload: Dict[str, Any], request_data: Di
         return response
         
     except Exception as e:
-        logger.error(f"Authorization evaluation failed: {str(e)}")
+        logger.debug("Authorization evaluation failed: %s", e)
+        logger.error("Authorization evaluation failed.")
         response = {
             "decision": "deny",
             "reasons": [{
@@ -562,7 +584,8 @@ def health_check_service() -> Dict[str, Any]:
             if response.status_code != 200:
                 opa_status = "down"
         except Exception as e:
-            logger.error(f"OPA health check failed: {str(e)}")
+            logger.debug("OPA health check failed: %s", e)
+            logger.error("OPA health check failed.")
             opa_status = "down"
         
         # Check JWT mapper
@@ -586,7 +609,8 @@ def health_check_service() -> Dict[str, Any]:
         }
         
     except Exception as e:
-        logger.error(f"Health check failed: {str(e)}")
+        logger.debug("Health check failed: %s", e)
+        logger.error("Health check failed.")
         return {
             "status": "unhealthy",
             "message": "Health check failed",
@@ -620,7 +644,8 @@ def _publish_audit_event(audit_event: Dict[str, Any]) -> None:
         else:
             asyncio.run(_async_publish(topic, audit_event))
     except Exception as exc:
-        logger.error("Failed to publish audit event: %s", exc)
+        logger.debug("Failed to publish audit event: %s", exc)
+        logger.error("Failed to publish audit event.")
 
 
 async def _async_publish(topic: str, audit_event: Dict[str, Any]) -> None:
@@ -635,6 +660,8 @@ async def _async_publish(topic: str, audit_event: Dict[str, Any]) -> None:
         )
         logger.info("Audit event published: event_id=%s", audit_event.get("event_id"))
     except KafkaProducerError as exc:
-        logger.error("Kafka delivery failed for audit event: %s", exc)
+        logger.debug("Kafka delivery failed for audit event: %s", exc)
+        logger.error("Kafka delivery failed for audit event.")
     except Exception as exc:
-        logger.error("Unexpected error publishing audit event: %s", exc)
+        logger.debug("Unexpected error publishing audit event: %s", exc)
+        logger.error("Unexpected error publishing audit event.")

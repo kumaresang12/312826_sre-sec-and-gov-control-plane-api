@@ -393,7 +393,7 @@ class TestDatabaseServiceCount:
         mock_adapter.count.side_effect = ValueError("bad filter")
 
         # Act / Assert
-        with pytest.raises(DatabaseServiceError, match="bad filter"):
+        with pytest.raises(DatabaseServiceError, match="Database count operation failed"):
             await svc.count("events")
 
 
@@ -457,7 +457,7 @@ class TestDatabaseServiceUpdate:
         mock_adapter.update.side_effect = ValueError("updates must not be empty")
 
         # Act / Assert
-        with pytest.raises(DatabaseServiceError, match="updates must not be empty"):
+        with pytest.raises(DatabaseServiceError, match="Database update operation failed"):
             await svc.update("events", {"id": "1"}, {})
 
 
@@ -479,7 +479,7 @@ class TestDatabaseServiceAdapterErrors:
         adapter = MagicMock()
         adapter.find = AsyncMock(side_effect=AdapterError("pool down"))
         svc = self._make_svc(adapter)
-        with pytest.raises(DatabaseServiceError, match="pool down"):
+        with pytest.raises(DatabaseServiceError, match="Database query failed"):
             await svc.find(table="audit_events")
 
     @pytest.mark.asyncio
@@ -489,7 +489,7 @@ class TestDatabaseServiceAdapterErrors:
         adapter = MagicMock()
         adapter.delete = AsyncMock(side_effect=AdapterError("pool down"))
         svc = self._make_svc(adapter)
-        with pytest.raises(DatabaseServiceError, match="pool down"):
+        with pytest.raises(DatabaseServiceError, match="Database delete operation failed"):
             await svc.delete(table="audit_events", primary_key={"id": "1"})
 
     @pytest.mark.asyncio
@@ -499,7 +499,7 @@ class TestDatabaseServiceAdapterErrors:
         adapter = MagicMock()
         adapter.update = AsyncMock(side_effect=AdapterError("pool down"))
         svc = self._make_svc(adapter)
-        with pytest.raises(DatabaseServiceError, match="pool down"):
+        with pytest.raises(DatabaseServiceError, match="Database update operation failed"):
             await svc.update(
                 table="audit_events",
                 primary_key={"id": "1"},
@@ -513,7 +513,7 @@ class TestDatabaseServiceAdapterErrors:
         adapter = MagicMock()
         adapter.count = AsyncMock(side_effect=AdapterError("pool down"))
         svc = self._make_svc(adapter)
-        with pytest.raises(DatabaseServiceError, match="pool down"):
+        with pytest.raises(DatabaseServiceError, match="Database count operation failed"):
             await svc.count(
                 table="audit_events",
                 filters=[{"field": "tenant_id", "value": "t-1"}],

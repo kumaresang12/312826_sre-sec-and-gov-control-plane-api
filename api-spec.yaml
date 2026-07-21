@@ -72,6 +72,11 @@ paths:
         - `400 Bad Request`: Invalid request format or missing required fields
         - `401 Unauthorized`: Missing or invalid JWT token
         - `500 Internal Server Error`: Server-side error during policy evaluation
+
+        Caller applications remain responsible for validating their own business request
+        payloads. When `data.metadata` is present, the Decision API validates only that
+        metadata block for structure and safety limits, then mirrors the validated
+        contents into OPA as `input.jsonRequest.data`.
       operationId: evaluateAuthorization
       security:
         - BearerAuth: []
@@ -227,6 +232,24 @@ paths:
                     classification_context:
                       data_class: "public"
 
+              apiWithMetadata:
+                summary: REST API request with optional metadata
+                value:
+                  data:
+                    api:
+                      uri: "/api/v1/marketplace/orders/create"
+                      verb: "POST"
+                    metadata:
+                      customer:
+                        firstName: "John"
+                        lastName: "Doe"
+                        userId: "user-789"
+                      tenantId: "tenant_a"
+                      amount: 99.99
+                      orderDate: "2025-03-15T00:00:00Z"
+                      items:
+                        - productId: "P001"
+                          qty: 1
               accessContextRequest:
                 summary: API request with application-level access context
                 value:
@@ -3022,11 +3045,45 @@ components:
                   type: string
                   description: Target region for data movement
                   example: "eu-west-1"
+
+            metadata:
+              type: object
+              description: |
+                Optional caller-provided authorization context. The Decision API validates
+                only the structure and safety limits of this block, then forwards its
+                validated contents to OPA as `input.jsonRequest.data`.
+
+                Validation rules:
+                - maximum attribute count defaults to 50 and includes nested object members outside arrays
+                - maximum attribute name length defaults to 32 characters
+                - maximum string value length defaults to 2048 characters
+                - supported value types are string, number, date string, object, and array
+                - **boolean and null values are not supported** — use the strings `"true"`/`"false"` for
+                  booleans, or integers `1`/`0`; omit null values entirely. Sending `true`, `false`, or
+                  `null` as a metadata value will result in a `400 Bad Request`.
+                - date-like fields must be ISO 8601 datetimes with timezone
+                - array members are recursively type-checked but do not contribute to the attribute count
+              additionalProperties: true
+              example:
+                customer:
+                  firstName: "John"
+                  lastName: "Doe"
+                  userId: "user-789"
+                tenantId: "tenant_a"
+                amount: 99.99
+                orderDate: "2025-03-15T00:00:00Z"
+                items:
+                  - productId: "P001"
+                    qty: 1
       example:
         data:
           api:
             uri: "/api/v1/users/12345"
             verb: "GET"
+          metadata:
+            customer:
+              userId: "user-789"
+            amount: 99.99
     
     AuthorizationResponse:
       type: object

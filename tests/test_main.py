@@ -2,14 +2,72 @@
 Tests for app.main module.
 """
 import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch, MagicMock, AsyncMock
 from fastapi.testclient import TestClient
 import jwt as pyjwt
 
 
 class TestMainModule:
     """Test suite for main module functions."""
-    
+
+    def test_validate_metadata_block_accepts_nested_metadata(self):
+        """Metadata validation should accept nested objects and mixed arrays."""
+        from app.main import validate_metadata_block
+
+        metadata = {
+            "customer": {
+                "firstName": "John",
+                "userId": "user-789"
+            },
+            "orderDate": "2025-03-15T00:00:00Z",
+            "approvedAt": "2025-03-15T08:00:00+08:00",
+            "amount": 99.99,
+            "items": [
+                {"productId": "P001", "qty": 1},
+                "note"
+            ]
+        }
+
+        result = validate_metadata_block(metadata)
+
+        assert result == metadata
+
+    def test_validate_metadata_block_rejects_attribute_count_overflow(self):
+        """Nested object members outside arrays should count toward the metadata attribute limit."""
+        from app.main import validate_metadata_block
+
+        metadata = {
+            "parent": {
+                "a": 1,
+                "b": 2,
+            }
+        }
+
+        from fastapi import HTTPException
+        with patch("app.main.get_config", return_value={"metadataValidation": {"maxAttributes": 2}}):
+            with pytest.raises(HTTPException) as exc_info:
+                validate_metadata_block(metadata)
+
+        assert exc_info.value.status_code == 400
+        assert "attribute count" in exc_info.value.detail.lower()
+        assert "2" in exc_info.value.detail
+
+    def test_validate_metadata_block_does_not_count_array_members_toward_attribute_limit(self):
+        """Objects nested inside arrays should still validate but should not increase attribute count."""
+        from app.main import validate_metadata_block
+
+        metadata = {
+            "items": [
+                {"productId": "P001", "qty": 1},
+                {"productId": "P002", "qty": 2},
+            ]
+        }
+
+        with patch("app.main.get_config", return_value={"metadataValidation": {"maxAttributes": 1}}):
+            result = validate_metadata_block(metadata)
+
+        assert result == metadata
+
     def test_get_public_key_for_realm(self):
         """Test getting Keycloak public key for a specific realm."""
         with patch('requests.get') as mock_get:
@@ -720,10 +778,12 @@ class TestInputValidation:
         with patch('jwt.decode') as mock_decode, \
              patch('jwt.get_unverified_header') as mock_header, \
              patch('app.main.validate_issuer') as mock_validate, \
+             patch('app.main.authorize_request', new_callable=AsyncMock) as mock_authorize, \
              patch('service.activeWaiversService.get_active_waivers') as mock_service:
             mock_validate.return_value = True
             mock_header.return_value = {"alg": "RS256"}
             mock_decode.return_value = authed_decode
+            mock_authorize.return_value = None
             mock_service.return_value = ActiveWaiversResponse(
                 waivers=[
                     ActiveWaiverItem(
@@ -1071,8 +1131,12 @@ class TestDocsEndpoints:
     """Test suite for /docs and /openapi.yaml endpoints."""
 
     @pytest.fixture
-    def client(self):
-        """Create test client."""
+    def client(self, mock_external_dependencies):
+        """Create test client.
+        
+        Uses mock_external_dependencies fixture to ensure config is mocked before
+        importing app.main (which triggers module-level config reads).
+        """
         from app.main import app
         return TestClient(app)
 
@@ -1089,13 +1153,26 @@ class TestDocsEndpoints:
         assert response.status_code == 200
         assert "text/html" in response.headers["content-type"]
         assert "swagger-ui" in response.text.lower()
-        assert "openapi.yaml" in response.text
+        # External init script is referenced (CSP compliance - no inline JS)
+        assert "static/swagger-init.js" in response.text
         assert "swagger-static/swagger-ui.css" in response.text
 
+    def test_swagger_init_js_is_served(self, client):
+        """GET /static/swagger-init.js returns 200 with JavaScript content.
+        
+        Ensures the external init script referenced by /docs is actually served,
+        preventing regressions where the HTML references a missing asset.
+        """
+        response = client.get("/static/swagger-init.js")
+
+        assert response.status_code == 200
+        assert "javascript" in response.headers["content-type"]
+        assert "SwaggerUIBundle" in response.text
+
     def test_docs_contains_swagger_ui_bundle(self, client, tmp_path, monkeypatch):
-        """GET /docs response includes the Swagger UI bundle script tag and does
-        not reference the standalone preset (which requires a separate script that
-        is not loaded and would cause a runtime error in the browser)."""
+        """GET /docs response includes the Swagger UI bundle script tag, external
+        init script (for CSP compliance), and does not reference the standalone 
+        preset or contain inline JavaScript."""
         spec_file = tmp_path / "api-spec.yaml"
         spec_file.write_text("openapi: 3.0.3\ninfo:\n  title: Test\n  version: 1.0.0\npaths: {}\n")
 
@@ -1105,11 +1182,15 @@ class TestDocsEndpoints:
         response = client.get("/docs")
 
         assert "swagger-static/swagger-ui-bundle.js" in response.text
+        # External init script for CSP compliance (no inline scripts)
+        assert "static/swagger-init.js" in response.text
         # The standalone preset script is not loaded, so it must not be referenced
         # in the JS config either — referencing it without the script causes a
         # runtime ReferenceError and breaks /docs in the browser.
         assert "swagger-ui-standalone-preset.js" not in response.text
         assert "SwaggerUIStandalonePreset" not in response.text
+        # Ensure no inline script (CSP compliance) - should use external file
+        assert "const ui = SwaggerUIBundle" not in response.text
 
     def test_openapi_yaml_returns_spec(self, client, tmp_path, monkeypatch):
         """GET /openapi.yaml returns 200 with the spec file contents."""

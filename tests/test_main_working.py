@@ -212,3 +212,77 @@ class TestMainAPIWorking:
             )
             
             assert response.status_code == 403
+
+    def test_decide_with_metadata_forwards_validated_payload(self, client, trace_headers):
+        """Validated metadata should be passed into the authorization service request."""
+        with patch('jwt.decode') as mock_decode, \
+             patch('app.main.validate_issuer') as mock_validate, \
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('service.authorizationService.evaluate_authorization_service') as mock_eval:
+
+            mock_validate.return_value = True
+            mock_header.return_value = {"alg": "RS256"}
+            mock_decode.return_value = {
+                "iss": "https://test.com/realms/tenant_a",
+                "sub": "user123",
+                "preferred_username": "user"
+            }
+
+            mock_eval.return_value = {
+                "decision": "allow",
+                "reasons": [],
+                "tenant_id": "test",
+                "policy_version": "v1.0.0",
+                "timestamp": int(time.time_ns())
+            }
+
+            payload = {
+                "data": {
+                    "api": {"uri": "/api/test", "verb": "POST"},
+                    "metadata": {
+                        "customer": {"userId": "user-789"},
+                        "orderDate": "2025-03-15T00:00:00Z",
+                        "amount": 99.99
+                    }
+                }
+            }
+
+            response = client.post(
+                "/v1/policies/decide",
+                json=payload,
+                headers={**trace_headers, "Authorization": "Bearer test.token"}
+            )
+
+            assert response.status_code == 200
+            forwarded_request = mock_eval.call_args.args[1]
+            assert forwarded_request["data"]["metadata"] == payload["data"]["metadata"]
+
+    def test_decide_rejects_invalid_metadata(self, client, trace_headers):
+        """Malformed metadata should be rejected before service evaluation."""
+        with patch('jwt.decode') as mock_decode, \
+             patch('app.main.validate_issuer') as mock_validate, \
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('service.authorizationService.evaluate_authorization_service') as mock_eval:
+
+            mock_validate.return_value = True
+            mock_header.return_value = {"alg": "RS256"}
+            mock_decode.return_value = {
+                "iss": "https://test.com/realms/tenant_a",
+                "sub": "user123",
+                "preferred_username": "user"
+            }
+
+            response = client.post(
+                "/v1/policies/decide",
+                json={
+                    "data": {
+                        "api": {"uri": "/api/test", "verb": "POST"},
+                        "metadata": {"flag": True}
+                    }
+                },
+                headers={**trace_headers, "Authorization": "Bearer test.token"}
+            )
+
+            assert response.status_code == 400
+            assert "Metadata validation failed" in response.json()["message"]
+            mock_eval.assert_not_called()

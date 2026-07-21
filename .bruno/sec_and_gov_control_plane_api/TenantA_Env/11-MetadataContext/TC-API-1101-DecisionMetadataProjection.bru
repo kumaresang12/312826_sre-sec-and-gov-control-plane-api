@@ -1,0 +1,73 @@
+meta {
+  name: TC-API-1101-DecisionMetadataProjection
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{security_governance_api_url}}
+  body: json
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+body:json {
+  {
+    "data": {
+      "api": {
+        "uri": "/api/v1/marketplace/orders/create",
+        "verb": "POST"
+      },
+      "metadata": {
+        "customer": {
+          "firstName": "John",
+          "lastName": "Doe",
+          "userId": "user-789"
+        },
+        "tenantId": "tenant_a",
+        "amount": 99.99,
+        "orderDate": "2025-03-15T00:00:00Z",
+        "items": [
+          {
+            "productId": "P001",
+            "qty": 1
+          }
+        ]
+      }
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  test("should return an authorization response", function() {
+    expect([200, 403]).to.include(res.getStatus());
+    const result = res.getBody().result;
+    expect(result).to.not.equal(undefined);
+    expect(["allow", "deny"]).to.include(result.decision);
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
