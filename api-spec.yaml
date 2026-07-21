@@ -261,6 +261,18 @@ paths:
                       category: "project"
                       action: "project.metadata.view"
                       role: "owner"
+              accessContextWorkspaceRequest:
+                summary: API request with workspace-scoped access context (workspace_id required)
+                value:
+                  data:
+                    api:
+                      uri: "/api/v1/canvas/projects/prj-1234"
+                      verb: "DELETE"
+                    access_context:
+                      category: "workspace"
+                      workspace_id: "workspace_finance"
+                      action: "workspace.projects.delete"
+                      role: "admin"
       
       responses:
         '200':
@@ -3013,6 +3025,13 @@ components:
                 Optional application-level access context. If provided, all three
                 sub-fields (category, action, role) are required. Passed through
                 to OPA for additional policy processing.
+
+                The reserved category value `workspace` triggers workspace-scoped
+                RBAC (`workspace_access_context` policy). When `category` is
+                `workspace`, `workspace_id` becomes **required** — requests
+                missing it are rejected with `400 Bad Request`. For all other
+                categories `workspace_id` is ignored and is stripped from the
+                payload forwarded to OPA.
               required:
                 - category
                 - action
@@ -3020,7 +3039,9 @@ components:
               properties:
                 category:
                   type: string
-                  description: The category of resource being accessed (e.g. project, document)
+                  description: |
+                    The category of resource being accessed (e.g. `project`,
+                    `document`, or the reserved value `workspace`).
                   minLength: 1
                   maxLength: 100
                   example: "project"
@@ -3036,6 +3057,15 @@ components:
                   minLength: 1
                   maxLength: 100
                   example: "owner"
+                workspace_id:
+                  type: string
+                  description: |
+                    Workspace instance identifier. **Required** when
+                    `category` is `workspace`. Ignored (and stripped from the
+                    OPA payload) for any other category.
+                  minLength: 1
+                  maxLength: 100
+                  example: "workspace_finance"
 
             resource:
               type: object

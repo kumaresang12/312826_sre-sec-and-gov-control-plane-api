@@ -832,6 +832,28 @@ def evaluate_authorization(
                     detail=f"Invalid value: data.access_context.{_ac_field} must not exceed 100 characters"
                 )
 
+        # workspace_id handling — required when category == "workspace";
+        # stripped from the OPA payload otherwise so it isn't forwarded needlessly.
+        if ac.get("category") == "workspace":
+            _wid = ac.get("workspace_id")
+            if not _wid or not isinstance(_wid, str) or not _wid.strip():
+                raise HTTPException(
+                    status_code=400,
+                    detail="Missing required field: data.access_context.workspace_id is required when data.access_context.category is 'workspace'"
+                )
+            if len(_wid) > 100:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Invalid value: data.access_context.workspace_id must not exceed 100 characters"
+                )
+        elif "workspace_id" in request_payload["data"].get("access_context", {}):
+            # Non-workspace category — drop workspace_id from the payload forwarded to OPA
+            request_payload["data"]["access_context"] = {
+                k: v
+                for k, v in request_payload["data"]["access_context"].items()
+                if k != "workspace_id"
+            }
+
     # Build headers dict for trace context
     headers = {
         "x-trace-id": x_trace_id,

@@ -1,7 +1,7 @@
 meta {
-  name: TC-API-205-ViewerListCanvasDesign
+  name: TC-API-204-ViewerUserCreatesCanvasDesignDenied
   type: http
-  seq: 5
+  seq: 4
 }
 
 post {
@@ -23,11 +23,15 @@ body:json {
   {
     "data": {
       "api": {
-        "uri": "/api/v1/canvas/designs/list",
-        "verb": "GET"
+        "uri": "/api/v1/canvas/designs/create",
+        "verb": "POST"
       }
     }
   }
+}
+
+vars:pre-request {
+  security_governance_api_url: http://localhost:8003/v1/policies/decide
 }
 
 script:pre-request {
@@ -43,11 +47,11 @@ script:pre-request {
 }
 
 tests {
-  test("should return HTTP 200 allow viewer can list", function() {
-    expect(res.getStatus()).to.equal(200);
+  test("should return HTTP 403 deny viewer cannot create", function() {
+    expect(res.getStatus()).to.equal(403);
     const result = res.getBody().result;
-    expect(result.decision).to.equal("allow");
-    expect(result.reasons).to.deep.equal([]);
+    expect(result.decision).to.equal("deny");
+    expect(result.reasons).to.be.an("array").that.is.not.empty;
   });
 }
 
