@@ -54,7 +54,7 @@ tests {
     const result = res.getBody().result;
     expect(result.decision).to.equal("deny");
     expect(result.reasons).to.be.an("array").that.is.not.empty;
-    expect(JSON.stringify(result.reasons)).to.include("ACCESS_CONTEXT_ACTION_DENIED");
+    expect(JSON.stringify(result.reasons)).to.include("WORKSPACE_ACTION_DENIED");
   });
 }
 
