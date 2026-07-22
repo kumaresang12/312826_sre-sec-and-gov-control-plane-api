@@ -75,7 +75,7 @@ curl -X POST "http://localhost:8003/v1/policies/decide" \
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `category` | string (max 100) | Yes (when `access_context` present) | Resource category (e.g. `project`, `workspace`) |
+| `category` | string (max 100) | Yes (when `access_context` present) | Resource category (e.g. `project`, `workspaces`) |
 | `action` | string (max 100) | Yes (when `access_context` present) | Action being performed (e.g. `project.metadata.view`) |
 | `role` | string (max 100) | Yes (when `access_context` present) | Role the caller holds in relation to the resource (e.g. `owner`, `viewer`) |
 

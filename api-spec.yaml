@@ -269,7 +269,7 @@ paths:
                       uri: "/api/v1/canvas/projects/prj-1234"
                       verb: "DELETE"
                     access_context:
-                      category: "workspace"
+                      category: "workspaces"
                       workspace_id: "workspace_finance"
                       action: "workspace.projects.delete"
                       role: "admin"
@@ -3026,9 +3026,9 @@ components:
                 sub-fields (category, action, role) are required. Passed through
                 to OPA for additional policy processing.
 
-                The reserved category value `workspace` triggers workspace-scoped
+                The reserved category value `workspaces` triggers workspace-scoped
                 RBAC (`workspace_access_context` policy). When `category` is
-                `workspace`, `workspace_id` becomes **required** — requests
+                `workspaces`, `workspace_id` becomes **required** — requests
                 missing it are rejected with `400 Bad Request`. For all other
                 categories `workspace_id` is ignored and is stripped from the
                 payload forwarded to OPA.
@@ -3041,7 +3041,7 @@ components:
                   type: string
                   description: |
                     The category of resource being accessed (e.g. `project`,
-                    `document`, or the reserved value `workspace`).
+                    `document`, or the reserved value `workspaces`).
                   minLength: 1
                   maxLength: 100
                   example: "project"
@@ -3061,7 +3061,7 @@ components:
                   type: string
                   description: |
                     Workspace instance identifier. **Required** when
-                    `category` is `workspace`. Ignored (and stripped from the
+                    `category` is `workspaces`. Ignored (and stripped from the
                     OPA payload) for any other category.
                   minLength: 1
                   maxLength: 100
