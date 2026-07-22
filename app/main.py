@@ -832,9 +832,11 @@ def evaluate_authorization(
                     detail=f"Invalid value: data.access_context.{_ac_field} must not exceed 100 characters"
                 )
 
+        # Normalize category once so whitespace variants (e.g. "workspaces ") can't bypass the reserved-category check
+        _category_normalized = ac.get("category", "").strip()
         # workspace_id handling — required when category == "workspaces";
         # stripped from the OPA payload otherwise so it isn't forwarded needlessly.
-        if ac.get("category") == "workspaces":
+        if _category_normalized == "workspaces":
             _wid = ac.get("workspace_id")
             if not _wid or not isinstance(_wid, str) or not _wid.strip():
                 raise HTTPException(

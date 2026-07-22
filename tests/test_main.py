@@ -1197,7 +1197,7 @@ class TestInputValidation:
         assert forwarded_ac["workspace_id"] == "workspace_finance"
         assert forwarded_ac["category"] == "workspaces"
 
-    def test_access_context_non_workspace_strips_workspace_id_from_payload(self, client, valid_token, trace_headers, authed_decode):
+    def test_access_context_non_workspaces_strips_workspace_id_from_payload(self, client, valid_token, trace_headers, authed_decode):
         """category != 'workspaces' with workspace_id present → 200 and workspace_id is stripped before forwarding."""
         captured = {}
         with patch('jwt.decode') as mock_decode, \
