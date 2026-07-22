@@ -28,7 +28,7 @@ body:json {
       },
       "access_context": {
         "category": "workspaces",
-        "workspace_id": "workspace_unknown",
+        "id": "workspace_unknown",
         "action": "workspace.settings.view",
         "role": "admin"
       }
@@ -49,13 +49,13 @@ script:pre-request {
 }
 
 tests {
-  test("should return HTTP 403 deny with WORKSPACE_NOT_FOUND when workspace_id is not configured", function() {
+  test("should return HTTP 403 deny with WORKSPACE_NOT_FOUND when id is not configured", function() {
     expect(res.getStatus()).to.equal(403);
     const result = res.getBody().result;
     expect(result.decision).to.equal("deny");
     const notFound = result.reasons.find(r => r.code === "WORKSPACE_NOT_FOUND");
     expect(notFound).to.not.be.undefined;
-    expect(notFound.workspace_id).to.equal("workspace_unknown");
+    expect(notFound.id).to.equal("workspace_unknown");
   });
 }
 

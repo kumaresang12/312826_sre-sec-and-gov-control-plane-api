@@ -834,26 +834,26 @@ def evaluate_authorization(
 
         # Normalize category once so whitespace variants (e.g. "workspaces ") can't bypass the reserved-category check
         _category_normalized = ac.get("category", "").strip()
-        # workspace_id handling — required when category == "workspaces";
+        # id handling — required when category == "workspaces";
         # stripped from the OPA payload otherwise so it isn't forwarded needlessly.
         if _category_normalized == "workspaces":
-            _wid = ac.get("workspace_id")
+            _wid = ac.get("id")
             if not _wid or not isinstance(_wid, str) or not _wid.strip():
                 raise HTTPException(
                     status_code=400,
-                    detail="Missing required field: data.access_context.workspace_id is required when data.access_context.category is 'workspaces'"
+                    detail="Missing required field: data.access_context.id is required when data.access_context.category is 'workspaces'"
                 )
             if len(_wid) > 100:
                 raise HTTPException(
                     status_code=400,
-                    detail="Invalid value: data.access_context.workspace_id must not exceed 100 characters"
+                    detail="Invalid value: data.access_context.id must not exceed 100 characters"
                 )
-        elif "workspace_id" in request_payload["data"].get("access_context", {}):
-            # Non-"workspaces" category — drop workspace_id from the payload forwarded to OPA
+        elif "id" in request_payload["data"].get("access_context", {}):
+            # Non-"workspaces" category — drop id from the payload forwarded to OPA
             request_payload["data"]["access_context"] = {
                 k: v
                 for k, v in request_payload["data"]["access_context"].items()
-                if k != "workspace_id"
+                if k != "id"
             }
 
     # Build headers dict for trace context
