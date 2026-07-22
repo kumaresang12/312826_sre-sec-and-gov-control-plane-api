@@ -1127,43 +1127,43 @@ class TestInputValidation:
             )
         assert resp.status_code == 200
 
-    # ── access_context.workspace_id (category == "workspaces") ───────────
+    # ── access_context.id (category == "workspaces") ───────────────────────
 
     def test_access_context_workspace_missing_workspace_id_returns_400(self, client, valid_token, trace_headers, authed_decode):
-        """category=='workspaces' without workspace_id → 400."""
+        """category=='workspaces' without id → 400."""
         body = {"data": {"api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
                          "access_context": {"category": "workspaces",
                                             "action": "workspace.settings.view",
                                             "role": "admin"}}}
         resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
         assert resp.status_code == 400
-        assert "workspace_id" in resp.json()["message"]
+        assert "data.access_context.id" in resp.json()["message"]
 
     def test_access_context_workspace_empty_workspace_id_returns_400(self, client, valid_token, trace_headers, authed_decode):
-        """category=='workspaces' with empty workspace_id → 400."""
+        """category=='workspaces' with empty id → 400."""
         body = {"data": {"api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
                          "access_context": {"category": "workspaces",
-                                            "workspace_id": "",
+                                            "id": "",
                                             "action": "workspace.settings.view",
                                             "role": "admin"}}}
         resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
         assert resp.status_code == 400
-        assert "workspace_id" in resp.json()["message"]
+        assert "data.access_context.id" in resp.json()["message"]
 
     def test_access_context_workspace_id_too_long_returns_400(self, client, valid_token, trace_headers, authed_decode):
-        """category=='workspaces' with workspace_id > 100 chars → 400."""
+        """category=='workspaces' with id > 100 chars → 400."""
         body = {"data": {"api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
                          "access_context": {"category": "workspaces",
-                                            "workspace_id": "w" * 101,
+                                            "id": "w" * 101,
                                             "action": "workspace.settings.view",
                                             "role": "admin"}}}
         resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
         assert resp.status_code == 400
-        assert "workspace_id" in resp.json()["message"]
+        assert "data.access_context.id" in resp.json()["message"]
         assert "100" in resp.json()["message"]
 
     def test_access_context_workspace_with_workspace_id_passes(self, client, valid_token, trace_headers, authed_decode):
-        """category=='workspaces' with valid workspace_id → 200 and workspace_id is forwarded to OPA."""
+        """category=='workspaces' with valid id → 200 and re-mapped as workspace_id when forwarded to OPA."""
         captured = {}
         with patch('jwt.decode') as mock_decode, \
              patch('jwt.get_unverified_header') as mock_header, \
@@ -1185,7 +1185,7 @@ class TestInputValidation:
                     "api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "DELETE"},
                     "access_context": {
                         "category": "workspaces",
-                        "workspace_id": "workspace_finance",
+                        "id": "workspace_finance",
                         "action": "workspace.projects.delete",
                         "role": "admin"
                     }
@@ -1194,11 +1194,11 @@ class TestInputValidation:
             )
         assert resp.status_code == 200
         forwarded_ac = captured["request_data"]["data"]["access_context"]
-        assert forwarded_ac["workspace_id"] == "workspace_finance"
+        assert forwarded_ac["id"] == "workspace_finance"
         assert forwarded_ac["category"] == "workspaces"
 
     def test_access_context_non_workspaces_strips_workspace_id_from_payload(self, client, valid_token, trace_headers, authed_decode):
-        """category != 'workspaces' with workspace_id present → 200 and workspace_id is stripped before forwarding."""
+        """category != 'workspaces' with id present → 200 and id is stripped before forwarding."""
         captured = {}
         with patch('jwt.decode') as mock_decode, \
              patch('jwt.get_unverified_header') as mock_header, \
@@ -1220,7 +1220,7 @@ class TestInputValidation:
                     "api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
                     "access_context": {
                         "category": "project",
-                        "workspace_id": "workspace_finance",  # should be dropped
+                        "id": "workspace_finance",  # should be dropped
                         "action": "project.metadata.view",
                         "role": "owner"
                     }
@@ -1229,7 +1229,7 @@ class TestInputValidation:
             )
         assert resp.status_code == 200
         forwarded_ac = captured["request_data"]["data"]["access_context"]
-        assert "workspace_id" not in forwarded_ac
+        assert "id" not in forwarded_ac
         assert forwarded_ac["category"] == "project"
 
 class TestDocsEndpoints:

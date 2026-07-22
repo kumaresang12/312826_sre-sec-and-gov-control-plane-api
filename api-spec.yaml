@@ -262,7 +262,7 @@ paths:
                       action: "project.metadata.view"
                       role: "owner"
               accessContextWorkspaceRequest:
-                summary: API request with workspace-scoped access context (workspace_id required)
+                summary: API request with workspace-scoped access context (id required)
                 value:
                   data:
                     api:
@@ -270,7 +270,7 @@ paths:
                       verb: "DELETE"
                     access_context:
                       category: "workspaces"
-                      workspace_id: "workspace_finance"
+                      id: "workspace_finance"
                       action: "workspace.projects.delete"
                       role: "admin"
       
@@ -3028,9 +3028,9 @@ components:
 
                 The reserved category value `workspaces` triggers workspace-scoped
                 RBAC (`workspace_access_context` policy). When `category` is
-                `workspaces`, `workspace_id` becomes **required** — requests
+                `workspaces`, `id` becomes **required** — requests
                 missing it are rejected with `400 Bad Request`. For all other
-                categories `workspace_id` is ignored and is stripped from the
+                categories `id` is ignored and is stripped from the
                 payload forwarded to OPA.
               required:
                 - category
@@ -3057,7 +3057,7 @@ components:
                   minLength: 1
                   maxLength: 100
                   example: "owner"
-                workspace_id:
+                id:
                   type: string
                   description: |
                     Workspace instance identifier. **Required** when
