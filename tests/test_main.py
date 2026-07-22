@@ -1163,7 +1163,7 @@ class TestInputValidation:
         assert "100" in resp.json()["message"]
 
     def test_access_context_workspace_with_workspace_id_passes(self, client, valid_token, trace_headers, authed_decode):
-        """category=='workspaces' with valid id → 200 and re-mapped as workspace_id when forwarded to OPA."""
+        """category=='workspaces' with valid id → 200"""
         captured = {}
         with patch('jwt.decode') as mock_decode, \
              patch('jwt.get_unverified_header') as mock_header, \
