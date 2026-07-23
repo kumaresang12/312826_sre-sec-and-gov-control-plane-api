@@ -1,0 +1,49 @@
+meta {
+  name: HC-001-PoliciesHealth-Positive
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{hc_health_url}}
+  body: none
+  auth: none
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
+}
+
+script:pre-request {
+  // Derive the health URL from the existing security_governance_api_url env var:
+  // security_governance_api_url = .../v1/policies/decide  →  .../v1/policies/health
+  const decideUrl = bru.getEnvVar("security_governance_api_url") || "";
+  const healthUrl = decideUrl.replace(/\/decide$/, "/health");
+  bru.setVar("hc_health_url", healthUrl);
+
+  // Accept 200 (healthy) or 503 (degraded but alive) — both confirm the service is reachable
+  bru.setVar("acceptedResponseCodes", [200, 503]);
+  bru.setVar("responseSchema", null);
+  bru.setVar("responseContentType", "application/json");
+
+  function uuidv4() {
+    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === "x" ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  // [Health] Positive — /v1/policies/health must be reachable without credentials.
+  // 200 = healthy  |  503 = degraded but alive  →  both are valid health signals.
+  // The collection-level statusCode gate handles the acceptedResponseCodes assertion.
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

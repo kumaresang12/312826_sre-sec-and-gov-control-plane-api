@@ -19,7 +19,21 @@ auth:bearer {
   token: {{user_token}}
 }
 
+vars:pre-request {
+  pack_id_override: 
+}
+
 script:pre-request {
+  const idOverride = bru.getRequestVar("pack_id_override");
+  const effectivePackId = (idOverride && idOverride.trim())
+    ? idOverride.trim()
+    : bru.getEnvVar("pack_id");
+  if (!effectivePackId) {
+    throw new Error("Missing pack_id. Set pack_id_override in vars:pre-request or run GenerateEvidencePack before this test.");
+  }
+  bru.setEnvVar("pack_id", effectivePackId);
+  bru.setVar("pack_id", effectivePackId);
+
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;
@@ -30,7 +44,7 @@ script:pre-request {
 
   bru.setEnvVar("generated_uuid", uuidv4());
   bru.setVar("responseCode", 200);
-  bru.setVar("responseSchema", null);
+  bru.setVar("responseSchema", bru.getVar("EvidencePackResponseSchema"));
 }
 
 tests {

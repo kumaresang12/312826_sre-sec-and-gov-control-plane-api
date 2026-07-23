@@ -44,7 +44,7 @@ script:pre-request {
 
   bru.setEnvVar("generated_uuid", uuidv4());
   bru.setVar("responseCode", 202);
-  bru.setVar("responseSchema", null);
+  bru.setVar("responseSchema", bru.getVar("GenerateEvidencePackResponseSchema"));
 }
 
 tests {

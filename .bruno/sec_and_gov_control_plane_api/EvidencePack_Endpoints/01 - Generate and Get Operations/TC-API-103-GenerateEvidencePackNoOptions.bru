@@ -41,16 +41,18 @@ script:pre-request {
 
   bru.setEnvVar("generated_uuid", uuidv4());
   bru.setVar("responseCode", 202);
-  bru.setVar("responseSchema", null);
+  bru.setVar("responseSchema", bru.getVar("GenerateEvidencePackResponseSchema"));
 }
 
 tests {
-  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
+  if (res.getStatus() === 202 && body && body.pack_id) {
+    bru.setEnvVar("pack_id", body.pack_id);
+  }
 
+  if ((bru.getVar("features") || {}).regression === true) {
   expect(res.getStatus()).to.equal(202);
   expect(body).to.have.property("pack_id");
-  bru.setEnvVar("pack_id", body.pack_id);
   }
 }
 

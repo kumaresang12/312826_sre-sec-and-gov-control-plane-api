@@ -1,0 +1,42 @@
+meta {
+  name: HC-007-ActiveWaivers-Negative-NoToken
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{waiver_endpoint_url}}:active
+  body: none
+  auth: none
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
+}
+
+script:pre-request {
+  bru.setVar("responseCode", 401);
+  bru.setVar("responseSchema", null);
+  bru.setVar("responseContentType", "application/json");
+
+  function uuidv4() {
+    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === "x" ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  // [Health] Negative — Active waivers endpoint must reject unauthenticated requests with 401.
+  // Confirms auth enforcement is active on the waivers subsystem.
+  // The collection-level statusCode gate asserts HTTP 401.
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

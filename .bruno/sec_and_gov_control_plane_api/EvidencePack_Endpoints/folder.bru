@@ -6,3 +6,94 @@ meta {
 auth {
   mode: inherit
 }
+
+script:pre-request {
+  // ===================================
+  // EvidencePack Endpoints — Response Schemas
+  // ===================================
+
+  // POST /v1/evidence-packs:generate → 202 GenerateEvidencePackResponse
+  const GenerateEvidencePackResponseSchema = {
+    type: "object",
+    properties: {
+      pack_id: { type: "string" },
+      status: { type: "string" },
+      poll_url: { type: "string" },
+      tenant_id: { type: "string" },
+      estimated_completion_seconds: { type: "number" }
+    },
+    required: ["pack_id", "status", "poll_url", "tenant_id", "estimated_completion_seconds"]
+  }
+
+  bru.setVar("GenerateEvidencePackResponseSchema", GenerateEvidencePackResponseSchema)
+
+  // GET /v1/evidence-packs/{pack_id} → 200 EvidencePackResponse
+  const EvidencePackResponseSchema = {
+    type: "object",
+    properties: {
+      pack_id: { type: "string" },
+      tenant_id: { type: "string" },
+      control_set: { type: "string" },
+      status: {
+        type: "string",
+        enum: ["generating", "generated", "validating", "validated", "incomplete", "failed", "exported"]
+      },
+      requested_by: { type: "string" },
+      requested_at: { type: "string" },
+      time_window: { type: "object" }
+    },
+    required: ["pack_id", "tenant_id", "control_set", "status", "requested_by", "requested_at", "time_window"]
+  }
+
+  bru.setVar("EvidencePackResponseSchema", EvidencePackResponseSchema)
+
+  // POST /v1/evidence-packs/{pack_id}:validate → 200 EvidencePackValidationResponse
+  const EvidencePackValidationResponseSchema = {
+    type: "object",
+    properties: {
+      pack_id: { type: "string" },
+      previous_validation_status: { type: "string" },
+      new_validation_status: {
+        type: "string",
+        enum: ["complete", "complete_with_warnings", "incomplete", "failed"]
+      },
+      validated_at: { type: "string" },
+      validation_details: { type: "object" }
+    },
+    required: ["pack_id", "previous_validation_status", "new_validation_status", "validated_at", "validation_details"]
+  }
+
+  bru.setVar("EvidencePackValidationResponseSchema", EvidencePackValidationResponseSchema)
+
+  // POST /v1/evidence-packs:search → 200 SearchEvidencePacksResponse
+  const SearchEvidencePacksResponseSchema = {
+    type: "object",
+    properties: {
+      evidence_packs: { type: "array" },
+      pagination: {
+        type: "object",
+        properties: {
+          page: { type: "number" },
+          page_size: { type: "number" },
+          total_count: { type: "number" },
+          total_pages: { type: "number" }
+        },
+        required: ["page", "page_size", "total_count", "total_pages"]
+      }
+    },
+    required: ["evidence_packs", "pagination"]
+  }
+
+  bru.setVar("SearchEvidencePacksResponseSchema", SearchEvidencePacksResponseSchema)
+
+  // GET /v1/evidence-packs/{pack_id}:export → 200 EvidencePackExportResponse
+  const EvidencePackExportResponseSchema = {
+    type: "object",
+    properties: {
+      export_uri: { type: "string" }
+    },
+    required: ["export_uri"]
+  }
+
+  bru.setVar("EvidencePackExportResponseSchema", EvidencePackExportResponseSchema)
+}

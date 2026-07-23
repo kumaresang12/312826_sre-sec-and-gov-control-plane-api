@@ -65,9 +65,12 @@ script:pre-request {
 }
 
 tests {
-  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
+  if (res.getStatus() === 201 && body && body.waiver_id) {
+    bru.setEnvVar("waiver_id", body.waiver_id);
+  }
 
+  if ((bru.getVar("features") || {}).regression === true) {
   // Keep only scenario-specific assertions. Shared schema checks run at folder/collection level.
   expect(body.status).to.equal("requested");
   expect(body.scope.resource_type).to.equal("connector");
@@ -80,9 +83,6 @@ tests {
   expect(expiryDate.getTime()).to.be.greaterThan(Date.now());
   expect(body.renewal_count).to.equal(0);
   expect(body.approval_chain.length).to.equal(0);
-
-  // Store for downstream tests
-  bru.setEnvVar("waiver_id", body.waiver_id);
   }
 }
 

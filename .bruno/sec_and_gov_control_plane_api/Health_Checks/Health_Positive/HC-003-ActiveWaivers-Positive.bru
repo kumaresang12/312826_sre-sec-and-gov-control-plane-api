@@ -1,0 +1,71 @@
+meta {
+  name: HC-003-ActiveWaivers-Positive
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{waiver_endpoint_url}}:active
+  body: none
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{hc_token}}
+}
+
+script:pre-request {
+  // An empty waivers array [] is a perfectly valid 200 response — the service is alive.
+  bru.setVar("responseCode", 200);
+  bru.setVar("responseSchema", null);
+  bru.setVar("responseContentType", "application/json");
+
+  function uuidv4() {
+    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === "x" ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  bru.setEnvVar("generated_uuid", uuidv4());
+
+  // Fetch a fresh token inline — no dependency on prior requests in this run
+  const kc = bru.getEnvVar("keycloak_url");
+  const realm = bru.getEnvVar("tenant_realm_name");
+  const clientId = bru.getEnvVar("tenant_secgov_client_name");
+  const clientSecret = bru.getEnvVar("tenant_secgov_client_secret");
+  const username = bru.getEnvVar("tenant_username_admin");
+  const password = bru.getEnvVar("tenant_password_admin");
+
+  const formBody = [
+    "grant_type=password",
+    `client_id=${encodeURIComponent(clientId)}`,
+    `client_secret=${encodeURIComponent(clientSecret)}`,
+    `username=${encodeURIComponent(username)}`,
+    `password=${encodeURIComponent(password)}`
+  ].join("&");
+
+  const tokenRes = await axios.post(
+    `${kc}/realms/${realm}/protocol/openid-connect/token`,
+    formBody,
+    { headers: { "Content-Type": "application/x-www-form-urlencoded" } }
+  );
+
+  bru.setVar("hc_token", tokenRes.data.access_token);
+}
+
+tests {
+  // [Health] Positive — Active waivers endpoint must be reachable with a valid token.
+  // An empty waivers array is a valid response in environments with no active waivers.
+  // The collection-level statusCode gate asserts HTTP 200.
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

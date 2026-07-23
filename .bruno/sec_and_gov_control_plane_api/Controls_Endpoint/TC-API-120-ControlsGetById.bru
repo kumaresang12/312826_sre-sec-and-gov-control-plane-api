@@ -5,7 +5,7 @@ meta {
 }
 
 get {
-  url: {{control_endpoint_url}}/ISMS-AUTH-001
+  url: {{control_endpoint_url}}/{{control_id}}
   body: none
   auth: bearer
 }
@@ -19,7 +19,18 @@ auth:bearer {
   token: {{user_token}}
 }
 
+vars:pre-request {
+  control_id_override: 
+}
+
 script:pre-request {
+  const idOverride = bru.getRequestVar("control_id_override");
+  const effectiveControlId = (idOverride && idOverride.trim())
+    ? idOverride.trim()
+    : (bru.getEnvVar("control_id") || "ISMS-AUTH-001");
+  bru.setEnvVar("control_id", effectiveControlId);
+  bru.setVar("control_id", effectiveControlId);
+
   bru.setVar("responseCode", 200);
   bru.setVar("responseSchema", bru.getVar("ControlDefinitionSchema"));
   

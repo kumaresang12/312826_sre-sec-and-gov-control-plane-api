@@ -452,7 +452,15 @@ jobs:
           # Strip UTF-8 BOM from .bru files (Bruno CLI cannot parse BOM)
           find . -name '*.bru' -exec sed -i '1s/^\xEF\xBB\xBF//' {} +
 
-          bru run "${{ inputs.bruno_collection }}" \
+          # The health profile always runs the dedicated Health_Checks folder — read-only,
+          # self-contained requests only. The bruno_collection input is intentionally ignored
+          # for this profile to prevent any POST/DELETE/PATCH requests from executing.
+          COLLECTION_TARGET="${{ inputs.bruno_collection }}"
+          if [ "${{ inputs.testProfile }}" = "health" ]; then
+            COLLECTION_TARGET="Health_Checks"
+          fi
+
+          bru run "$COLLECTION_TARGET" \
             -r \
             --env "github_default" \
             --env-var "testProfile=${{ inputs.testProfile }}" \

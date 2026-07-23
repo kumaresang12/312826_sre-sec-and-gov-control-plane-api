@@ -5,7 +5,7 @@ meta {
 }
 
 get {
-  url: {{waiver_endpoint_url}}/{{waiver_id}}
+  url: {{waiver_endpoint_url}}/{{waiver_id_not_found}}
   body: none
   auth: bearer
 }
@@ -26,7 +26,9 @@ vars:pre-request {
 script:pre-request {
   bru.setVar("responseCode", 400);
   bru.setVar("responseSchema", bru.getVar("WaiverErrorResponseSchema"));
-  bru.setVar("waiver_id", bru.getVar("waiver_id_not_found"));
+  const notFoundId = bru.getRequestVar("waiver_id_not_found") || "00000000-0000-0000-0000-000000000000";
+  bru.setEnvVar("waiver_id_not_found", notFoundId);
+  bru.setVar("waiver_id_not_found", notFoundId);
   
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
