@@ -1,5 +1,5 @@
 name: API Bruno Tests Workflow
-run-name: "API Bruno Tests Workflow —> [${{ inputs.environment }}] — Profile: ${{ inputs.testProfile }} — Collection: ${{ inputs.bruno_collection }}"
+run-name: "API Bruno Tests Workflow —> [${{ inputs.environment }}] — Profile: ${{ inputs.testProfile }}${{ inputs.testProfile != 'health' && format(' — Collection: {0}', inputs.bruno_collection || '(all)') || '' }}"
 
 on:
   workflow_dispatch:
@@ -10,10 +10,10 @@ on:
         type: string
         default: 'devops19'
       bruno_collection:
-        description: 'Target Bruno collection folder to execute (use "." for all). Run workflow to see available options listed in the logs.'
-        required: true
+        description: 'Target Bruno collection folder to execute (use "." for all). Not required when testProfile is "health" — the Health_Checks folder is used automatically. Run workflow to see available options listed in the logs.'
+        required: false
         type: string
-        default: '.'
+        default: ''
       testProfile:
         description: 'Test profile — controls which assertion groups are executed (health < smoke < contract | security | regression < full).'
         required: true
@@ -83,6 +83,14 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+
+      - name: Validate inputs
+        shell: bash
+        run: |
+          if [ "${{ inputs.testProfile }}" != "health" ] && [ -z "${{ inputs.bruno_collection }}" ]; then
+            echo "::error::The 'bruno_collection' input is required when testProfile is not 'health'. Please specify a target collection folder (or '.' for all)."
+            exit 1
+          fi
 
       - name: Load tool versions
         id: tool-versions
@@ -403,6 +411,7 @@ jobs:
 
       - name: Discover and validate Bruno collection target
         id: discover-collections
+        if: inputs.testProfile != 'health'
         shell: bash
         run: |
           BRUNO_DIR=".bruno/sec_and_gov_control_plane_api"
