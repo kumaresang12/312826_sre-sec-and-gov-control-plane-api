@@ -55,7 +55,6 @@ tests {
   expect(body).to.have.property("pack_id");
   expect(body).to.have.property("status");
   expect(body.status).to.equal("in_progress");
-  bru.setEnvVar("pack_id", body.pack_id);
   }
 }
 

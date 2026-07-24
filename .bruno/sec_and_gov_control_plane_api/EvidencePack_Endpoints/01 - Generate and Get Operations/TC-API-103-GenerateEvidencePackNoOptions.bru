@@ -46,9 +46,6 @@ script:pre-request {
 
 tests {
   const body = res.getBody();
-  if (res.getStatus() === 202 && body && body.pack_id) {
-    bru.setEnvVar("pack_id", body.pack_id);
-  }
 
   if ((bru.getVar("features") || {}).regression === true) {
   expect(res.getStatus()).to.equal(202);

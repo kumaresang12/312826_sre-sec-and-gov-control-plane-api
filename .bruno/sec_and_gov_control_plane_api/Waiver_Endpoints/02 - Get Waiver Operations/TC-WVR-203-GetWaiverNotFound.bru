@@ -24,7 +24,7 @@ vars:pre-request {
 }
 
 script:pre-request {
-  bru.setVar("responseCode", 400);
+  bru.setVar("responseCode", 404);
   bru.setVar("responseSchema", bru.getVar("WaiverErrorResponseSchema"));
   const notFoundId = bru.getRequestVar("waiver_id_not_found") || "00000000-0000-0000-0000-000000000000";
   bru.setEnvVar("waiver_id_not_found", notFoundId);

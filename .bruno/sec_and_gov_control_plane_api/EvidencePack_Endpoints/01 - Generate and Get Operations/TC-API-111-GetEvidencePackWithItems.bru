@@ -37,7 +37,7 @@ script:pre-request {
   }
   bru.setEnvVar("pack_id", effectivePackId);
   bru.setVar("pack_id", effectivePackId);
-
+  
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;
@@ -45,7 +45,7 @@ script:pre-request {
       return v.toString(16);
     });
   }
-
+  
   bru.setEnvVar("generated_uuid", uuidv4());
   bru.setVar("responseCode", 200);
   bru.setVar("responseSchema", bru.getVar("EvidencePackResponseSchema"));
@@ -54,7 +54,7 @@ script:pre-request {
 tests {
   if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
-
+  
   expect(res.getStatus()).to.equal(200);
   expect(body).to.have.property("pack_id");
   expect(body).to.have.property("evidence_items");

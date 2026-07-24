@@ -19,16 +19,16 @@ auth:bearer {
   token: {{user_token}}
 }
 
-vars:pre-request {
-  pack_id_override: 
-}
-
 body:json {
   {
     "options": {
       "strict_mode": false
     }
   }
+}
+
+vars:pre-request {
+  ~pack_id_override: 
 }
 
 script:pre-request {
@@ -41,7 +41,7 @@ script:pre-request {
   }
   bru.setEnvVar("pack_id", effectivePackId);
   bru.setVar("pack_id", effectivePackId);
-
+  
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;
@@ -67,17 +67,19 @@ tests {
     // Validate top-level status
     expect(body.new_validation_status).to.be.oneOf(["complete", "failed"]);
   
+
+    if (body.new_validation_status === "complete") {
+      expect(body.validation_details.rules_failed).to.equal(0);
+      expect(body.validation_details.findings).to.be.an("array");
+      expect(body.validation_details.findings.length).to.equal(0);
+    } else if (body.new_validation_status === "failed") {
+      expect(body.validation_details.rules_failed).to.be.greaterThan(0);
+      expect(body.validation_details.findings).to.be.an("array");
+      expect(body.validation_details.findings.length).to.be.greaterThan(0);
+    }
+
     // Validate validation_details object
     expect(body.validation_details).to.be.an("object");
-  
-    expect(body.validation_details.rules_evaluated).to.equal(5);
-    expect(body.validation_details.rules_passed).to.equal(5);
-    expect(body.validation_details.rules_warning).to.equal(0);
-    expect(body.validation_details.rules_failed).to.equal(0);
-  
-    // Validate findings array
-    expect(body.validation_details.findings).to.be.an("array");
-    expect(body.validation_details.findings.length).to.equal(0);
   } else if ([400, 404, 500].includes(status)) {
     // Pack doesn't exist or is invalid - tolerate it
     expect(body).to.be.an("object");

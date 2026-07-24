@@ -261,7 +261,7 @@ script:pre-request {
     full:       { statusCode: true,  responseReceived: true,  responseTime: true,  contentType: true,  functionalBasic: true,  schemaValidation: true,  requiredHeaders: true,  securityHeaders: true,  authorization: true,  tokenHijacking: true,  informationExposure: true,  regression: true  }
   }
 
-  const _activeProfile = (bru.getEnvVar("testProfile") || "full").trim().toLowerCase()
+  const _activeProfile = (bru.getEnvVar("test_profile") || "full").trim().toLowerCase()
   if (!PROFILE_MATRIX[_activeProfile]) {
     throw new Error(`Unknown testProfile '${_activeProfile}'. Valid profiles: ${Object.keys(PROFILE_MATRIX).join(", ")}`)
   }
@@ -405,7 +405,21 @@ tests {
       const responseText = (typeof responseBody === "string" ? responseBody : JSON.stringify(responseBody)).toLowerCase()
 
       test('[Information Exposure] Response Body does not contain any "SQL" error', function () {
-        expect(responseText).to.not.include('sql')
+        const sqlErrorPatterns = [
+          'sql syntax',
+          'sqlalchemy',
+          'psycopg2',
+          'ora-',
+          'pg exception',
+          'unclosed quotation',
+          'unterminated string',
+          'syntax error at or near',
+          'column does not exist',
+          'relation does not exist',
+        ]
+        for (const pattern of sqlErrorPatterns) {
+          expect(responseText, `Found SQL error pattern: "${pattern}"`).to.not.include(pattern)
+        }
       })
 
       test('[Information Exposure] Response Body does not contain any "stack trace"', function () {

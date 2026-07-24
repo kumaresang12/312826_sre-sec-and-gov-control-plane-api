@@ -53,7 +53,6 @@ tests {
 
   expect(res.getStatus()).to.equal(202);
   expect(body).to.have.property("pack_id");
-  bru.setEnvVar("pack_id", body.pack_id);
   }
 }
 

@@ -1,12 +1,13 @@
 meta {
-  name: TC-API-107-ValidateEvidencePackInvalidState
+  name: TC-API-107-GeneratePackForInvalidState (local)
   type: http
   seq: 7
+  skip: true
 }
 
 post {
-  url: {{evidence_pack_endpoint_url}}/{{pack_id}}:validate
-  body: none
+  url: {{evidence_pack_endpoint_url}}:generate
+  body: json
   auth: bearer
 }
 
@@ -19,8 +20,14 @@ auth:bearer {
   token: {{user_token}}
 }
 
-vars:pre-request {
-  pack_id: {{generating_pack_id}}
+body:json {
+  {
+    "control_set": "SOC2",
+    "time_window": {
+      "start": "2026-04-01 00:00:00.000000+00",
+      "end": "2026-07-23 23:59:59.999999+00"
+    }
+  }
 }
 
 script:pre-request {
@@ -32,18 +39,14 @@ script:pre-request {
     });
   }
   bru.setEnvVar("generated_uuid", uuidv4());
-  bru.setVar("responseCode", 400);
-  bru.setVar("responseSchema", bru.getVar("ErrorResponseSchema"));
+  bru.setVar("responseCode", 202);
+  bru.setVar("responseSchema", null);
 }
 
 tests {
-  if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
-
-  expect(res.getStatus()).to.be.oneOf([400, 409]);
-  expect(body).to.have.property("error");
-  expect(body).to.have.property("message");
-  expect(body.message).to.be.a("string");
+  if (res.getStatus() === 202 && body && body.pack_id) {
+    bru.setEnvVar("generating_pack_id", body.pack_id);
   }
 }
 

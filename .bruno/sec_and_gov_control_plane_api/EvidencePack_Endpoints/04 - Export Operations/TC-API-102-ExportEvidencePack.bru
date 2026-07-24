@@ -20,7 +20,7 @@ auth:bearer {
 }
 
 vars:pre-request {
-  pack_id_override: 
+  ~pack_id_override: 
 }
 
 script:pre-request {
@@ -33,7 +33,7 @@ script:pre-request {
   }
   bru.setEnvVar("pack_id", effectivePackId);
   bru.setVar("pack_id", effectivePackId);
-
+  
   function uuidv4() {
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
       const r = Math.random() * 16 | 0;
@@ -50,7 +50,7 @@ tests {
   if ((bru.getVar("features") || {}).regression === true) {
   const body = res.getBody();
   const headers = res.getHeaders();
-
+  
   expect(res.getStatus()).to.be.oneOf([200, 400]);
   if (res.getStatus() === 200) {
     expect(body).to.have.property("export_uri");
