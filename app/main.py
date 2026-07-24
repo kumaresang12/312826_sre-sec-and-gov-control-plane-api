@@ -256,12 +256,34 @@ def setup_app():
     # multiple times in tests).  Starlette ≥0.28 raises RuntimeError if
     # middleware is added after the ASGI app has started.
     try:
+        cors_origins = config.get("cors", {}).get("origins")
+        if not isinstance(cors_origins, list) or not all(isinstance(o, str) and o.strip() for o in cors_origins):
+            raise ValueError(
+                "CORS_ORIGINS must be a JSON array of non-empty origin strings, e.g. "
+                '["https://your-app.example.com"]'
+            )
+        cors_origins = [o.strip() for o in cors_origins]
+        # Guard: wildcard origin allows any domain to read authorization decision
+        # responses (tenant data, policy versions, allow/deny outcomes).
+        # This API is an internal service — origins must always be explicit.
+        if "*" in cors_origins:
+            raise ValueError(
+                "CORS_ORIGINS must be an explicit list of trusted origins. "
+                "Wildcard '*' is not permitted for this internal authorization service. "
+                "Set CORS_ORIGINS to the known frontend origin(s), e.g. "
+                '["https://your-app.example.com"]'
+            )
         app.add_middleware(
             CORSMiddleware,
-            allow_origins=config['cors']['origins'],
-            allow_credentials=True,
-            allow_methods=["*"],
-            allow_headers=["*"],
+            allow_origins=cors_origins,
+            allow_credentials=False,
+            allow_methods=["GET", "POST", "DELETE"],
+            allow_headers=[
+                "Authorization",
+                "Content-Type",
+                "x-trace-id",
+                "x-request-id",
+            ],
         )
 
         app.add_middleware(RequestLoggingMiddleware)

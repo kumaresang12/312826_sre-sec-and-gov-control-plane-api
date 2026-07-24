@@ -44,7 +44,7 @@ def mock_external_dependencies():
                 },
             },
             'cors': {
-                'origins': ['*']
+                'origins': ['http://localhost:3000']
             },
             'logLevel': 'INFO',
             'apiFeatures': {

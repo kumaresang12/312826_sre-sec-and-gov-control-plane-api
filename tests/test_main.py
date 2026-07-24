@@ -106,7 +106,7 @@ class TestMainModule:
              patch('app.main.app.add_middleware'):
             mock_config.return_value = {
                 'logLevel': 'INFO',
-                'cors': {'origins': ['*']},
+                'cors': {'origins': ['http://localhost:3000']},
                 'apiFeatures': {
                     'enableSecurityHeaders': True,
                     'securityHeaders': {
@@ -121,6 +121,37 @@ class TestMainModule:
             config = setup_app()
             
             assert config['apiFeatures']['enableSecurityHeaders'] is True
+
+    def test_setup_app_rejects_wildcard_origins(self):
+        """setup_app() must raise ValueError when CORS_ORIGINS contains '*'."""
+        with patch('app.main.get_config') as mock_config, \
+             patch('app.main.app.add_middleware'):
+            mock_config.return_value = {
+                'logLevel': 'INFO',
+                'cors': {'origins': ['*']},
+                'apiFeatures': {'enableSecurityHeaders': False},
+            }
+            from app.main import setup_app
+            with pytest.raises(ValueError, match="Wildcard"):
+                setup_app()
+
+    def test_setup_app_rejects_non_list_origins(self):
+        """setup_app() must raise ValueError when CORS_ORIGINS is a bare string.
+
+        json.loads() on a malformed env var like CORS_ORIGINS='"https://x.com"'
+        produces a str rather than a list, which would silently bypass the
+        wildcard check and be iterated as characters by CORSMiddleware.
+        """
+        with patch('app.main.get_config') as mock_config, \
+             patch('app.main.app.add_middleware'):
+            mock_config.return_value = {
+                'logLevel': 'INFO',
+                'cors': {'origins': 'https://example.com'},
+                'apiFeatures': {'enableSecurityHeaders': False},
+            }
+            from app.main import setup_app
+            with pytest.raises(ValueError, match="JSON array"):
+                setup_app()
 
 
 class TestMainAPI:
@@ -141,7 +172,7 @@ class TestMainAPI:
             }
             mock_config.return_value = {
                 'logLevel': 'INFO',
-                'cors': {'origins': ['*']},
+                'cors': {'origins': ['http://localhost:3000']},
                 'apiFeatures': {'enableSecurityHeaders': False},
                 'keycloak': {
                     'url': 'https://test.com',
@@ -451,7 +482,7 @@ class TestInputValidation:
             }
             mock_config.return_value = {
                 'logLevel': 'INFO',
-                'cors': {'origins': ['*']},
+                'cors': {'origins': ['http://localhost:3000']},
                 'apiFeatures': {'enableSecurityHeaders': False},
                 'keycloak': {'url': 'https://test.com', 'realm': 'test-realm'},
                 'opa': {'url': 'http://opa:8181', 'authzPolicy': '/v1/data/authz/decision'}
