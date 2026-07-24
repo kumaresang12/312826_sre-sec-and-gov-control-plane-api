@@ -51,6 +51,7 @@ on:
           - dev01
           - demo01
           - demo02
+          - sbeng10
           - sbeng50
           - test01
           - uat01
