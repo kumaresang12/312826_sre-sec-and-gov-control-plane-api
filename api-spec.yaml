@@ -272,7 +272,8 @@ paths:
                       category: "workspaces"
                       id: "workspace_finance"
                       action: "workspace.projects.delete"
-                      role: "admin"
+                      roles:
+                        - "admin"
       
       responses:
         '200':
@@ -3022,20 +3023,22 @@ components:
             access_context:
               type: object
               description: |
-                Optional application-level access context. If provided, all three
-                sub-fields (category, action, role) are required. Passed through
-                to OPA for additional policy processing.
+                Optional application-level access context. When provided, `category`
+                and `action` are always required. Role handling depends on category:
+
+                - **Non-workspace categories**: `role` (string) is required.
+                - **`workspaces` category**: `roles` (non-empty array of strings) is
+                  required.
 
                 The reserved category value `workspaces` triggers workspace-scoped
                 RBAC (`workspace_access_context` policy). When `category` is
-                `workspaces`, `id` becomes **required** — requests
+                `workspaces`, `id` becomes **required** - requests
                 missing it are rejected with `400 Bad Request`. For all other
                 categories `id` is ignored and is stripped from the
                 payload forwarded to OPA.
               required:
                 - category
                 - action
-                - role
               properties:
                 category:
                   type: string
@@ -3053,10 +3056,25 @@ components:
                   example: "project.metadata.view"
                 role:
                   type: string
-                  description: The role the caller holds in relation to the resource
+                  description: |
+                    The role the caller holds. Required when `category` is **not** `workspaces`.
+                     If provided when `category` is `workspaces`, it is ignored (use `roles` instead).
                   minLength: 1
                   maxLength: 100
                   example: "owner"
+                roles:
+                  type: array
+                  description: |
+                    The roles the caller holds. **Required** when `category` is
+                    `workspaces`. Must not be provided alongside `role`. Each entry
+                    must be a non-empty string (max 100 characters).
+                  minItems: 1
+                  items:
+                    type: string
+                    minLength: 1
+                    maxLength: 100
+                  example:
+                    - "admin"
                 id:
                   type: string
                   description: |

@@ -51,7 +51,9 @@ curl -X POST "http://localhost:8003/v1/policies/decide" \
 
 **Evaluate Authorization Decision — with `access_context`**
 
-Optional fine-grained RBAC. When included, all three fields are required.
+Optional fine-grained RBAC. `category` and `action` are always required. Role handling depends on category: non-workspace requires `role` (string); `workspaces` category requires `roles` (array) and `id`.
+
+**Non-workspace category example:**
 ```bash
 curl -X POST "http://localhost:8003/v1/policies/decide" \
   -H "Authorization: Bearer <jwt_token>" \
@@ -73,11 +75,36 @@ curl -X POST "http://localhost:8003/v1/policies/decide" \
   }'
 ```
 
+**Workspace category example:**
+```bash
+curl -X POST "http://localhost:8003/v1/policies/decide" \
+  -H "Authorization: Bearer <jwt_token>" \
+  -H "Content-Type: application/json" \
+  -H "x-trace-id: 550e8400-e29b-41d4-a716-446655440000" \
+  -H "x-request-id: 7c9e6679-7425-40de-944b-e07fc1f90ae7" \
+  -d '{
+    "data": {
+      "api": {
+        "uri": "/api/v1/canvas/projects/prj-1234",
+        "verb": "DELETE"
+      },
+      "access_context": {
+        "category": "workspaces",
+        "id": "workspace_finance",
+        "action": "workspace.projects.delete",
+        "roles": ["admin"]
+      }
+    }
+  }'
+```
+
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `category` | string (max 100) | Yes (when `access_context` present) | Resource category (e.g. `project`, `workspaces`) |
 | `action` | string (max 100) | Yes (when `access_context` present) | Action being performed (e.g. `project.metadata.view`) |
-| `role` | string (max 100) | Yes (when `access_context` present) | Role the caller holds in relation to the resource (e.g. `owner`, `viewer`) |
+| `role` | string (max 100) | Non-workspace categories | Role the caller holds (e.g. `owner`, `viewer`). Not forwarded to OPA for `workspaces` category. |
+| `roles` | string[] (each max 100) | `workspaces` category | Roles the caller holds. Required when `category` is `workspaces`. |
+| `id` | string (max 100) | `workspaces` category | Workspace instance identifier. Required when `category` is `workspaces`. Not forwarded to OPA for other categories. |
 
 > `access_context` is **optional** — omitting it is fully backwards compatible. If provided, OPA evaluates it against `data.data.v1.tenants[tenant_id].product_rules[product].access_context[category]`.
 

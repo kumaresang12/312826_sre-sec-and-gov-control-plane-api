@@ -328,11 +328,11 @@ When the Decision API receives a request:
 
 ### 05 — Access Context
 
-The `access_context` field provides fine-grained RBAC at the application level. It is **optional** — requests without it pass through this policy unchanged (backwards compatible). When included, all three sub-fields (`category`, `action`, `role`) are required.
+The `access_context` field provides fine-grained RBAC at the application level. It is **optional** — requests without it pass through this policy unchanged (backwards compatible). When included, `category` and `action` are always required. Role handling depends on the category: non-workspace categories require `role` (string), while the reserved `workspaces` category requires `roles` (non-empty array) and `id`.
 
 **How it works:**
 1. The calling service passes `access_context` in the request body alongside `api` / `graphql` / etc.
-2. The Decision API forwards it to OPA in the input payload.
+2. The Decision API validates the fields, builds a clean OPA payload containing only the fields relevant to the category, and forwards it.
 3. OPA's `authz.v1.utility.access_context` policy looks up `data.data.v1.tenants[tenant_id].product_rules[product].access_context[category]` and checks whether `action` is in the role's `allowed_actions` list.
 4. If the check fails, the full decision becomes `deny` with reason code `ACCESS_CONTEXT_ACTION_DENIED`.
 
@@ -343,7 +343,7 @@ The `access_context` field provides fine-grained RBAC at the application level. 
 | TC-AC-003 | Viewer attempts to delete project content | `viewer_role_user` (canvas) | `category=project, action=project.content.delete, role=viewer` | `deny` (`ACCESS_CONTEXT_ACTION_DENIED`) |
 | TC-AC-004 | Request without `access_context` (pass-through) | Any | *(omitted)* | `allow` (this policy does not deny) |
 
-**Example request body for TC-AC-001:**
+**Example request body for TC-AC-001 (non-workspace category):**
 ```json
 {
   "data": {
@@ -360,10 +360,29 @@ The `access_context` field provides fine-grained RBAC at the application level. 
 }
 ```
 
+**Example request body (workspace category):**
+```json
+{
+  "data": {
+    "api": {
+      "uri": "/api/v1/canvas/projects/prj-1234",
+      "verb": "DELETE"
+    },
+    "access_context": {
+      "category": "workspace",
+      "workspace_id": "workspace_finance",
+      "action": "workspace.projects.delete",
+      "roles": ["admin"]
+    }
+  }
+}
+```
+
 **Validation rules (enforced at the API layer before OPA is called):**
 - `access_context` must be an object if present
-- All three fields (`category`, `action`, `role`) are required when `access_context` is present
-- Each field must be a non-empty string, max 100 characters
+- `category` and `action` are always required and must be non-empty strings (max 100 characters)
+- **Non-workspace categories**: `role` (string, max 100 characters) is required; any `workspace_id` present is silently dropped before the payload is forwarded to OPA
+- **`workspace` category**: `workspace_id` (string, max 100 characters) and `roles` (non-empty array of non-empty strings, each max 100 characters) are required; any `role` string present is silently dropped before the payload is forwarded to OPA
 - Missing or oversized fields return `400 BAD_REQUEST`
 
 **OPA data location for canvas product rules:**

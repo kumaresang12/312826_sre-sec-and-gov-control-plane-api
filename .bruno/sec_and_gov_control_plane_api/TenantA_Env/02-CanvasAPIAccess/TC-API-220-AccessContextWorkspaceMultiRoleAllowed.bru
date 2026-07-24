@@ -1,0 +1,63 @@
+meta {
+  name: TC-API-220-AccessContextWorkspaceMultiRoleAllowed
+  type: http
+  seq: 20
+}
+
+post {
+  url: {{security_governance_api_url}}
+  body: json
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+body:json {
+  {
+    "data": {
+      "api": {
+        "uri": "/api/v1/canvas/projects/prj-1234",
+        "verb": "POST"
+      },
+      "access_context": {
+        "category": "workspaces",
+        "id": "workspace_finance",
+        "action": "workspace.projects.create",
+        "roles": ["admin", "member"]
+      }
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  test("should allow multi-role workspace access when all roles permit the action", function() {
+    expect(res.getStatus()).to.equal(200);
+    const body = res.getBody();
+    expect(body.result.decision).to.equal("allow");
+    expect(body.result.reasons).to.deep.equal([]);
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
