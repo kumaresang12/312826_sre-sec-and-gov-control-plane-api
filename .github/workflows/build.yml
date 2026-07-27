@@ -43,7 +43,7 @@ jobs:
       # ════════════════════════════════════════════════════════════════════════
       # APPLICATION CONFIGURATION
       # ════════════════════════════════════════════════════════════════════════
-      app-name: sec-gov-control-plane-api
+      app-name: security-api
       ecr-repository: sre-devops/security-api
       
       # Working directory (repository root)

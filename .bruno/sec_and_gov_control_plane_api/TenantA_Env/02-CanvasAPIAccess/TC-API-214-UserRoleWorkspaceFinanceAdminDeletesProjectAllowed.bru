@@ -1,7 +1,7 @@
 meta {
-  name: TC-API-205-ViewerListCanvasDesign
+  name: TC-API-214-UserRoleWorkspaceFinanceAdminDeletesProjectAllowed
   type: http
-  seq: 5
+  seq: 14
 }
 
 post {
@@ -23,8 +23,14 @@ body:json {
   {
     "data": {
       "api": {
-        "uri": "/api/v1/canvas/designs/list",
-        "verb": "GET"
+        "uri": "/api/v1/canvas/projects/prj-1234",
+        "verb": "DELETE"
+      },
+      "access_context": {
+        "category": "workspaces",
+        "id": "workspace_finance",
+        "action": "workspace.projects.delete",
+        "roles": ["admin"]
       }
     }
   }
@@ -43,14 +49,12 @@ script:pre-request {
 }
 
 tests {
-  if ((bru.getVar("features") || {}).regression === true) {
-  test("should return HTTP 200 allow viewer can list", function() {
+  test("should return HTTP 200 allow: user-role caller deletes project as workspace_finance admin", function() {
     expect(res.getStatus()).to.equal(200);
     const result = res.getBody().result;
     expect(result.decision).to.equal("allow");
     expect(result.reasons).to.deep.equal([]);
   });
-  }
 }
 
 settings {

@@ -106,7 +106,7 @@ class TestMainModule:
              patch('app.main.app.add_middleware'):
             mock_config.return_value = {
                 'logLevel': 'INFO',
-                'cors': {'origins': ['*']},
+                'cors': {'origins': ['http://localhost:3000']},
                 'apiFeatures': {
                     'enableSecurityHeaders': True,
                     'securityHeaders': {
@@ -121,6 +121,37 @@ class TestMainModule:
             config = setup_app()
             
             assert config['apiFeatures']['enableSecurityHeaders'] is True
+
+    def test_setup_app_rejects_wildcard_origins(self):
+        """setup_app() must raise ValueError when CORS_ORIGINS contains '*'."""
+        with patch('app.main.get_config') as mock_config, \
+             patch('app.main.app.add_middleware'):
+            mock_config.return_value = {
+                'logLevel': 'INFO',
+                'cors': {'origins': ['*']},
+                'apiFeatures': {'enableSecurityHeaders': False},
+            }
+            from app.main import setup_app
+            with pytest.raises(ValueError, match="Wildcard"):
+                setup_app()
+
+    def test_setup_app_rejects_non_list_origins(self):
+        """setup_app() must raise ValueError when CORS_ORIGINS is a bare string.
+
+        json.loads() on a malformed env var like CORS_ORIGINS='"https://x.com"'
+        produces a str rather than a list, which would silently bypass the
+        wildcard check and be iterated as characters by CORSMiddleware.
+        """
+        with patch('app.main.get_config') as mock_config, \
+             patch('app.main.app.add_middleware'):
+            mock_config.return_value = {
+                'logLevel': 'INFO',
+                'cors': {'origins': 'https://example.com'},
+                'apiFeatures': {'enableSecurityHeaders': False},
+            }
+            from app.main import setup_app
+            with pytest.raises(ValueError, match="JSON array"):
+                setup_app()
 
 
 class TestMainAPI:
@@ -141,7 +172,7 @@ class TestMainAPI:
             }
             mock_config.return_value = {
                 'logLevel': 'INFO',
-                'cors': {'origins': ['*']},
+                'cors': {'origins': ['http://localhost:3000']},
                 'apiFeatures': {'enableSecurityHeaders': False},
                 'keycloak': {
                     'url': 'https://test.com',
@@ -451,7 +482,7 @@ class TestInputValidation:
             }
             mock_config.return_value = {
                 'logLevel': 'INFO',
-                'cors': {'origins': ['*']},
+                'cors': {'origins': ['http://localhost:3000']},
                 'apiFeatures': {'enableSecurityHeaders': False},
                 'keycloak': {'url': 'https://test.com', 'realm': 'test-realm'},
                 'opa': {'url': 'http://opa:8181', 'authzPolicy': '/v1/data/authz/decision'}
@@ -1126,6 +1157,194 @@ class TestInputValidation:
                 headers={**trace_headers, "Authorization": valid_token}
             )
         assert resp.status_code == 200
+
+    # ── access_context.id (category == "workspaces") ───────────────────────
+
+    def test_access_context_workspace_missing_workspace_id_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """category=='workspaces' without id → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                         "access_context": {"category": "workspaces",
+                                            "action": "workspace.settings.view",
+                                            "roles": ["admin"]}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "data.access_context.id" in resp.json()["message"]
+
+    def test_access_context_workspace_empty_workspace_id_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """category=='workspaces' with empty id → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                         "access_context": {"category": "workspaces",
+                                            "id": "",
+                                            "action": "workspace.settings.view",
+                                            "roles": ["admin"]}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "data.access_context.id" in resp.json()["message"]
+
+    def test_access_context_workspace_id_too_long_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """category=='workspaces' with id > 100 chars → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                         "access_context": {"category": "workspaces",
+                                            "id": "w" * 101,
+                                            "action": "workspace.settings.view",
+                                            "roles": ["admin"]}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "data.access_context.id" in resp.json()["message"]
+        assert "100" in resp.json()["message"]
+
+    def test_access_context_workspace_missing_roles_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """category=='workspaces' without roles → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                         "access_context": {"category": "workspaces",
+                                            "id": "workspace_finance",
+                                            "action": "workspace.settings.view"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "roles" in resp.json()["message"]
+
+    def test_access_context_workspace_empty_roles_list_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """category=='workspaces' with empty roles list → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                         "access_context": {"category": "workspaces",
+                                            "id": "workspace_finance",
+                                            "action": "workspace.settings.view",
+                                            "roles": []}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "roles" in resp.json()["message"]
+
+    def test_access_context_workspace_non_string_role_item_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """category=='workspaces' with non-string role item → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                         "access_context": {"category": "workspaces",
+                                            "id": "workspace_finance",
+                                            "action": "workspace.settings.view",
+                                            "roles": [123]}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "roles" in resp.json()["message"]
+
+    def test_access_context_workspace_empty_string_role_item_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """category=='workspaces' with empty string role item → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                         "access_context": {"category": "workspaces",
+                                            "id": "workspace_finance",
+                                            "action": "workspace.settings.view",
+                                            "roles": [""]}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "roles" in resp.json()["message"]
+
+    def test_access_context_workspace_role_too_long_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """category=='workspaces' with role exceeding 100 chars → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                         "access_context": {"category": "workspaces",
+                                            "id": "workspace_finance",
+                                            "action": "workspace.settings.view",
+                                            "roles": ["a" * 101]}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "roles" in resp.json()["message"]
+        assert "100" in resp.json()["message"]
+
+    def test_access_context_workspace_role_field_is_ignored(self, client, valid_token, trace_headers, authed_decode):
+        """category=='workspaces' with an extra role field still passes if required fields are present."""
+        with patch('jwt.decode') as mock_decode, \
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate, \
+             patch('service.authorizationService.evaluate_authorization_service') as mock_svc:
+            mock_validate.return_value = True
+            mock_header.return_value = {"alg": "RS256"}
+            mock_decode.return_value = authed_decode
+            mock_svc.return_value = {"decision": "allow", "reasons": [], "waivers_applied": [],
+                                     "tenant_id": "tenant_a", "policy_version": "v1.0.0", "timestamp": 1000000000}
+            resp = client.post(
+                "/v1/policies/decide",
+                json={"data": {
+                    "api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                    "access_context": {
+                        "category": "workspaces",
+                        "id": "workspace_finance",
+                        "action": "workspace.settings.view",
+                        "roles": ["admin"],
+                        "role": "admin"
+                    }
+                }},
+                headers={**trace_headers, "Authorization": valid_token}
+            )
+        assert resp.status_code == 200
+
+    def test_access_context_workspace_with_workspace_id_passes(self, client, valid_token, trace_headers, authed_decode):
+        """category=='workspaces' with valid id → 200"""
+        captured = {}
+        with patch('jwt.decode') as mock_decode, \
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate, \
+             patch('service.authorizationService.evaluate_authorization_service') as mock_svc:
+            mock_validate.return_value = True
+            mock_header.return_value = {"alg": "RS256"}
+            mock_decode.return_value = authed_decode
+
+            def _capture(jwt_payload, request_data, headers=None, audit_sink=None):
+                captured["request_data"] = request_data
+                return {"decision": "allow", "reasons": [], "waivers_applied": [],
+                        "tenant_id": "tenant_a", "policy_version": "v1.0.0", "timestamp": 1000000000}
+
+            mock_svc.side_effect = _capture
+            resp = client.post(
+                "/v1/policies/decide",
+                json={"data": {
+                    "api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "DELETE"},
+                    "access_context": {
+                        "category": "workspaces",
+                        "id": "workspace_finance",
+                        "action": "workspace.projects.delete",
+                        "roles": ["admin"]
+                    }
+                }},
+                headers={**trace_headers, "Authorization": valid_token}
+            )
+        assert resp.status_code == 200
+        forwarded_ac = captured["request_data"]["data"]["access_context"]
+        assert forwarded_ac["id"] == "workspace_finance"
+        assert forwarded_ac["category"] == "workspaces"
+
+    def test_access_context_non_workspaces_strips_workspace_id_from_payload(self, client, valid_token, trace_headers, authed_decode):
+        """category != 'workspaces' with id present → 200 and id is stripped before forwarding."""
+        captured = {}
+        with patch('jwt.decode') as mock_decode, \
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate, \
+             patch('service.authorizationService.evaluate_authorization_service') as mock_svc:
+            mock_validate.return_value = True
+            mock_header.return_value = {"alg": "RS256"}
+            mock_decode.return_value = authed_decode
+
+            def _capture(jwt_payload, request_data, headers=None, audit_sink=None):
+                captured["request_data"] = request_data
+                return {"decision": "allow", "reasons": [], "waivers_applied": [],
+                        "tenant_id": "tenant_a", "policy_version": "v1.0.0", "timestamp": 1000000000}
+
+            mock_svc.side_effect = _capture
+            resp = client.post(
+                "/v1/policies/decide",
+                json={"data": {
+                    "api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                    "access_context": {
+                        "category": "project",
+                        "id": "workspace_finance",  # should be dropped
+                        "action": "project.metadata.view",
+                        "role": "owner"
+                    }
+                }},
+                headers={**trace_headers, "Authorization": valid_token}
+            )
+        assert resp.status_code == 200
+        forwarded_ac = captured["request_data"]["data"]["access_context"]
+        assert "id" not in forwarded_ac
+        assert forwarded_ac["category"] == "project"
+
 
 class TestDocsEndpoints:
     """Test suite for /docs and /openapi.yaml endpoints."""

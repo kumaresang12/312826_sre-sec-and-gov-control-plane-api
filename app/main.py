@@ -256,12 +256,34 @@ def setup_app():
     # multiple times in tests).  Starlette ≥0.28 raises RuntimeError if
     # middleware is added after the ASGI app has started.
     try:
+        cors_origins = config.get("cors", {}).get("origins")
+        if not isinstance(cors_origins, list) or not all(isinstance(o, str) and o.strip() for o in cors_origins):
+            raise ValueError(
+                "CORS_ORIGINS must be a JSON array of non-empty origin strings, e.g. "
+                '["https://your-app.example.com"]'
+            )
+        cors_origins = [o.strip() for o in cors_origins]
+        # Guard: wildcard origin allows any domain to read authorization decision
+        # responses (tenant data, policy versions, allow/deny outcomes).
+        # This API is an internal service — origins must always be explicit.
+        if "*" in cors_origins:
+            raise ValueError(
+                "CORS_ORIGINS must be an explicit list of trusted origins. "
+                "Wildcard '*' is not permitted for this internal authorization service. "
+                "Set CORS_ORIGINS to the known frontend origin(s), e.g. "
+                '["https://your-app.example.com"]'
+            )
         app.add_middleware(
             CORSMiddleware,
-            allow_origins=config['cors']['origins'],
-            allow_credentials=True,
-            allow_methods=["*"],
-            allow_headers=["*"],
+            allow_origins=cors_origins,
+            allow_credentials=False,
+            allow_methods=["GET", "POST", "DELETE"],
+            allow_headers=[
+                "Authorization",
+                "Content-Type",
+                "x-trace-id",
+                "x-request-id",
+            ],
         )
 
         app.add_middleware(RequestLoggingMiddleware)
@@ -414,6 +436,28 @@ def validate_metadata_block(metadata: Any) -> Dict[str, Any]:
     walk(metadata, "data.metadata")
 
     return metadata
+
+
+def _validate_ac_str(
+    value: Any,
+    field_path: str,
+    max_len: int = 100,
+    required_msg: str | None = None,
+) -> str:
+    missing = required_msg or f"Missing required field: {field_path} is required when access_context is provided"
+    if not isinstance(value, str):
+        raise HTTPException(status_code=400, detail=missing)
+    value = value.strip()
+    if not value:
+        raise HTTPException(status_code=400, detail=missing)
+    if len(value) > max_len:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid value: {field_path} must not exceed {max_len} characters"
+        )
+    return value
+
+
 
 class AuthorizationResponse(BaseModel):
     decision: str
@@ -819,18 +863,50 @@ def evaluate_authorization(
                 status_code=400,
                 detail="Invalid format: data.access_context must be an object"
             )
-        for _ac_field in ["category", "action", "role"]:
-            _ac_val = ac.get(_ac_field)
-            if not _ac_val or not isinstance(_ac_val, str) or not _ac_val.strip():
+
+        _category, _action = [
+            _validate_ac_str(ac.get(f, ""), f"data.access_context.{f}")
+            for f in ["category", "action"]
+        ]
+
+        if _category == "workspaces":
+            _wid = _validate_ac_str(
+                ac.get("id", ""),
+                "data.access_context.id",
+                required_msg="Missing required field: data.access_context.id is required when data.access_context.category is 'workspaces'"
+            )
+
+            _roles = ac.get("roles")
+            if not isinstance(_roles, list) or len(_roles) == 0:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Missing required field: data.access_context.{_ac_field} is required when access_context is provided"
+                    detail="Missing required field: data.access_context.roles must be a non-empty array when data.access_context.category is 'workspaces'"
                 )
-            if len(_ac_val) > 100:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Invalid value: data.access_context.{_ac_field} must not exceed 100 characters"
+
+            _clean_roles = [
+                _validate_ac_str(
+                    _r,
+                    "data.access_context.roles[]",
+                    required_msg="Invalid value: each item in data.access_context.roles must be a non-empty string"
                 )
+                for _r in _roles
+            ]
+
+            request_payload["data"]["access_context"] = {
+                "category":     _category,
+                "action":       _action,
+                "id":           _wid,
+                "roles":        _clean_roles,
+            }
+
+        else:
+            _role = _validate_ac_str(ac.get("role", ""), "data.access_context.role")
+
+            request_payload["data"]["access_context"] = {
+                "category": _category,
+                "action":   _action,
+                "role":     _role,
+            }
 
     # Build headers dict for trace context
     headers = {
