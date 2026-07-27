@@ -1,5 +1,5 @@
 name: API Bruno Tests Workflow
-run-name: "API Bruno Tests Workflow —> [${{ inputs.environment }}] — Profile: ${{ inputs.testProfile }}${{ inputs.testProfile != 'health' && format(' — Collection: {0}', inputs.bruno_collection || '(all)') || '' }}"
+run-name: "API Bruno Tests Workflow —> [${{ inputs.environment }}] — Profile: ${{ inputs.test_profile }}${{ inputs.test_profile != 'health' && format(' — Collection: {0}', inputs.bruno_collection || '(all)') || '' }} — Branch: ${{ inputs.ref || github.ref_name }}"
 
 on:
   workflow_dispatch:
@@ -10,11 +10,16 @@ on:
         type: string
         default: 'devops19'
       bruno_collection:
-        description: 'Target Bruno collection folder to execute (use "." for all). Not required when testProfile is "health" — the Health_Checks folder is used automatically. Run workflow to see available options listed in the logs.'
+        description: 'Target Bruno collection folder to execute (use "." for all). Not required when test_profile is "health" — the Health_Checks folder is used automatically. Run workflow to see available options listed in the logs.'
         required: false
         type: string
         default: ''
-      testProfile:
+      ref:
+        description: 'Branch or tag to check out the Bruno collection from. Leave empty to use the branch this workflow was dispatched from.'
+        required: false
+        type: string
+        default: ''
+      test_profile:
         description: 'Test profile — controls which assertion groups are executed (health < smoke < contract | security | regression < full).'
         required: true
         type: choice
@@ -39,9 +44,10 @@ jobs:
       - name: Ready to run Bruno collection checks
         run: |
           echo "This workflow runs Bruno collection checks for the specified AWS test environment."
-          echo "Triggered from branch: ${{ github.ref_name }}"
+          echo "Triggered from branch:  ${{ github.ref_name }}"
+          echo "Test branch (checkout): ${{ inputs.ref || github.ref_name }}"
           echo "Target environment: ${{ inputs.environment }}"
-          echo "Test profile:       ${{ inputs.testProfile }}"
+          echo "Test profile:       ${{ inputs.test_profile }}"
           echo "Bruno collection:   ${{ inputs.bruno_collection }}"
 
   validate-environment:
@@ -52,6 +58,8 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref_name }}
 
       - name: Validate Environment Exists
         uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
@@ -83,12 +91,14 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref_name }}
 
       - name: Validate inputs
         shell: bash
         run: |
-          if [ "${{ inputs.testProfile }}" != "health" ] && [ -z "${{ inputs.bruno_collection }}" ]; then
-            echo "::error::The 'bruno_collection' input is required when testProfile is not 'health'. Please specify a target collection folder (or '.' for all)."
+          if [ "${{ inputs.test_profile }}" != "health" ] && [ -z "${{ inputs.bruno_collection }}" ]; then
+            echo "::error::The 'bruno_collection' input is required when test_profile is not 'health'. Please specify a target collection folder (or '.' for all)."
             exit 1
           fi
 
@@ -411,7 +421,7 @@ jobs:
 
       - name: Discover and validate Bruno collection target
         id: discover-collections
-        if: inputs.testProfile != 'health'
+        if: inputs.test_profile != 'health'
         shell: bash
         run: |
           BRUNO_DIR=".bruno/sec_and_gov_control_plane_api"
@@ -465,14 +475,14 @@ jobs:
           # self-contained requests only. The bruno_collection input is intentionally ignored
           # for this profile to prevent any POST/DELETE/PATCH requests from executing.
           COLLECTION_TARGET="${{ inputs.bruno_collection }}"
-          if [ "${{ inputs.testProfile }}" = "health" ]; then
+          if [ "${{ inputs.test_profile }}" = "health" ]; then
             COLLECTION_TARGET="Health_Checks"
           fi
 
           bru run "$COLLECTION_TARGET" \
             -r \
             --env "github_default" \
-            --env-var "testProfile=${{ inputs.testProfile }}" \
+            --env-var "test_profile=${{ inputs.test_profile }}" \
             --reporter-json "$GITHUB_WORKSPACE/bruno-report/bruno-report-${{ inputs.environment }}.json" \
             --reporter-html "$GITHUB_WORKSPACE/bruno-report/bruno-report-${{ inputs.environment }}.html"
 
@@ -509,7 +519,7 @@ jobs:
           REPORT_FILE="$GITHUB_WORKSPACE/bruno-report/bruno-report-${{ inputs.environment }}.json"
 
           {
-            echo "## 📊 Execution Summary (${{ inputs.environment }}) — Profile: \`${{ inputs.testProfile }}\`"
+            echo "## 📊 Execution Summary (${{ inputs.environment }}) — Profile: \`${{ inputs.test_profile }}\`"
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
 

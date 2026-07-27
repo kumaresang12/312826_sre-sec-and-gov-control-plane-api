@@ -235,7 +235,7 @@ script:pre-request {
   // ===================================
   // Test Profile — Feature Matrix
   //
-  // Read at runtime via: --env-var "testProfile=<profile>" in Bruno CLI.
+  // Read at runtime via: --env-var "test_profile=<profile>" in Bruno CLI.
   // Falls back to "full" when not set (preserves current behavior).
   //
   // Feature flags used by the tests {} block:
@@ -263,7 +263,7 @@ script:pre-request {
 
   const _activeProfile = (bru.getEnvVar("test_profile") || "full").trim().toLowerCase()
   if (!PROFILE_MATRIX[_activeProfile]) {
-    throw new Error(`Unknown testProfile '${_activeProfile}'. Valid profiles: ${Object.keys(PROFILE_MATRIX).join(", ")}`)
+    throw new Error(`Unknown test_profile '${_activeProfile}'. Valid profiles: ${Object.keys(PROFILE_MATRIX).join(", ")}`)
   }
   bru.setVar("activeProfile", _activeProfile)
   bru.setVar("features", PROFILE_MATRIX[_activeProfile])
@@ -279,7 +279,7 @@ script:pre-request {
 tests {
   // ===================================
   // Profile gate — resolves which assertion groups run this execution.
-  // Set profile via: --env-var "testProfile=<profile>" passed to Bruno CLI.
+  // Set profile via: --env-var "test_profile=<profile>" passed to Bruno CLI.
   // Falls back to "full" (all assertions) when not set.
   // ===================================
   const features = bru.getVar("features") || {}
