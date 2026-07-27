@@ -1,12 +1,12 @@
 meta {
-  name: HC-005-ControlsCatalog-Negative-NoToken
+  name: HC-010-EvidencePackSearch-Negative-NoToken
   type: http
-  seq: 5
+  seq: 10
 }
 
-get {
-  url: {{control_endpoint_url}}
-  body: none
+post {
+  url: {{evidence_packs_search_url}}
+  body: json
   auth: none
 }
 
@@ -15,7 +15,14 @@ headers {
   x-request-id: {{generated_uuid}}
 }
 
+body:json {
+  {
+    "filters": {}
+  }
+}
+
 script:pre-request {
+  // Auth check runs before search execution — expect 401, not search results.
   bru.setVar("responseCode", 401);
   bru.setVar("responseSchema", null);
   bru.setVar("responseContentType", "application/json");
@@ -31,8 +38,8 @@ script:pre-request {
 }
 
 tests {
-  // [Health] Negative — Controls catalog must reject unauthenticated requests with 401.
-  // Confirms auth enforcement is active on the controls subsystem.
+  // [Health] Negative — Evidence pack search must reject unauthenticated requests with 401.
+  // Confirms auth enforcement is active on the evidence pack search subsystem.
   // The collection-level statusCode gate asserts HTTP 401.
 }
 

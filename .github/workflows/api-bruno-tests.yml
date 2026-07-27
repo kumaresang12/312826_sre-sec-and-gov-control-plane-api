@@ -1,5 +1,5 @@
 name: API Bruno Tests Workflow
-run-name: "API Bruno Tests Workflow —> [${{ inputs.environment }}] — Profile: ${{ inputs.test_profile }}${{ inputs.test_profile != 'health' && format(' — Collection: {0}', inputs.bruno_collection || '(all)') || '' }} — Branch: ${{ inputs.ref || github.ref_name }}"
+run-name: "API Bruno Tests Workflow —> [${{ inputs.environment }}] — Profile: ${{ inputs.test_profile }}${{ inputs.test_profile != 'health' && format(' — Collection: {0}', inputs.bruno_collection || '(all)') || '' }} — Branch: ${{ github.ref_name }}${{ inputs.ref != '' && format(' | Collection: {0}', inputs.ref) || '' }}"
 
 on:
   workflow_dispatch:
@@ -10,12 +10,12 @@ on:
         type: string
         default: 'devops19'
       bruno_collection:
-        description: 'Target Bruno collection folder to execute (use "." for all). Not required when test_profile is "health" — the Health_Checks folder is used automatically. Run workflow to see available options listed in the logs.'
+        description: 'Target Bruno collection folder to execute (use "." for all). Not required when test_profile is "health"'
         required: false
         type: string
         default: ''
       ref:
-        description: 'Branch or tag to check out the Bruno collection from. Leave empty to use the branch this workflow was dispatched from.'
+        description: 'Branch to check out the Bruno collection from. Leave empty to use the branch this workflow was dispatched from.'
         required: false
         type: string
         default: ''
@@ -44,8 +44,8 @@ jobs:
       - name: Ready to run Bruno collection checks
         run: |
           echo "This workflow runs Bruno collection checks for the specified AWS test environment."
-          echo "Triggered from branch:  ${{ github.ref_name }}"
-          echo "Test branch (checkout): ${{ inputs.ref || github.ref_name }}"
+          echo "Workflow branch:        ${{ github.ref_name }}"
+          echo "Collection branch:      ${{ inputs.ref || github.ref_name }}"
           echo "Target environment: ${{ inputs.environment }}"
           echo "Test profile:       ${{ inputs.test_profile }}"
           echo "Bruno collection:   ${{ inputs.bruno_collection }}"
@@ -59,7 +59,7 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref_name }}
+          ref: ${{ github.ref_name }}
 
       - name: Validate Environment Exists
         uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
@@ -92,7 +92,7 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref_name }}
+          ref: ${{ github.ref_name }}
 
       - name: Validate inputs
         shell: bash
@@ -309,6 +309,18 @@ jobs:
           echo "SECGOV_CLIENT_SECRET=${SECGOV_CLIENT_SECRET}" >> "$GITHUB_ENV"
 
           echo "✅ All credentials and URLs resolved from SSM for environment '${ENV_NAME}'"
+
+      - name: Checkout Bruno collection from target branch
+        # TODO: Remove this step once this workflow branch is merged into dev.
+        # At that point inputs.ref is no longer needed and all checkouts can use github.ref_name.
+        if: inputs.ref != '' && inputs.ref != github.ref_name
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Switching Bruno collection to branch: ${{ inputs.ref }}"
+          git fetch origin "${{ inputs.ref }}"
+          git checkout FETCH_HEAD -- .bruno/
+          echo "✅ Bruno collection checked out from: ${{ inputs.ref }}"
 
       - name: Generate Bruno environment file
         shell: bash

@@ -1,11 +1,11 @@
 meta {
-  name: HC-008-EvidencePack-Negative-NoToken
+  name: HC-006-ControlsCatalog-Negative-NoToken
   type: http
-  seq: 8
+  seq: 6
 }
 
 get {
-  url: {{evidence_pack_endpoint_url}}/00000000-0000-0000-0000-000000000000
+  url: {{control_endpoint_url}}
   body: none
   auth: none
 }
@@ -16,7 +16,6 @@ headers {
 }
 
 script:pre-request {
-  // Auth check runs before resource lookup — expect 401, not 404.
   bru.setVar("responseCode", 401);
   bru.setVar("responseSchema", null);
   bru.setVar("responseContentType", "application/json");
@@ -32,8 +31,8 @@ script:pre-request {
 }
 
 tests {
-  // [Health] Negative — Evidence Pack endpoint must reject unauthenticated requests with 401.
-  // Auth is enforced before resource lookup, so 401 (not 404) is the expected response.
+  // [Health] Negative — Controls catalog must reject unauthenticated requests with 401.
+  // Confirms auth enforcement is active on the controls subsystem.
   // The collection-level statusCode gate asserts HTTP 401.
 }
 

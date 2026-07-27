@@ -1,11 +1,11 @@
 meta {
-  name: HC-007-ActiveWaivers-Negative-NoToken
+  name: HC-009-EvidencePack-Negative-NoToken
   type: http
-  seq: 7
+  seq: 9
 }
 
 get {
-  url: {{waiver_endpoint_url}}:active
+  url: {{evidence_pack_endpoint_url}}/00000000-0000-0000-0000-000000000000
   body: none
   auth: none
 }
@@ -16,6 +16,7 @@ headers {
 }
 
 script:pre-request {
+  // Auth check runs before resource lookup — expect 401, not 404.
   bru.setVar("responseCode", 401);
   bru.setVar("responseSchema", null);
   bru.setVar("responseContentType", "application/json");
@@ -31,8 +32,8 @@ script:pre-request {
 }
 
 tests {
-  // [Health] Negative — Active waivers endpoint must reject unauthenticated requests with 401.
-  // Confirms auth enforcement is active on the waivers subsystem.
+  // [Health] Negative — Evidence Pack endpoint must reject unauthenticated requests with 401.
+  // Auth is enforced before resource lookup, so 401 (not 404) is the expected response.
   // The collection-level statusCode gate asserts HTTP 401.
 }
 
