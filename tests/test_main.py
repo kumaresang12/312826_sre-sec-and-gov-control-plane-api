@@ -2,7 +2,7 @@
 Tests for app.main module.
 """
 import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch, MagicMock, AsyncMock
 from fastapi.testclient import TestClient
 import jwt as pyjwt
 
@@ -106,7 +106,7 @@ class TestMainModule:
              patch('app.main.app.add_middleware'):
             mock_config.return_value = {
                 'logLevel': 'INFO',
-                'cors': {'origins': ['*']},
+                'cors': {'origins': ['http://localhost:3000']},
                 'apiFeatures': {
                     'enableSecurityHeaders': True,
                     'securityHeaders': {
@@ -121,6 +121,37 @@ class TestMainModule:
             config = setup_app()
             
             assert config['apiFeatures']['enableSecurityHeaders'] is True
+
+    def test_setup_app_rejects_wildcard_origins(self):
+        """setup_app() must raise ValueError when CORS_ORIGINS contains '*'."""
+        with patch('app.main.get_config') as mock_config, \
+             patch('app.main.app.add_middleware'):
+            mock_config.return_value = {
+                'logLevel': 'INFO',
+                'cors': {'origins': ['*']},
+                'apiFeatures': {'enableSecurityHeaders': False},
+            }
+            from app.main import setup_app
+            with pytest.raises(ValueError, match="Wildcard"):
+                setup_app()
+
+    def test_setup_app_rejects_non_list_origins(self):
+        """setup_app() must raise ValueError when CORS_ORIGINS is a bare string.
+
+        json.loads() on a malformed env var like CORS_ORIGINS='"https://x.com"'
+        produces a str rather than a list, which would silently bypass the
+        wildcard check and be iterated as characters by CORSMiddleware.
+        """
+        with patch('app.main.get_config') as mock_config, \
+             patch('app.main.app.add_middleware'):
+            mock_config.return_value = {
+                'logLevel': 'INFO',
+                'cors': {'origins': 'https://example.com'},
+                'apiFeatures': {'enableSecurityHeaders': False},
+            }
+            from app.main import setup_app
+            with pytest.raises(ValueError, match="JSON array"):
+                setup_app()
 
 
 class TestMainAPI:
@@ -141,7 +172,7 @@ class TestMainAPI:
             }
             mock_config.return_value = {
                 'logLevel': 'INFO',
-                'cors': {'origins': ['*']},
+                'cors': {'origins': ['http://localhost:3000']},
                 'apiFeatures': {'enableSecurityHeaders': False},
                 'keycloak': {
                     'url': 'https://test.com',
@@ -451,7 +482,7 @@ class TestInputValidation:
             }
             mock_config.return_value = {
                 'logLevel': 'INFO',
-                'cors': {'origins': ['*']},
+                'cors': {'origins': ['http://localhost:3000']},
                 'apiFeatures': {'enableSecurityHeaders': False},
                 'keycloak': {'url': 'https://test.com', 'realm': 'test-realm'},
                 'opa': {'url': 'http://opa:8181', 'authzPolicy': '/v1/data/authz/decision'}
@@ -778,10 +809,12 @@ class TestInputValidation:
         with patch('jwt.decode') as mock_decode, \
              patch('jwt.get_unverified_header') as mock_header, \
              patch('app.main.validate_issuer') as mock_validate, \
+             patch('app.main.authorize_request', new_callable=AsyncMock) as mock_authorize, \
              patch('service.activeWaiversService.get_active_waivers') as mock_service:
             mock_validate.return_value = True
             mock_header.return_value = {"alg": "RS256"}
             mock_decode.return_value = authed_decode
+            mock_authorize.return_value = None
             mock_service.return_value = ActiveWaiversResponse(
                 waivers=[
                     ActiveWaiverItem(
@@ -1125,12 +1158,204 @@ class TestInputValidation:
             )
         assert resp.status_code == 200
 
+    # ── access_context.id (category == "workspaces") ───────────────────────
+
+    def test_access_context_workspace_missing_workspace_id_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """category=='workspaces' without id → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                         "access_context": {"category": "workspaces",
+                                            "action": "workspace.settings.view",
+                                            "roles": ["admin"]}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "data.access_context.id" in resp.json()["message"]
+
+    def test_access_context_workspace_empty_workspace_id_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """category=='workspaces' with empty id → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                         "access_context": {"category": "workspaces",
+                                            "id": "",
+                                            "action": "workspace.settings.view",
+                                            "roles": ["admin"]}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "data.access_context.id" in resp.json()["message"]
+
+    def test_access_context_workspace_id_too_long_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """category=='workspaces' with id > 100 chars → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                         "access_context": {"category": "workspaces",
+                                            "id": "w" * 101,
+                                            "action": "workspace.settings.view",
+                                            "roles": ["admin"]}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "data.access_context.id" in resp.json()["message"]
+        assert "100" in resp.json()["message"]
+
+    def test_access_context_workspace_missing_roles_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """category=='workspaces' without roles → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                         "access_context": {"category": "workspaces",
+                                            "id": "workspace_finance",
+                                            "action": "workspace.settings.view"}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "roles" in resp.json()["message"]
+
+    def test_access_context_workspace_empty_roles_list_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """category=='workspaces' with empty roles list → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                         "access_context": {"category": "workspaces",
+                                            "id": "workspace_finance",
+                                            "action": "workspace.settings.view",
+                                            "roles": []}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "roles" in resp.json()["message"]
+
+    def test_access_context_workspace_non_string_role_item_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """category=='workspaces' with non-string role item → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                         "access_context": {"category": "workspaces",
+                                            "id": "workspace_finance",
+                                            "action": "workspace.settings.view",
+                                            "roles": [123]}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "roles" in resp.json()["message"]
+
+    def test_access_context_workspace_empty_string_role_item_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """category=='workspaces' with empty string role item → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                         "access_context": {"category": "workspaces",
+                                            "id": "workspace_finance",
+                                            "action": "workspace.settings.view",
+                                            "roles": [""]}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "roles" in resp.json()["message"]
+
+    def test_access_context_workspace_role_too_long_returns_400(self, client, valid_token, trace_headers, authed_decode):
+        """category=='workspaces' with role exceeding 100 chars → 400."""
+        body = {"data": {"api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                         "access_context": {"category": "workspaces",
+                                            "id": "workspace_finance",
+                                            "action": "workspace.settings.view",
+                                            "roles": ["a" * 101]}}}
+        resp = self._make_request(client, valid_token, trace_headers, authed_decode, body)
+        assert resp.status_code == 400
+        assert "roles" in resp.json()["message"]
+        assert "100" in resp.json()["message"]
+
+    def test_access_context_workspace_role_field_is_ignored(self, client, valid_token, trace_headers, authed_decode):
+        """category=='workspaces' with an extra role field still passes if required fields are present."""
+        with patch('jwt.decode') as mock_decode, \
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate, \
+             patch('service.authorizationService.evaluate_authorization_service') as mock_svc:
+            mock_validate.return_value = True
+            mock_header.return_value = {"alg": "RS256"}
+            mock_decode.return_value = authed_decode
+            mock_svc.return_value = {"decision": "allow", "reasons": [], "waivers_applied": [],
+                                     "tenant_id": "tenant_a", "policy_version": "v1.0.0", "timestamp": 1000000000}
+            resp = client.post(
+                "/v1/policies/decide",
+                json={"data": {
+                    "api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                    "access_context": {
+                        "category": "workspaces",
+                        "id": "workspace_finance",
+                        "action": "workspace.settings.view",
+                        "roles": ["admin"],
+                        "role": "admin"
+                    }
+                }},
+                headers={**trace_headers, "Authorization": valid_token}
+            )
+        assert resp.status_code == 200
+
+    def test_access_context_workspace_with_workspace_id_passes(self, client, valid_token, trace_headers, authed_decode):
+        """category=='workspaces' with valid id → 200"""
+        captured = {}
+        with patch('jwt.decode') as mock_decode, \
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate, \
+             patch('service.authorizationService.evaluate_authorization_service') as mock_svc:
+            mock_validate.return_value = True
+            mock_header.return_value = {"alg": "RS256"}
+            mock_decode.return_value = authed_decode
+
+            def _capture(jwt_payload, request_data, headers=None, audit_sink=None):
+                captured["request_data"] = request_data
+                return {"decision": "allow", "reasons": [], "waivers_applied": [],
+                        "tenant_id": "tenant_a", "policy_version": "v1.0.0", "timestamp": 1000000000}
+
+            mock_svc.side_effect = _capture
+            resp = client.post(
+                "/v1/policies/decide",
+                json={"data": {
+                    "api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "DELETE"},
+                    "access_context": {
+                        "category": "workspaces",
+                        "id": "workspace_finance",
+                        "action": "workspace.projects.delete",
+                        "roles": ["admin"]
+                    }
+                }},
+                headers={**trace_headers, "Authorization": valid_token}
+            )
+        assert resp.status_code == 200
+        forwarded_ac = captured["request_data"]["data"]["access_context"]
+        assert forwarded_ac["id"] == "workspace_finance"
+        assert forwarded_ac["category"] == "workspaces"
+
+    def test_access_context_non_workspaces_strips_workspace_id_from_payload(self, client, valid_token, trace_headers, authed_decode):
+        """category != 'workspaces' with id present → 200 and id is stripped before forwarding."""
+        captured = {}
+        with patch('jwt.decode') as mock_decode, \
+             patch('jwt.get_unverified_header') as mock_header, \
+             patch('app.main.validate_issuer') as mock_validate, \
+             patch('service.authorizationService.evaluate_authorization_service') as mock_svc:
+            mock_validate.return_value = True
+            mock_header.return_value = {"alg": "RS256"}
+            mock_decode.return_value = authed_decode
+
+            def _capture(jwt_payload, request_data, headers=None, audit_sink=None):
+                captured["request_data"] = request_data
+                return {"decision": "allow", "reasons": [], "waivers_applied": [],
+                        "tenant_id": "tenant_a", "policy_version": "v1.0.0", "timestamp": 1000000000}
+
+            mock_svc.side_effect = _capture
+            resp = client.post(
+                "/v1/policies/decide",
+                json={"data": {
+                    "api": {"uri": "/api/v1/canvas/projects/prj-1234", "verb": "GET"},
+                    "access_context": {
+                        "category": "project",
+                        "id": "workspace_finance",  # should be dropped
+                        "action": "project.metadata.view",
+                        "role": "owner"
+                    }
+                }},
+                headers={**trace_headers, "Authorization": valid_token}
+            )
+        assert resp.status_code == 200
+        forwarded_ac = captured["request_data"]["data"]["access_context"]
+        assert "id" not in forwarded_ac
+        assert forwarded_ac["category"] == "project"
+
+
 class TestDocsEndpoints:
     """Test suite for /docs and /openapi.yaml endpoints."""
 
     @pytest.fixture
-    def client(self):
-        """Create test client."""
+    def client(self, mock_external_dependencies):
+        """Create test client.
+        
+        Uses mock_external_dependencies fixture to ensure config is mocked before
+        importing app.main (which triggers module-level config reads).
+        """
         from app.main import app
         return TestClient(app)
 
@@ -1147,13 +1372,26 @@ class TestDocsEndpoints:
         assert response.status_code == 200
         assert "text/html" in response.headers["content-type"]
         assert "swagger-ui" in response.text.lower()
-        assert "openapi.yaml" in response.text
+        # External init script is referenced (CSP compliance - no inline JS)
+        assert "static/swagger-init.js" in response.text
         assert "swagger-static/swagger-ui.css" in response.text
 
+    def test_swagger_init_js_is_served(self, client):
+        """GET /static/swagger-init.js returns 200 with JavaScript content.
+        
+        Ensures the external init script referenced by /docs is actually served,
+        preventing regressions where the HTML references a missing asset.
+        """
+        response = client.get("/static/swagger-init.js")
+
+        assert response.status_code == 200
+        assert "javascript" in response.headers["content-type"]
+        assert "SwaggerUIBundle" in response.text
+
     def test_docs_contains_swagger_ui_bundle(self, client, tmp_path, monkeypatch):
-        """GET /docs response includes the Swagger UI bundle script tag and does
-        not reference the standalone preset (which requires a separate script that
-        is not loaded and would cause a runtime error in the browser)."""
+        """GET /docs response includes the Swagger UI bundle script tag, external
+        init script (for CSP compliance), and does not reference the standalone 
+        preset or contain inline JavaScript."""
         spec_file = tmp_path / "api-spec.yaml"
         spec_file.write_text("openapi: 3.0.3\ninfo:\n  title: Test\n  version: 1.0.0\npaths: {}\n")
 
@@ -1163,11 +1401,15 @@ class TestDocsEndpoints:
         response = client.get("/docs")
 
         assert "swagger-static/swagger-ui-bundle.js" in response.text
+        # External init script for CSP compliance (no inline scripts)
+        assert "static/swagger-init.js" in response.text
         # The standalone preset script is not loaded, so it must not be referenced
         # in the JS config either — referencing it without the script causes a
         # runtime ReferenceError and breaks /docs in the browser.
         assert "swagger-ui-standalone-preset.js" not in response.text
         assert "SwaggerUIStandalonePreset" not in response.text
+        # Ensure no inline script (CSP compliance) - should use external file
+        assert "const ui = SwaggerUIBundle" not in response.text
 
     def test_openapi_yaml_returns_spec(self, client, tmp_path, monkeypatch):
         """GET /openapi.yaml returns 200 with the spec file contents."""

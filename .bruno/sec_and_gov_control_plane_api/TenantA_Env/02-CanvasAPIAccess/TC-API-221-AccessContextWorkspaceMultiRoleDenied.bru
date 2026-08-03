@@ -1,0 +1,66 @@
+meta {
+  name: TC-API-221-AccessContextWorkspaceMultiRoleDenied
+  type: http
+  seq: 21
+}
+
+post {
+  url: {{security_governance_api_url}}
+  body: json
+  auth: bearer
+}
+
+headers {
+  x-trace-id: {{generated_uuid}}
+  x-request-id: {{generated_uuid}}
+}
+
+auth:bearer {
+  token: {{user_token}}
+}
+
+body:json {
+  {
+    "data": {
+      "api": {
+        "uri": "/api/v1/canvas/projects/prj-1234",
+        "verb": "POST"
+      },
+      "access_context": {
+        "category": "workspaces",
+        "id": "workspace_hr",
+        "action": "workspace.settings.edit",
+        "roles": ["admin", "guest", "member"]
+      }
+    }
+  }
+}
+
+script:pre-request {
+  function uuidv4() {
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  }
+  
+  bru.setEnvVar("generated_uuid", uuidv4());
+}
+
+tests {
+  test("should deny multi-role workspace access when a role lacks the action", function() {
+    expect(res.getStatus()).to.equal(403);
+    const result = res.getBody().result;
+    expect(result.decision).to.equal("deny");
+    const denied = result.reasons.find(r => r.code === "WORKSPACE_ACTION_DENIED" && r.role === "guest");
+    expect(denied).to.not.be.undefined;
+    expect(denied.id).to.equal("workspace_hr");
+    expect(denied.action).to.equal("workspace.settings.edit");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

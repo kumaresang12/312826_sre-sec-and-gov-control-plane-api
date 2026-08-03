@@ -258,6 +258,11 @@ class KafkaLogExporter(LogExporter):
         if self._producer:
             self._producer.flush(timeout=30)
 
+    def force_flush(self, timeout_millis: int = 10_000) -> bool:
+        if self._producer:
+            self._producer.flush(timeout=timeout_millis / 1000)
+        return True
+
 
 # ---------------------------------------------------------------------------
 # Metric exporter

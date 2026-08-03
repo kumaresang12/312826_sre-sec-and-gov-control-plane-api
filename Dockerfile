@@ -29,6 +29,7 @@ COPY data/ ./data/
 COPY middleware/ ./middleware/
 COPY schemas/ ./schemas/
 COPY service/ ./service/
+COPY static/ ./static/
 COPY utils/ ./utils/
 COPY api-spec.yaml ./
 

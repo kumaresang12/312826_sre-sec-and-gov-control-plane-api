@@ -127,6 +127,13 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Authorization Decision API", version="1.0.0", lifespan=lifespan, docs_url=None, openapi_url=None)
 app.mount("/swagger-static", StaticFiles(directory=swagger_ui_path), name="swagger-ui-static")
 
+# Custom static files for CSP-compliant Swagger UI initialization
+# Fail fast if directory is missing - /docs endpoint requires static/swagger-init.js
+_CUSTOM_STATIC_PATH = FilePath(__file__).parent.parent / "static"
+if not _CUSTOM_STATIC_PATH.is_dir():
+    raise RuntimeError(f"Required static directory not found: {_CUSTOM_STATIC_PATH}")
+app.mount("/static", StaticFiles(directory=str(_CUSTOM_STATIC_PATH)), name="custom-static")
+
 # ensuring the contract is stable across FastAPI versions.
 security = HTTPBearer(auto_error=False)
 
@@ -249,12 +256,34 @@ def setup_app():
     # multiple times in tests).  Starlette ≥0.28 raises RuntimeError if
     # middleware is added after the ASGI app has started.
     try:
+        cors_origins = config.get("cors", {}).get("origins")
+        if not isinstance(cors_origins, list) or not all(isinstance(o, str) and o.strip() for o in cors_origins):
+            raise ValueError(
+                "CORS_ORIGINS must be a JSON array of non-empty origin strings, e.g. "
+                '["https://your-app.example.com"]'
+            )
+        cors_origins = [o.strip() for o in cors_origins]
+        # Guard: wildcard origin allows any domain to read authorization decision
+        # responses (tenant data, policy versions, allow/deny outcomes).
+        # This API is an internal service — origins must always be explicit.
+        if "*" in cors_origins:
+            raise ValueError(
+                "CORS_ORIGINS must be an explicit list of trusted origins. "
+                "Wildcard '*' is not permitted for this internal authorization service. "
+                "Set CORS_ORIGINS to the known frontend origin(s), e.g. "
+                '["https://your-app.example.com"]'
+            )
         app.add_middleware(
             CORSMiddleware,
-            allow_origins=config['cors']['origins'],
-            allow_credentials=True,
-            allow_methods=["*"],
-            allow_headers=["*"],
+            allow_origins=cors_origins,
+            allow_credentials=False,
+            allow_methods=["GET", "POST", "DELETE"],
+            allow_headers=[
+                "Authorization",
+                "Content-Type",
+                "x-trace-id",
+                "x-request-id",
+            ],
         )
 
         app.add_middleware(RequestLoggingMiddleware)
@@ -407,6 +436,28 @@ def validate_metadata_block(metadata: Any) -> Dict[str, Any]:
     walk(metadata, "data.metadata")
 
     return metadata
+
+
+def _validate_ac_str(
+    value: Any,
+    field_path: str,
+    max_len: int = 100,
+    required_msg: str | None = None,
+) -> str:
+    missing = required_msg or f"Missing required field: {field_path} is required when access_context is provided"
+    if not isinstance(value, str):
+        raise HTTPException(status_code=400, detail=missing)
+    value = value.strip()
+    if not value:
+        raise HTTPException(status_code=400, detail=missing)
+    if len(value) > max_len:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid value: {field_path} must not exceed {max_len} characters"
+        )
+    return value
+
+
 
 class AuthorizationResponse(BaseModel):
     decision: str
@@ -812,18 +863,50 @@ def evaluate_authorization(
                 status_code=400,
                 detail="Invalid format: data.access_context must be an object"
             )
-        for _ac_field in ["category", "action", "role"]:
-            _ac_val = ac.get(_ac_field)
-            if not _ac_val or not isinstance(_ac_val, str) or not _ac_val.strip():
+
+        _category, _action = [
+            _validate_ac_str(ac.get(f, ""), f"data.access_context.{f}")
+            for f in ["category", "action"]
+        ]
+
+        if _category == "workspaces":
+            _wid = _validate_ac_str(
+                ac.get("id", ""),
+                "data.access_context.id",
+                required_msg="Missing required field: data.access_context.id is required when data.access_context.category is 'workspaces'"
+            )
+
+            _roles = ac.get("roles")
+            if not isinstance(_roles, list) or len(_roles) == 0:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Missing required field: data.access_context.{_ac_field} is required when access_context is provided"
+                    detail="Missing required field: data.access_context.roles must be a non-empty array when data.access_context.category is 'workspaces'"
                 )
-            if len(_ac_val) > 100:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Invalid value: data.access_context.{_ac_field} must not exceed 100 characters"
+
+            _clean_roles = [
+                _validate_ac_str(
+                    _r,
+                    "data.access_context.roles[]",
+                    required_msg="Invalid value: each item in data.access_context.roles must be a non-empty string"
                 )
+                for _r in _roles
+            ]
+
+            request_payload["data"]["access_context"] = {
+                "category":     _category,
+                "action":       _action,
+                "id":           _wid,
+                "roles":        _clean_roles,
+            }
+
+        else:
+            _role = _validate_ac_str(ac.get("role", ""), "data.access_context.role")
+
+            request_payload["data"]["access_context"] = {
+                "category": _category,
+                "action":   _action,
+                "role":     _role,
+            }
 
     # Build headers dict for trace context
     headers = {
@@ -865,7 +948,10 @@ def get_openapi_yaml(request: Request):
 
 @app.get("/docs", include_in_schema=False)
 def get_docs(request: Request):
-    """Serve Swagger UI backed by /openapi.yaml."""
+    """Serve Swagger UI backed by /openapi.yaml.
+    
+    Uses external JavaScript file for CSP compliance (no inline scripts).
+    """
     logger.info("GET /docs - URL: %s", request.url)
     html = """
     <!DOCTYPE html>
@@ -877,17 +963,7 @@ def get_docs(request: Request):
     <body>
     <div id="swagger-ui"></div>
     <script src="swagger-static/swagger-ui-bundle.js"></script>
-    <script>
-    const ui = SwaggerUIBundle({
-        url: 'openapi.yaml',
-        dom_id: '#swagger-ui',
-        layout: 'BaseLayout',
-        deepLinking: true,
-        showExtensions: true,
-        showCommonExtensions: true,
-        presets: [SwaggerUIBundle.presets.apis],
-    })
-    </script>
+    <script src="static/swagger-init.js"></script>
     </body>
     </html>
     """
@@ -1722,12 +1798,12 @@ async def get_active_waivers_endpoint(
     response.headers["x-request-id"] = x_request_id
     response.headers["Cache-Control"] = "max-age=60, private"
 
-    # await authorize_request(
-    #     request,
-    #     "/waivers:active",
-    #     "GET",
-    #     {"x-trace-id": x_trace_id, "x-request-id": x_request_id or ""},
-    # )
+    await authorize_request(
+        request,
+        "/waivers:active",
+        "GET",
+        {"x-trace-id": x_trace_id, "x-request-id": x_request_id or ""},
+    )
 
     try:
         from service.activeWaiversService import get_active_waivers

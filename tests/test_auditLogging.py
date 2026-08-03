@@ -22,7 +22,7 @@ class TestAuditLoggingMiddleware:
             mock_validate.return_value = True
             mock_config.return_value = {
                 'logLevel': 'INFO',
-                'cors': {'origins': ['*']},
+                'cors': {'origins': ['http://localhost:3000']},
                 'apiFeatures': {'enableSecurityHeaders': False},
                 'keycloak': {'url': 'https://test.com', 'realm': 'test-realm'},
                 'opa': {'url': 'http://opa:8181', 'authzPolicy': '/v1/data/authz/decision'},

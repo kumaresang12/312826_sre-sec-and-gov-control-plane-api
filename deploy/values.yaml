@@ -1,0 +1,122 @@
+# =============================================================================
+# Deploy Values - Security API (BODM Pattern)
+# =============================================================================
+# This file maps every ${VAR_NAME} placeholder used in k8s/base/ manifests
+# to its source in AWS SSM Parameter Store.
+#
+# The deploy-application workflow reads this file, fetches each value from
+# the appropriate source, exports them as environment variables, and then
+# runs envsubst over the rendered manifests — replacing all ${VAR_NAME}
+# placeholders before kubectl apply.
+#
+# SSM path format: ssm:///${ENVIRONMENT}/ssm/path/here
+#   ${ENVIRONMENT} is substituted with the target environment name at deploy
+#   time (e.g., devops11, dev01, staging01, prod01).
+#
+# Sources:
+#   ssm:///<path>   - AWS SSM Parameter Store (fetched with --with-decryption)
+#   var://<name>    - GitHub Actions repository variable
+#   secret://<name> - GitHub Actions repository secret
+# =============================================================================
+
+values:
+  # ── General ────────────────────────────────────────────────────────────────
+  PYTHONUNBUFFERED: ssm:///${ENVIRONMENT}/riai/secgov/pythonunbuffered
+  LOG_LEVEL: ssm:///${ENVIRONMENT}/riai/secgov/log_level
+
+  # ── Keycloak ───────────────────────────────────────────────────────────────
+  KEYCLOAK_URL: ssm:///${ENVIRONMENT}/riai/keycloak/external_url
+  KEYCLOAK_REALM: ssm:///${ENVIRONMENT}/riai/keycloak/realm_name
+
+  # ── OPA ────────────────────────────────────────────────────────────────────
+  OPA_URL: ssm:///${ENVIRONMENT}/riai/opa/endpoint
+  OPA_AUTHZ_POLICY: ssm:///${ENVIRONMENT}/riai/secgov/opa_authz_policy
+  OPA_POLICY_VERSION: ssm:///${ENVIRONMENT}/riai/secgov/opa_policy_version
+
+  # ── Decision API ───────────────────────────────────────────────────────────
+  DECISION_API_URL: ssm:///${ENVIRONMENT}/riai/secgov/decision_api_url
+
+  # ── PostgreSQL ─────────────────────────────────────────────────────────────
+  POSTGRES_HOST: ssm:///${ENVIRONMENT}/riai/audit/database_host
+  POSTGRES_PORT: ssm:///${ENVIRONMENT}/riai/audit/database_port
+  POSTGRES_DB: ssm:///${ENVIRONMENT}/riai/audit/database_name
+  POSTGRES_SCHEMA: ssm:///${ENVIRONMENT}/riai/audit/database_schema
+  POSTGRES_POOL_MIN: ssm:///${ENVIRONMENT}/riai/secgov/postgres/pool_min
+  POSTGRES_POOL_MAX: ssm:///${ENVIRONMENT}/riai/secgov/postgres/pool_max
+  POSTGRES_TABLE_EVIDENCE_PACKS: ssm:///${ENVIRONMENT}/riai/secgov/postgres/table_evidence_packs
+  POSTGRES_TABLE_WAIVERS: ssm:///${ENVIRONMENT}/riai/secgov/postgres/table_waivers
+  # Secrets (used in secret.yaml stringData — fetched to populate K8s Secret)
+  POSTGRES_USER: ssm:///${ENVIRONMENT}/riai/audit/database_user
+  POSTGRES_PASSWORD: ssm:///${ENVIRONMENT}/riai/audit/database_password
+
+  # ── AWS S3 ─────────────────────────────────────────────────────────────────
+  AWS_S3_BUCKET_NAME: ssm:///${ENVIRONMENT}/riai/secgov/s3_bucket_name
+
+  # ── CORS & Security Headers ────────────────────────────────────────────────
+  CORS_ORIGINS: ssm:///${ENVIRONMENT}/riai/secgov/cors_origins
+  ENABLE_SECURITY_HEADERS: ssm:///${ENVIRONMENT}/riai/secgov/enable_security_headers
+
+  # ── Kafka ───────────────────────────────────────────────────────────────────
+  KAFKA_BOOTSTRAP_SERVERS: ssm:///${ENVIRONMENT}/riai/kafka/bootstrap_servers
+  KAFKA_SERIALIZATION: ssm:///${ENVIRONMENT}/riai/secgov/kafka_serialization
+  KAFKA_SCHEMA_REGISTRY_URL: ssm:///${ENVIRONMENT}/riai/secgov/kafka_schema_registry_url
+  KAFKA_SECURITY_PROTOCOL: ssm:///${ENVIRONMENT}/riai/secgov/kafka/security_protocol
+  KAFKA_SASL_MECHANISM: ssm:///${ENVIRONMENT}/riai/secgov/kafka/sasl_mechanism
+  # Secrets (used in secret.yaml stringData)
+  KAFKA_SASL_USERNAME: ssm:///${ENVIRONMENT}/riai/secgov/kafka/sasl_username
+  KAFKA_SASL_PASSWORD: ssm:///${ENVIRONMENT}/riai/secgov/kafka/sasl_password
+
+  # ── Kafka SSL (Secrets) ────────────────────────────────────────────────────
+  KAFKA_SSL_CA_LOCATION: ssm:///${ENVIRONMENT}/riai/kafka/ssl_ca_location
+  KAFKA_SSL_CERTIFICATE_LOCATION: ssm:///${ENVIRONMENT}/riai/secgov/kafka/ssl_certificate_location
+  KAFKA_SSL_KEY_LOCATION: ssm:///${ENVIRONMENT}/riai/secgov/kafka/ssl_key_location
+  KAFKA_SSL_KEY_PASSWORD: ssm:///${ENVIRONMENT}/riai/secgov/kafka/ssl_key_password
+
+  # ── Kafka Producer ──────────────────────────────────────────────────────────
+  KAFKA_PRODUCER_ENABLE_IDEMPOTENCE: ssm:///${ENVIRONMENT}/riai/secgov/kafka_producer_enable_idempotence
+  KAFKA_PRODUCER_ACKS: ssm:///${ENVIRONMENT}/riai/secgov/kafka_producer_acks
+  KAFKA_PRODUCER_RETRIES: ssm:///${ENVIRONMENT}/riai/secgov/kafka_producer_retries
+  KAFKA_PRODUCER_RETRY_BACKOFF_MS: ssm:///${ENVIRONMENT}/riai/secgov/kafka_producer_retry_backoff_ms
+  KAFKA_PRODUCER_LINGER_MS: ssm:///${ENVIRONMENT}/riai/secgov/kafka_producer_linger_ms
+  KAFKA_PRODUCER_BATCH_SIZE: ssm:///${ENVIRONMENT}/riai/secgov/kafka_producer_batch_size
+  KAFKA_PRODUCER_COMPRESSION_TYPE: ssm:///${ENVIRONMENT}/riai/secgov/kafka_producer_compression_type
+  KAFKA_PRODUCER_FLUSH_TIMEOUT_SECONDS: ssm:///${ENVIRONMENT}/riai/secgov/kafka_producer_flush_timeout_seconds
+
+  # ── Kafka Topics ────────────────────────────────────────────────────────────
+  KAFKA_AUDIT_TOPIC: ssm:///${ENVIRONMENT}/riai/secgov/kafka_audit_topic
+  KAFKA_TOPIC_TRACES: ssm:///${ENVIRONMENT}/riai/secgov/kafka_topic_traces
+  KAFKA_TOPIC_LOGS: ssm:///${ENVIRONMENT}/riai/secgov/kafka_topic_logs
+  KAFKA_TOPIC_METRICS: ssm:///${ENVIRONMENT}/riai/secgov/kafka_topic_metrics
+
+  # ── Kafka Consumer ──────────────────────────────────────────────────────────
+  KAFKA_CONSUMER_TOPIC: ssm:///${ENVIRONMENT}/riai/secgov/kafka_consumer_topic
+  KAFKA_CONSUMER_GROUP_ID: ssm:///${ENVIRONMENT}/riai/secgov/kafka_consumer_group_id
+  KAFKA_CONSUMER_AUTO_OFFSET_RESET: ssm:///${ENVIRONMENT}/riai/secgov/kafka_consumer_auto_offset_reset
+  KAFKA_CONSUMER_ENABLE_AUTO_COMMIT: ssm:///${ENVIRONMENT}/riai/secgov/kafka_consumer_enable_auto_commit
+  KAFKA_CONSUMER_MAX_POLL_INTERVAL_MS: ssm:///${ENVIRONMENT}/riai/secgov/kafka_consumer_max_poll_interval_ms
+  KAFKA_CONSUMER_SESSION_TIMEOUT_MS: ssm:///${ENVIRONMENT}/riai/secgov/kafka_consumer_session_timeout_ms
+  KAFKA_CONSUMER_HEARTBEAT_INTERVAL_MS: ssm:///${ENVIRONMENT}/riai/secgov/kafka_consumer_heartbeat_interval_ms
+  KAFKA_CONSUMER_POLL_TIMEOUT_SECONDS: ssm:///${ENVIRONMENT}/riai/secgov/kafka_consumer_poll_timeout_seconds
+
+  # ── Kafka Decision Audit ────────────────────────────────────────────────────
+  KAFKA_DECISION_AUDIT_SERVICE: ssm:///${ENVIRONMENT}/riai/secgov/kafka_decision_audit_service
+  KAFKA_DECISION_AUDIT_EVENT_VERSION: ssm:///${ENVIRONMENT}/riai/secgov/kafka_decision_audit_event_version
+  KAFKA_DECISION_AUDIT_EVENT_TYPE_BASE: ssm:///${ENVIRONMENT}/riai/secgov/kafka_decision_audit_event_type_base
+
+  # ── OpenTelemetry ───────────────────────────────────────────────────────────
+  OTEL_ENABLED: ssm:///${ENVIRONMENT}/riai/secgov/otel_enabled
+  OTEL_SERVICE_NAME: ssm:///${ENVIRONMENT}/riai/secgov/control_plane_api/otel_service_name
+  OTEL_ENVIRONMENT: ssm:///${ENVIRONMENT}/riai/secgov/otel_environment
+  OTEL_TRACES_EXPORTER: ssm:///${ENVIRONMENT}/riai/secgov/otel_traces_exporter
+  OTEL_METRICS_EXPORTER: ssm:///${ENVIRONMENT}/riai/secgov/otel_metrics_exporter
+  OTEL_LOGS_EXPORTER: ssm:///${ENVIRONMENT}/riai/secgov/otel_logs_exporter
+  OTEL_EXPORTER_OTLP_ENDPOINT: ssm:///${ENVIRONMENT}/riai/secgov/otel_exporter_otlp_endpoint
+  OTEL_EXPORTER_OTLP_PROTOCOL: ssm:///${ENVIRONMENT}/riai/secgov/otel_exporter_otlp_protocol
+  OTEL_XRAY_LOG_CORRELATION: ssm:///${ENVIRONMENT}/riai/secgov/otel_xray_log_correlation
+
+  # ── Deployment Sizing (Kustomize patch) ─────────────────────────────────────
+  SECURITY_API_REPLICAS: ssm:///${ENVIRONMENT}/riai/secgov/control_plane_api/replicas
+  SECURITY_API_REQUESTS_CPU: ssm:///${ENVIRONMENT}/riai/secgov/control_plane_api/requests_cpu
+  SECURITY_API_REQUESTS_MEMORY: ssm:///${ENVIRONMENT}/riai/secgov/control_plane_api/requests_memory
+  SECURITY_API_LIMITS_CPU: ssm:///${ENVIRONMENT}/riai/secgov/control_plane_api/limits_cpu
+  SECURITY_API_LIMITS_MEMORY: ssm:///${ENVIRONMENT}/riai/secgov/control_plane_api/limits_memory

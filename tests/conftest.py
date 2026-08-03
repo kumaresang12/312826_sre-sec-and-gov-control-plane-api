@@ -40,10 +40,11 @@ def mock_external_dependencies():
                     'evidence_packs': 'evidence_packs',
                     'evidence_pack_items': 'evidence_pack_items',
                     'controls': 'controls',
+                    'waivers': 'waivers',
                 },
             },
             'cors': {
-                'origins': ['*']
+                'origins': ['http://localhost:3000']
             },
             'logLevel': 'INFO',
             'apiFeatures': {
