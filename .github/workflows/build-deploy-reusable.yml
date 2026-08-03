@@ -41,18 +41,7 @@ on:
       environment:
         description: 'Target environment for deployment'
         required: true
-        type: choice
-        options:
-          - devops11
-          - devops15
-          - devops17
-          - devops18
-          - devops19
-          - dev01
-          - demo01
-          - demo02
-          - uat01
-          - test01
+        type: string
         default: 'devops11'
       
       deploy:
