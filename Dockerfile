@@ -42,7 +42,7 @@ COPY nginx.conf.template /etc/nginx/nginx.conf.template
 RUN mkdir -p policies
 
 # Create entrypoint script for nginx + app startup
-RUN cat > /app/docker-entrypoint.sh << 'EOF'
+RUN (cat > /app/docker-entrypoint.sh << 'EOF'
 #!/bin/bash
 set -e
 
@@ -72,7 +72,7 @@ echo "Switching to appuser and starting application..."
 exec su -s /bin/bash appuser -c 'exec uvicorn app.main:app --host 127.0.0.1 --port 8003'
 
 EOF
-chmod +x /app/docker-entrypoint.sh
+) && chmod +x /app/docker-entrypoint.sh
 
 # Create non-root user for the Python application
 RUN useradd -m -u 1000 appuser && \
