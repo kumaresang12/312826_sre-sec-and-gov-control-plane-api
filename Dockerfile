@@ -75,7 +75,8 @@ SCRIPT
 RUN chmod +x /app/docker-entrypoint.sh
 
 # Create non-root user for the Python application
-RUN useradd -m -u 1000 appuser && \
+RUN mkdir -p /var/log/nginx /var/run/nginx && \
+    useradd -m -u 1000 appuser && \
     chown -R appuser:appuser /app && \
     chown -R appuser:appuser /var/log/nginx && \
     chown -R appuser:appuser /var/run/nginx && \
