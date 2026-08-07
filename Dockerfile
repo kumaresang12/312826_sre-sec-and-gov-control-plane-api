@@ -72,7 +72,7 @@ echo "Switching to appuser and starting application..."
 exec su -s /bin/bash appuser -c "exec uvicorn app.main:app --host 127.0.0.1 --port 8003"
 
 SCRIPT
-chmod +x /app/docker-entrypoint.sh
+RUN chmod +x /app/docker-entrypoint.sh
 
 # Create non-root user for the Python application
 RUN useradd -m -u 1000 appuser && \
