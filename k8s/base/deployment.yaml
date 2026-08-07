@@ -27,22 +27,34 @@ spec:
         image: security-api
         imagePullPolicy: Always
         ports:
-        - containerPort: 8003
+        - containerPort: 80
           name: http
           protocol: TCP
+        - containerPort: 8003
+          name: app
+          protocol: TCP
         # Environment Variables and Resources are overridden per environment via kustomize patch (SSM-sourced).
+        env:
+        - name: GENERAL_RATE_LIMIT_PER_MINUTE
+          value: "${GENERAL_RATE_LIMIT_PER_MINUTE}"
+        - name: GENERAL_RATE_LIMIT_PER_HOUR
+          value: "${GENERAL_RATE_LIMIT_PER_HOUR}"
+        - name: GENERAL_RATE_LIMIT_BURST_PER_MINUTE
+          value: "${GENERAL_RATE_LIMIT_BURST_PER_MINUTE}"
+        - name: GENERAL_RATE_LIMIT_BURST_PER_HOUR
+          value: "${GENERAL_RATE_LIMIT_BURST_PER_HOUR}"
         livenessProbe:
           httpGet:
-            path: /v1/policies/health
-            port: 8003
+            path: /health
+            port: 80
           initialDelaySeconds: 30
           periodSeconds: 10
           timeoutSeconds: 5
           failureThreshold: 3
         readinessProbe:
           httpGet:
-            path: /v1/policies/health
-            port: 8003
+            path: /ready
+            port: 80
           initialDelaySeconds: 10
           periodSeconds: 5
           timeoutSeconds: 3

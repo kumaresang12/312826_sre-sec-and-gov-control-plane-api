@@ -1,0 +1,121 @@
+# ============================================================================
+# NGINX Configuration Template for Security API
+# Rate limiting configuration is controlled via environment variables
+# This file is processed by envsubst during Docker build/startup
+# ============================================================================
+
+user nginx;
+worker_processes auto;
+error_log /var/log/nginx/error.log warn;
+pid /var/run/nginx.pid;
+
+events {
+    worker_connections 1024;
+}
+
+http {
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+
+    log_format main '$remote_addr - $remote_user [$time_local] "$request" '
+                    '$status $body_bytes_sent "$http_referer" '
+                    '"$http_user_agent" "$http_x_forwarded_for" '
+                    'rt=$request_time uct="$upstream_connect_time" '
+                    'uht="$upstream_header_time" urt="$upstream_response_time"';
+
+    access_log /var/log/nginx/access.log main;
+
+    sendfile on;
+    tcp_nopush on;
+    tcp_nodelay on;
+    keepalive_timeout 65;
+    types_hash_max_size 2048;
+    client_max_body_size 20M;
+
+    # ========================================================================
+    # GENERAL Rate Limiting Configuration
+    # All rate limit parameters are configurable via environment variables
+    # ========================================================================
+
+    # Per-minute rate limiting (default: 60 requests per minute)
+    limit_req_zone $binary_remote_addr zone=general_per_minute:10m rate=${GENERAL_RATE_LIMIT_PER_MINUTE:-60}r/m;
+
+    # Per-hour rate limiting (default: 1000 requests per hour)
+    limit_req_zone $binary_remote_addr zone=general_per_hour:10m rate=${GENERAL_RATE_LIMIT_PER_HOUR:-1000}r/h;
+
+    # Rate limit response status code
+    limit_req_status 429;
+    limit_req_log_level warn;
+
+    # ========================================================================
+    # Upstream Configuration
+    # Points to the Python application running on localhost:8003
+    # ========================================================================
+    upstream app_backend {
+        server localhost:8003;
+    }
+
+    # ========================================================================
+    # Server Block - Main Application
+    # ========================================================================
+    server {
+        listen 80;
+        server_name _;
+
+        # ====================================================================
+        # Rate Limiting Configuration
+        # Default burst: 20 requests per minute, 100 requests per hour
+        # All parameters are configurable via environment variables
+        # ====================================================================
+        limit_req zone=general_per_minute burst=${GENERAL_RATE_LIMIT_BURST_PER_MINUTE:-20} nodelay;
+        limit_req zone=general_per_hour burst=${GENERAL_RATE_LIMIT_BURST_PER_HOUR:-100} nodelay;
+
+        # Health check endpoint (bypass rate limiting)
+        location = /health {
+            proxy_pass http://app_backend;
+            proxy_http_version 1.1;
+            proxy_set_header Connection "";
+            access_log off;
+        }
+
+        # Readiness check endpoint (bypass rate limiting)
+        location = /ready {
+            proxy_pass http://app_backend;
+            proxy_http_version 1.1;
+            proxy_set_header Connection "";
+            access_log off;
+        }
+
+        # Main API routes with rate limiting applied
+        location / {
+            proxy_pass http://app_backend;
+            proxy_http_version 1.1;
+            
+            # Preserve host header
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_set_header X-Forwarded-Host $server_name;
+            
+            # Connection management
+            proxy_set_header Connection "";
+            proxy_http_version 1.1;
+            
+            # Timeouts
+            proxy_connect_timeout 60s;
+            proxy_send_timeout 60s;
+            proxy_read_timeout 60s;
+        }
+
+        # ====================================================================
+        # Error Handling - Custom 429 response
+        # ====================================================================
+        error_page 429 = @rate_limit_exceeded;
+        
+        location @rate_limit_exceeded {
+            default_type application/json;
+            return 429 '{"error":"Too Many Requests","status":429,"message":"Rate limit exceeded. Please try again later."}';
+        }
+    }
+}

@@ -120,3 +120,12 @@ values:
   SECURITY_API_REQUESTS_MEMORY: ssm:///${ENVIRONMENT}/riai/secgov/control_plane_api/requests_memory
   SECURITY_API_LIMITS_CPU: ssm:///${ENVIRONMENT}/riai/secgov/control_plane_api/limits_cpu
   SECURITY_API_LIMITS_MEMORY: ssm:///${ENVIRONMENT}/riai/secgov/control_plane_api/limits_memory
+
+  # ── GENERAL Rate Limiting (Nginx) ───────────────────────────────────────────
+  # GENERAL_ prefixed rate limiting is applied by default to all services.
+  # Can be overridden per-service in future implementations.
+  # These values control the nginx rate limiter in the container.
+  GENERAL_RATE_LIMIT_PER_MINUTE: ssm:///${ENVIRONMENT}/riai/secgov/general_rate_limit_per_minute
+  GENERAL_RATE_LIMIT_PER_HOUR: ssm:///${ENVIRONMENT}/riai/secgov/general_rate_limit_per_hour
+  GENERAL_RATE_LIMIT_BURST_PER_MINUTE: ssm:///${ENVIRONMENT}/riai/secgov/general_rate_limit_burst_per_minute
+  GENERAL_RATE_LIMIT_BURST_PER_HOUR: ssm:///${ENVIRONMENT}/riai/secgov/general_rate_limit_burst_per_hour
