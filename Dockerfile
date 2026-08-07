@@ -42,7 +42,7 @@ COPY nginx.conf.template /etc/nginx/nginx.conf.template
 RUN mkdir -p policies
 
 # Create entrypoint script for nginx + app startup
-RUN cat > /app/docker-entrypoint.sh << 'SCRIPT'
+RUN cat > /app/docker-entrypoint.sh << 'SCRIPT' && \
 #!/bin/bash
 set -e
 
